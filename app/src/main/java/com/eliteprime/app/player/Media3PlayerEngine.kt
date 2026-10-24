@@ -465,7 +465,8 @@ class Media3PlayerEngine @Inject constructor(
         val view = LayoutInflater.from(context).inflate(layout, null) as PlayerView
         return view.apply {
             useController = false
-            setShutterBackgroundColor(Color.BLACK)
+            setShutterBackgroundColor(Color.TRANSPARENT)
+            setKeepContentOnPlayerReset(true)
             isFocusable = false
             this.resizeMode = when (resizeMode) {
                 PlayerSurfaceResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -488,10 +489,6 @@ class Media3PlayerEngine @Inject constructor(
         }
 
         // Sync decoder-level scaling mode with the view resize mode.
-        // Without this, videoScalingMode stays stuck at SCALE_TO_FIT and
-        // FILL/ZOOM on the PlayerView has no visible effect.
-        // NOTE: FILL must use SCALE_TO_FIT at the decoder so the view handles
-        // stretching; using SCALE_TO_FIT_WITH_CROPPING would crop before stretch.
         exoPlayer?.videoScalingMode = when (resizeMode) {
             PlayerSurfaceResizeMode.FIT -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
             PlayerSurfaceResizeMode.FILL -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
@@ -503,6 +500,12 @@ class Media3PlayerEngine @Inject constructor(
             pendingRenderView = playerView
             return
         }
+        
+        // Always ensure the Player instance is assigned to the view
+        if (playerView.player !== exoPlayer) {
+            playerView.player = exoPlayer
+        }
+
         if (boundPlayerView !== playerView) {
             val isAmlogic = Build.HARDWARE.contains("amlogic", true)
             if (isAmlogic && activeStreamInfo?.url?.contains("hevc", true) == true) {

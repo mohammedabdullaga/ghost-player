@@ -26,12 +26,14 @@ import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.local.entity.XtreamAccount
 import com.eliteprime.app.data.local.entity.XtreamAccount_
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.data.update.AppUpdateManager
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.MainShell
 import com.eliteprime.app.ui.components.AppUpdateDialog
+import com.eliteprime.app.ui.components.StartupUpdateOverlay
 import com.eliteprime.app.ui.tv.TvMainShell
 import com.eliteprime.app.ui.theme.ArenaLiveTheme
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -41,6 +43,7 @@ import com.eliteprime.app.util.isTelevisionDevice
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.AndroidEntryPoint
 import io.objectbox.BoxStore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var preferenceRepository: PreferenceRepository
     @Inject lateinit var configRepository: ConfigRepository
     @Inject lateinit var appUpdateManager: AppUpdateManager
+    @Inject lateinit var xtreamRepository: XtreamRepository
 
     private val _pictureInPictureModeFlow = MutableStateFlow(false)
     val pictureInPictureModeFlow: StateFlow<Boolean> = _pictureInPictureModeFlow.asStateFlow()
@@ -98,32 +102,52 @@ class MainActivity : AppCompatActivity() {
             val isTv = isTelevisionDevice()
             val currentLiteMode by preferenceRepository.isLiteModeEnabled.collectAsState()
             val availableUpdate by configRepository.availableUpdate.collectAsState()
+            var isStartupUpdating by remember { mutableStateOf(hasActiveAccount) }
+
+            LaunchedEffect(Unit) {
+                if (hasActiveAccount) {
+                    val startTime = System.currentTimeMillis()
+                    runCatching {
+                        xtreamRepository.enforceLatestConfigHostAndSync()
+                    }
+                    val elapsed = System.currentTimeMillis() - startTime
+                    if (elapsed < 1200) {
+                        delay(1200 - elapsed)
+                    }
+                    isStartupUpdating = false
+                }
+            }
+
             // Resolved tier: LITE only on TV; mobile always uses device tier.
             val renderTier = if (isTv && currentLiteMode) RenderTier.LITE else DeviceRenderProfile.getTier()
             
             CompositionLocalProvider(LocalRenderTier provides renderTier) {
                 ArenaLiveTheme {
-                    availableUpdate?.let { updateConfig ->
-                        AppUpdateDialog(
-                            updateConfig = updateConfig,
-                            appUpdateManager = appUpdateManager,
-                            onDismissRequest = {
-                                configRepository.dismissUpdateForSession()
-                            }
-                        )
-                    }
-                    if (isTv) {
-                        TvMainShell(
-                            playerEngine = playerEngine,
-                            globalPlayerState = globalPlayerState,
-                            startDestination = startDest
-                        )
+                    if (isStartupUpdating) {
+                        StartupUpdateOverlay(modifier = Modifier.fillMaxSize())
                     } else {
-                        MainShell(
-                            playerEngine = playerEngine,
-                            globalPlayerState = globalPlayerState,
-                            startDestination = startDest
-                        )
+                        availableUpdate?.let { updateConfig ->
+                            AppUpdateDialog(
+                                updateConfig = updateConfig,
+                                appUpdateManager = appUpdateManager,
+                                onDismissRequest = {
+                                    configRepository.dismissUpdateForSession()
+                                }
+                            )
+                        }
+                        if (isTv) {
+                            TvMainShell(
+                                playerEngine = playerEngine,
+                                globalPlayerState = globalPlayerState,
+                                startDestination = startDest
+                            )
+                        } else {
+                            MainShell(
+                                playerEngine = playerEngine,
+                                globalPlayerState = globalPlayerState,
+                                startDestination = startDest
+                            )
+                        }
                     }
                 }
             }

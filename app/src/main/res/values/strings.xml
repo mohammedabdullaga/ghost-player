@@ -1,6 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">ArenaLive</string>
+    <string name="startup_updating_title">Updating the app...</string>
+    <string name="startup_updating_subtitle">Connecting to secure servers and preparing streams</string>
 
     <string name="nav_home">Home</string>
     <string name="nav_live_tv">Live TV</string>

@@ -111,17 +111,17 @@ class XtreamRepository @Inject constructor(
      */
     private suspend fun resolveWorkingAccount(): XtreamAccount? {
         val account = getAccount() ?: return null
+        val activeHosts = configRepository.getActiveHosts()
+            .map { if (it.url.endsWith("/")) it.url else "${it.url}/" }
 
-        // Quick probe of the current host
-        if (isUrlWorking("${account.serverUrl}player_api.php")) {
+        // If the saved serverUrl is still in active config AND working, use it
+        if (activeHosts.contains(account.serverUrl) && isUrlWorking("${account.serverUrl}player_api.php")) {
             return account
         }
 
-        Log.w(TAG, "Primary host ${account.serverUrl} is unreachable. Attempting failover...")
-        val allHosts = configRepository.getActiveHosts()
-        for (host in allHosts) {
-            val baseUrl = if (host.url.endsWith("/")) host.url else "${host.url}/"
-            if (baseUrl == account.serverUrl) continue // already tried
+        Log.w(TAG, "Saved host ${account.serverUrl} is not in active config or is unreachable. Attempting failover across ${activeHosts.size} hosts...")
+        for (baseUrl in activeHosts) {
+            if (baseUrl == account.serverUrl) continue // already tried above
 
             val probeUrl = "${baseUrl}player_api.php?username=${account.username}&password=${account.password}&action=get_live_categories"
             if (isUrlWorking(probeUrl)) {
@@ -133,7 +133,67 @@ class XtreamRepository @Inject constructor(
         }
 
         Log.e(TAG, "All hosts exhausted. No working server found.")
-        return account // return original anyway, let callers handle the error
+        return account
+    }
+
+    /**
+     * Strict host enforcement for app startup / reopen:
+     * 1. Forces a fresh remote config fetch from https://api.dropremax.site/api/config
+     * 2. Checks active hosts and verifies if current account.serverUrl is still valid and reachable.
+     * 3. If the host in remote config changed or current host is blocked/unreachable:
+     *    - Automatically updates account.serverUrl to the new working host in ObjectBox
+     *    - Triggers an instant silent VOD catalog refresh so the new host & playlist take effect immediately.
+     */
+    suspend fun enforceLatestConfigHostAndSync(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            Log.i(TAG, "[StartupGate] Fetching latest remote config for strict host enforcement...")
+            configRepository.fetchConfig()
+
+            val account = getAccount() ?: return@withContext false
+            val activeHosts = configRepository.getActiveHosts()
+                .map { if (it.url.endsWith("/")) it.url else "${it.url}/" }
+
+            if (activeHosts.isEmpty()) {
+                Log.w(TAG, "[StartupGate] No active hosts returned by config repository")
+                return@withContext false
+            }
+
+            val currentHost = account.serverUrl
+            val primaryHost = activeHosts.first()
+
+            val isCurrentWorking = currentHost.isNotBlank() &&
+                activeHosts.contains(currentHost) &&
+                isUrlWorking("${currentHost}player_api.php")
+
+            if (!isCurrentWorking || currentHost != primaryHost) {
+                Log.i(TAG, "[StartupGate] Host update required. Current=$currentHost, PrimaryConfig=$primaryHost")
+
+                // Find top working host from remote config
+                val workingHost = activeHosts.firstOrNull { hostUrl ->
+                    val probeUrl = "${hostUrl}player_api.php?username=${account.username}&password=${account.password}&action=get_live_categories"
+                    isUrlWorking(probeUrl)
+                } ?: primaryHost
+
+                if (account.serverUrl != workingHost) {
+                    Log.i(TAG, "[StartupGate] Updating account.serverUrl from ${account.serverUrl} to $workingHost")
+                    account.serverUrl = workingHost
+                    accountBox.put(account)
+
+                    Log.i(TAG, "[StartupGate] Triggering instant playlist sync for new host...")
+                    runCatching {
+                        syncVodOnly()
+                    }.onFailure { e ->
+                        Log.e(TAG, "[StartupGate] Playlist sync after host switch failed: ${e.message}")
+                    }
+                    return@withContext true
+                }
+            }
+            return@withContext false
+        } catch (e: Exception) {
+            Log.e(TAG, "[StartupGate] Strict host enforcement failed: ${e.message}", e)
+            FirebaseCrashlytics.getInstance().recordException(e)
+            return@withContext false
+        }
     }
 
     /**
@@ -179,14 +239,20 @@ class XtreamRepository @Inject constructor(
         if (url.isNullOrBlank()) return false
         return withContext(Dispatchers.IO) {
             try {
-                val request = Request.Builder().url(url).head().build()
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("User-Agent", "ElitPrime")
+                    .header("Accept", "*/*")
+                    .build()
                 val response = okHttpClient.newCall(request).execute()
-                val result = response.isSuccessful
-                Log.d(TAG, "isUrlWorking HEAD $url -> ${response.code} ($result)")
+                val code = response.code
+                val result = response.isSuccessful || code in 200..399
+                Log.d(TAG, "isUrlWorking GET $url -> code $code ($result)")
                 response.close()
                 result
             } catch (e: Exception) {
-                Log.w(TAG, "isUrlWorking HEAD $url -> EXCEPTION: ${e.message}")
+                Log.w(TAG, "isUrlWorking GET $url -> EXCEPTION: ${e.message}")
                 false
             }
         }
