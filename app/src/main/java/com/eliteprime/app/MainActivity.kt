@@ -205,7 +205,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         if (!isInPictureInPictureMode) {
-            globalPlayerState.activeEngine.value?.stop()
+            globalPlayerState.activeEngine.value?.pause()
         }
     }
 

@@ -679,6 +679,19 @@ class PlayerViewModel @Inject constructor(
         globalPlayerState.enterFullScreen(playerEngine)
     }
 
+    fun resumeOnForeground() {
+        val currentPos = currentPosition.value
+        val state = playbackState.value
+        Log.d("PlayerVM", "resumeOnForeground called: pos=$currentPos, state=$state, type=$type")
+
+        if (state == PlaybackState.IDLE || state == PlaybackState.ERROR) {
+            Log.i("PlayerVM", "Re-preparing playback stream on foreground return at position $currentPos")
+            resolveAndPlay(activeStreamId, _displayTitle.value, resumeAt = if (currentPos > 1000) currentPos else null)
+        } else if (!isPlaying.value) {
+            playerEngine.play()
+        }
+    }
+
     fun onPlayerScreenDisposed() {
         Log.d("FullscreenTransition", "Player screen disposed (leaving fullscreen) at elapsed=${SystemClock.elapsedRealtime()} | type=$type | from=$from")
         
