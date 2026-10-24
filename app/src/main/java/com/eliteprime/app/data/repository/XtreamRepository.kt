@@ -161,25 +161,33 @@ class XtreamRepository @Inject constructor(
             val currentHost = account.serverUrl
             val primaryHost = activeHosts.first()
 
+            // Helper to probe host with account credentials (prevents HTTP 511/401 auth errors)
+            suspend fun probeHost(hostUrl: String): Boolean {
+                if (hostUrl.isBlank()) return false
+                val probeUrl = "${hostUrl}player_api.php?username=${account.username}&password=${account.password}&action=get_live_categories"
+                return isUrlWorking(probeUrl)
+            }
+
             val isCurrentWorking = currentHost.isNotBlank() &&
                 activeHosts.contains(currentHost) &&
-                isUrlWorking("${currentHost}player_api.php")
+                probeHost(currentHost)
 
-            if (!isCurrentWorking || currentHost != primaryHost) {
+            val hostChanged = currentHost != primaryHost || !isCurrentWorking
+
+            if (hostChanged) {
                 Log.i(TAG, "[StartupGate] Host update required. Current=$currentHost, PrimaryConfig=$primaryHost")
 
                 // Find top working host from remote config
                 val workingHost = activeHosts.firstOrNull { hostUrl ->
-                    val probeUrl = "${hostUrl}player_api.php?username=${account.username}&password=${account.password}&action=get_live_categories"
-                    isUrlWorking(probeUrl)
+                    probeHost(hostUrl)
                 } ?: primaryHost
 
-                if (account.serverUrl != workingHost) {
+                if (account.serverUrl != workingHost || !isCurrentWorking) {
                     Log.i(TAG, "[StartupGate] Updating account.serverUrl from ${account.serverUrl} to $workingHost")
                     account.serverUrl = workingHost
                     accountBox.put(account)
 
-                    Log.i(TAG, "[StartupGate] Triggering instant playlist sync for new host...")
+                    Log.i(TAG, "[StartupGate] Host changed/recovered. Triggering instant playlist sync...")
                     runCatching {
                         syncVodOnly()
                     }.onFailure { e ->
@@ -187,6 +195,8 @@ class XtreamRepository @Inject constructor(
                     }
                     return@withContext true
                 }
+            } else {
+                Log.i(TAG, "[StartupGate] Host is up-to-date and operational ($currentHost)")
             }
             return@withContext false
         } catch (e: Exception) {
