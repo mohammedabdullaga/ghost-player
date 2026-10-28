@@ -273,16 +273,16 @@ class MovieViewModel @Inject constructor(
                 categoryBox.query()
                     .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
                     .equal(Category_.isHidden, false)
+                    .order(Category_.order)
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
 
             val rows = mutableListOf<MovieCategoryRow>()
             for (cat in providerCats) {
-                if (rows.size >= 15) break
                 val moviesInCat = runCatching {
                     val qb = movieBox.query()
                     qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                    qb.build().use { it.find(0, 20) }
+                    qb.build().use { it.find(0, 25) }
                 }.getOrDefault(emptyList())
 
                 if (moviesInCat.isNotEmpty()) {
