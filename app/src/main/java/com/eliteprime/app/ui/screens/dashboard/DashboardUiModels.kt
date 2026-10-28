@@ -4,6 +4,13 @@ import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 
+data class HomeCategoryRow(
+    val categoryId: String,
+    val categoryName: String,
+    val type: String, // "movie" or "series"
+    val items: List<Any> = emptyList() // List<Movie> or List<Series>
+)
+
 data class DashboardUiState(
     val isLoading: Boolean = true,
     val isTrendingLoading: Boolean = true,
@@ -16,7 +23,9 @@ data class DashboardUiState(
     val providerHealth: DashboardProviderHealth = DashboardProviderHealth(),
     val continueWatching: List<PlaybackHistory> = emptyList(),
     val trendingMovies: List<TrendingItem<Movie>> = emptyList(),
-    val trendingSeries: List<TrendingItem<Series>> = emptyList()
+    val trendingSeries: List<TrendingItem<Series>> = emptyList(),
+    val recentlyAdded: List<Any> = emptyList(),
+    val categoryRows: List<HomeCategoryRow> = emptyList()
 )
 
 data class TrendingItem<T>(

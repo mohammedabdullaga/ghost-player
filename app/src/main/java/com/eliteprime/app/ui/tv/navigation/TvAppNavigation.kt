@@ -98,12 +98,13 @@ fun TvAppNavigation(
         }
 
         composable("home") {
-            // Navigation to other sections (Live TV, Movies, Series,
-            // Downloads, Search, Settings) now happens exclusively via
-            // TvMainShell's TvSideNavRail, which wraps this screen from
-            // the outside — TvHomeScreen no longer takes or needs those
-            // callbacks itself.
             TvHomeScreen(
+                onNavigateToLive = { navController.navigate("live") },
+                onNavigateToMovies = { navController.navigate("movies") },
+                onNavigateToSeries = { navController.navigate("series") },
+                onNavigateToFavorites = { navController.navigate("favorites") },
+                onNavigateToSearch = { navController.navigate("search") },
+                onNavigateToSettings = { navController.navigate("settings") },
                 onNavigateToTrending = { navController.navigate("trending") },
                 onNavigateToContinueWatching = { navController.navigate("continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },

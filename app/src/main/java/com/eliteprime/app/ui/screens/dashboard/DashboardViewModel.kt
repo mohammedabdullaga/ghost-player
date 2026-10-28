@@ -55,9 +55,11 @@ class DashboardViewModel @Inject constructor(
         // Always observe core data (account, stats, history) regardless of mode
         observeData()
 
-        // Always load trending — TMDB API call is lightweight and
-        // Lite mode flag may leak from TV SharedPreferences to mobile.
+        // Always load trending — TMDB API call is lightweight
         loadTrendingFromCache()
+
+        // Load dynamic home swimlanes (Recently Added & Xtream API Categories)
+        loadHomeSwimlanes()
 
         // Background Silent Sync check (every 12 hours) - Delayed to prevent launch frame drops
         viewModelScope.launch(Dispatchers.IO) {
@@ -144,6 +146,88 @@ class DashboardViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e("DashboardVM", "Error in observeData coroutine", e)
             }
+        }
+    }
+
+    fun loadHomeSwimlanes() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val categoryBox = boxStore.boxFor(Category::class.java)
+
+            // 1. Recently Added Swimlane (Movies + Series)
+            val recentMovies = runCatching {
+                movieBox.query().orderDesc(Movie_.id).build().find(0, 15)
+            }.getOrDefault(emptyList())
+
+            val recentSeries = runCatching {
+                seriesBox.query().orderDesc(Series_.id).build().find(0, 15)
+            }.getOrDefault(emptyList())
+
+            val combinedRecent = (recentMovies + recentSeries).sortedByDescending { item ->
+                when (item) {
+                    is Movie -> item.id
+                    is Series -> item.id
+                    else -> 0L
+                }
+            }.take(20)
+
+            // 2. Dynamic Categories Swimlanes (Xtream API Categories)
+            val allCategories = runCatching {
+                categoryBox.query()
+                    .equal(Category_.isHidden, false)
+                    .build().find()
+            }.getOrDefault(emptyList())
+
+            val rows = mutableListOf<HomeCategoryRow>()
+
+            for (cat in allCategories) {
+                if (rows.size >= 15) break // Limit to top 15 category rows for smooth TV performance
+
+                when (cat.type) {
+                    "movie" -> {
+                        val moviesInCat = runCatching {
+                            val qb = movieBox.query()
+                            qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                            qb.build().use { it.find(0, 20) }
+                        }.getOrDefault(emptyList<Movie>())
+
+                        // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!
+                        if (moviesInCat.isNotEmpty()) {
+                            rows.add(
+                                HomeCategoryRow(
+                                    categoryId = cat.categoryId,
+                                    categoryName = cat.categoryName,
+                                    type = "movie",
+                                    items = moviesInCat
+                                )
+                            )
+                        }
+                    }
+                    "series" -> {
+                        val seriesInCat = runCatching {
+                            val qb = seriesBox.query()
+                            qb.equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                            qb.build().use { it.find(0, 20) }
+                        }.getOrDefault(emptyList<Series>())
+
+                        // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!
+                        if (seriesInCat.isNotEmpty()) {
+                            rows.add(
+                                HomeCategoryRow(
+                                    categoryId = cat.categoryId,
+                                    categoryName = cat.categoryName,
+                                    type = "series",
+                                    items = seriesInCat
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            _uiState.update { it.copy(
+                recentlyAdded = combinedRecent,
+                categoryRows = rows
+            ) }
         }
     }
 

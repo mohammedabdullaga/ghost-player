@@ -69,7 +69,7 @@ fun TvMainShell(
             "movie_details/{id}", "series_details/{id}"
         )
     }
-    val showNavBar = currentRoute in navBarRoutes
+    val showNavBar = currentRoute in navBarRoutes && currentRoute != "home"
 
     // Screens that use the Cinematic (Collapsible) Navbar
     val isCinematicRoute = currentRoute in listOf("movies", "series", "movie_details/{id}", "series_details/{id}")
