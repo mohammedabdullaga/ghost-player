@@ -23,6 +23,12 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+data class MovieCategoryRow(
+    val categoryId: String,
+    val categoryName: String,
+    val items: List<Movie> = emptyList()
+)
+
 @HiltViewModel
 class MovieViewModel @Inject constructor(
     application: Application,
@@ -60,6 +66,19 @@ class MovieViewModel @Inject constructor(
     val lastFocusedCategoryId: StateFlow<Long?> = _lastFocusedCategoryId.asStateFlow()
     private val _lastFocusedItemId = MutableStateFlow<Long?>(savedHandle["focusItem"])
     val lastFocusedItemId: StateFlow<Long?> = _lastFocusedItemId.asStateFlow()
+
+    private val _recentlyAddedMovies = MutableStateFlow<List<Movie>>(emptyList())
+    val recentlyAddedMovies: StateFlow<List<Movie>> = _recentlyAddedMovies.asStateFlow()
+
+    private val _topRatedMovies = MutableStateFlow<List<Movie>>(emptyList())
+    val topRatedMovies: StateFlow<List<Movie>> = _topRatedMovies.asStateFlow()
+
+    private val _movieCategoryRows = MutableStateFlow<List<MovieCategoryRow>>(emptyList())
+    val movieCategoryRows: StateFlow<List<MovieCategoryRow>> = _movieCategoryRows.asStateFlow()
+
+    init {
+        loadMovieShelves()
+    }
 
     private var browsingTrace: Trace? = null
 
@@ -238,6 +257,43 @@ class MovieViewModel @Inject constructor(
     fun recordFocusedItem(itemId: Long) {
         _lastFocusedItemId.value = itemId
         savedHandle["focusItem"] = itemId
+    }
+
+    fun loadMovieShelves() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val recent = runCatching {
+                movieBox.query().orderDesc(Movie_.id).build().use { it.find(0, 20) }
+            }.getOrDefault(emptyList())
+
+            val topRated = runCatching {
+                movieBox.query().orderDesc(Movie_.rating).build().use { it.find(0, 20) }
+            }.getOrDefault(emptyList())
+
+            val providerCats = runCatching {
+                categoryBox.query()
+                    .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
+                    .equal(Category_.isHidden, false)
+                    .build().use { it.find() }
+            }.getOrDefault(emptyList())
+
+            val rows = mutableListOf<MovieCategoryRow>()
+            for (cat in providerCats) {
+                if (rows.size >= 15) break
+                val moviesInCat = runCatching {
+                    val qb = movieBox.query()
+                    qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                    qb.build().use { it.find(0, 20) }
+                }.getOrDefault(emptyList())
+
+                if (moviesInCat.isNotEmpty()) {
+                    rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, moviesInCat))
+                }
+            }
+
+            _recentlyAddedMovies.value = recent
+            _topRatedMovies.value = topRated
+            _movieCategoryRows.value = rows
+        }
     }
 
     fun clearFocusedItem() {
