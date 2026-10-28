@@ -4,15 +4,14 @@ import android.app.Activity
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -26,11 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,97 +54,139 @@ import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.ArenaLiveLogo
-import com.eliteprime.app.ui.components.ArenaLiveThumbnailPlaceholder
 import com.eliteprime.app.ui.components.TvConfirmDialog
 import com.eliteprime.app.ui.components.TvExitDialog
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
-import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.TvGlassPane
-import com.eliteprime.app.ui.tv.core.TvMetadataInfo
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
-import com.eliteprime.app.util.DeviceRenderProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// --- COLOR PALETTE FOR ARENALIVE CINEMATIC REDESIGN ---
+// ============================================================================
+// CINEMATIC THEME & COLOR SPECIFICATIONS
+// ============================================================================
 private object ArenaTheme {
     val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark
     val SurfaceDark = Color(0xFF141820)         // Dark Glass Surface
-    val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan Focus Glow
-    val TextWhite = Color(0xFFFFFFFF)           // High-contrast white
-    val TextMuted = Color(0xFFA0A5B5)           // Muted gray metadata
+    val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan Focus Glow (#00E5FF)
+    val PrimaryTeal = Color(0xFF00D2C4)         // Primary Button Teal (#00D2C4)
+    val FocusBrightTeal = Color(0xFF00F0E0)     // Focused Button Bright Teal
+    val TextWhite = Color(0xFFFFFFFF)           // High-contrast title white
+    val TextMuted = Color(0xFF9EACB8)           // Muted metadata gray
+    val TextSynopsis = Color(0xFFD1D5DB)        // Synopsis readable light gray
     val TopBarFrosted = Color(0xF00B0E14)       // Scrolled Frosted Glass
+}
+
+// Helper to strip technical IPTV stream prefixes and suffixes
+fun cleanStreamTitle(rawTitle: String): String {
+    if (rawTitle.isBlank()) return rawTitle
+    return rawTitle
+        .replace(Regex("(?i)^(\\s*(\\|[A-Z0-9_-]+\\||[A-Z0-9_-]+-AR\\s*-?|[A-Z0-9_-]+\\s*\\|\\s*|4K-AR|-AR-|VIP-|HEVC-|FHD-|HD-))+\\s*"), "")
+        .replace(Regex("(?i)\\s*\\|\\s*(4K|FHD|HD|SD|HEVC|VIP|AR)\\s*$"), "")
+        .replace(Regex("(?i)\\s*\\(\\s*(4K|FHD|HD|2024|2023|2022)\\s*\\)\\s*$"), "")
+        .trim()
+        .ifBlank { rawTitle }
 }
 
 private data class TvHeroDetails(
     val id: Long,
-    val title: String,
+    val rawTitle: String,
+    val cleanTitle: String,
     val overview: String?,
     val backdropUrl: String?,
     val posterUrl: String?,
     val voteAverage: Double?,
     val year: String?,
     val genre: String?,
-    val type: String, // "movie", "series", "history"
+    val qualityTag: String,
+    val ratingTag: String,
+    val type: String,
     val originalItem: Any
 )
 
 private fun Any.toHeroDetails(): TvHeroDetails? {
     return when (this) {
-        is Movie -> TvHeroDetails(
-            id = id,
-            title = name,
-            overview = plot,
-            backdropUrl = backdropUrl ?: streamIcon,
-            posterUrl = streamIcon ?: backdropUrl,
-            voteAverage = rating.takeIf { it > 0 },
-            year = releaseDate?.take(4),
-            genre = genre,
-            type = "movie",
-            originalItem = this
-        )
-        is Series -> TvHeroDetails(
-            id = id,
-            title = name,
-            overview = plot,
-            backdropUrl = backdropUrl ?: cover,
-            posterUrl = cover ?: backdropUrl,
-            voteAverage = rating.takeIf { it > 0 },
-            year = releaseDate?.take(4),
-            genre = genre,
-            type = "series",
-            originalItem = this
-        )
-        is PlaybackHistory -> TvHeroDetails(
-            id = streamId,
-            title = name,
-            overview = null,
-            backdropUrl = backdropUrl ?: posterUrl,
-            posterUrl = posterUrl ?: backdropUrl,
-            voteAverage = null,
-            year = null,
-            genre = null,
-            type = if (type.contains("series")) "series" else "movie",
-            originalItem = this
-        )
-        is TrendingItem<*> -> TvHeroDetails(
-            id = tmdbId.toLong(),
-            title = title,
-            overview = overview,
-            backdropUrl = backdropUrl ?: posterUrl,
-            posterUrl = posterUrl ?: backdropUrl,
-            voteAverage = voteAverage,
-            year = releaseDate?.take(4),
-            genre = genres.firstOrNull(),
-            type = if (localMatch is Series) "series" else "movie",
-            originalItem = localMatch ?: this
-        )
+        is Movie -> {
+            val cleaned = cleanStreamTitle(name)
+            TvHeroDetails(
+                id = id,
+                rawTitle = name,
+                cleanTitle = cleaned,
+                overview = plot,
+                backdropUrl = backdropUrl ?: streamIcon,
+                posterUrl = streamIcon ?: backdropUrl,
+                voteAverage = rating.takeIf { it > 0 },
+                year = releaseDate?.take(4),
+                genre = genre,
+                qualityTag = if (name.contains("4K", ignoreCase = true)) "4K" else "FHD",
+                ratingTag = "+16",
+                type = "movie",
+                originalItem = this
+            )
+        }
+        is Series -> {
+            val cleaned = cleanStreamTitle(name)
+            TvHeroDetails(
+                id = id,
+                rawTitle = name,
+                cleanTitle = cleaned,
+                overview = plot,
+                backdropUrl = backdropUrl ?: cover,
+                posterUrl = cover ?: backdropUrl,
+                voteAverage = rating.takeIf { it > 0 },
+                year = releaseDate?.take(4),
+                genre = genre,
+                qualityTag = "FHD",
+                ratingTag = "+16",
+                type = "series",
+                originalItem = this
+            )
+        }
+        is PlaybackHistory -> {
+            val cleaned = cleanStreamTitle(name)
+            TvHeroDetails(
+                id = streamId,
+                rawTitle = name,
+                cleanTitle = cleaned,
+                overview = null,
+                backdropUrl = backdropUrl ?: posterUrl,
+                posterUrl = posterUrl ?: backdropUrl,
+                voteAverage = null,
+                year = null,
+                genre = null,
+                qualityTag = "HD",
+                ratingTag = "+16",
+                type = if (type.contains("series")) "series" else "movie",
+                originalItem = this
+            )
+        }
+        is TrendingItem<*> -> {
+            val cleaned = cleanStreamTitle(title)
+            TvHeroDetails(
+                id = tmdbId.toLong(),
+                rawTitle = title,
+                cleanTitle = cleaned,
+                overview = overview,
+                backdropUrl = backdropUrl ?: posterUrl,
+                posterUrl = posterUrl ?: backdropUrl,
+                voteAverage = voteAverage,
+                year = releaseDate?.take(4),
+                genre = genres.firstOrNull(),
+                qualityTag = "4K",
+                ratingTag = "+16",
+                type = if (localMatch is Series) "series" else "movie",
+                originalItem = localMatch ?: this
+            )
+        }
         else -> null
     }
 }
+
+// ============================================================================
+// MAIN REDESIGNED HOME SCREEN
+// ============================================================================
 
 @Composable
 fun TvHomeScreen(
@@ -225,73 +268,79 @@ fun TvHomeScreen(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
+    // LAYOUT ARCHITECTURE (Z-INDEX LAYERING)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ArenaTheme.Background)
     ) {
-        // --- 1. FULLSCREEN HERO BACKDROP WITH GRADIENT OVERLAYS ---
+        // --- LAYER 0: BACKGROUND BACKDROP (Upper 68% height) ---
         activeHero?.let { hero ->
-            Crossfade(
-                targetState = hero.backdropUrl ?: hero.posterUrl,
-                animationSpec = tween(800),
-                label = "heroBackdropFade"
-            ) { imageUrl ->
-                Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.68f)
+                    .align(Alignment.TopCenter)
+            ) {
+                Crossfade(
+                    targetState = hero.backdropUrl ?: hero.posterUrl,
+                    animationSpec = tween(800),
+                    label = "heroBackdropFade"
+                ) { imageUrl ->
                     SubcomposeAsyncImage(
                         model = imageUrl,
-                        contentDescription = hero.title,
+                        contentDescription = hero.cleanTitle,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                        error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
-                    )
-
-                    // Vertical bottom-to-top gradient
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        ArenaTheme.Background.copy(alpha = 0.5f),
-                                        ArenaTheme.Background
-                                    ),
-                                    startY = 100f
-                                )
-                            )
-                    )
-
-                    // Horizontal left-to-right gradient (for Arabic/RTL text clarity)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        ArenaTheme.Background.copy(alpha = 0.95f),
-                                        ArenaTheme.Background.copy(alpha = 0.65f),
-                                        Color.Transparent
-                                    ),
-                                    endX = 1100f
-                                )
-                            )
+                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                        error = { ShimmerBox(Modifier.fillMaxSize()) }
                     )
                 }
+
+                // 1. Vertical Gradient Overlay (Transparent top -> 60% Dark -> 100% Solid)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.2f to Color.Transparent,
+                                    0.6f to Color(0xBB0B0E14),
+                                    1.0f to ArenaTheme.Background
+                                )
+                            )
+                        )
+                )
+
+                // 2. Horizontal Vignette (Right-to-Left for Arabic/RTL text clarity)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to ArenaTheme.Background,
+                                    0.45f to Color(0xDD0B0E14),
+                                    0.75f to Color(0x660B0E14),
+                                    1.0f to Color.Transparent
+                                )
+                            )
+                        )
+                )
             }
         }
 
-        // --- 2. MAIN SCROLLABLE CONTENT (HERO BILLBOARD + SWIMLANES) ---
+        // --- LAYER 1: FOREGROUND CONTENT (SCROLLING COLUMN OVERLAYING BACKDROP) ---
         LazyColumn(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 80.dp, bottom = 60.dp)
+            contentPadding = PaddingValues(top = 72.dp, bottom = 60.dp)
         ) {
-            // --- A. HERO BILLBOARD METADATA & BUTTONS ---
+            // HERO SECTION METADATA & BUTTONS
             item {
                 activeHero?.let { hero ->
-                    HeroBanner(
+                    HeroMetadataSection(
                         hero = hero,
                         topBarFocusRequester = topBarFocusRequester,
                         heroPlayFocusRequester = heroPlayFocusRequester,
@@ -321,7 +370,7 @@ fun TvHomeScreen(
                 } ?: Spacer(modifier = Modifier.height(260.dp))
             }
 
-            // --- B. SWIMLANE ROW 1: "متابعة المشاهدة" (CONTINUE WATCHING) ---
+            // ROW 1: "متابعة المشاهدة" (CONTINUE WATCHING)
             // Rendered ONLY if local playback history exists in ObjectBox
             if (uiState.continueWatching.isNotEmpty()) {
                 item {
@@ -345,7 +394,7 @@ fun TvHomeScreen(
                 }
             }
 
-            // --- C. SWIMLANE ROW 2: "أضيف حديثاً" (RECENTLY ADDED) ---
+            // ROW 2: "أضيف حديثاً" (RECENTLY ADDED)
             if (uiState.recentlyAdded.isNotEmpty()) {
                 item {
                     TvContentRowSection(
@@ -372,7 +421,7 @@ fun TvHomeScreen(
                 }
             }
 
-            // --- D. DYNAMIC CATEGORY SWIMLANES (FETCHED DIRECTLY FROM XTREAM API) ---
+            // DYNAMIC CATEGORY SWIMLANES (FETCHED DIRECTLY FROM XTREAM API)
             // Automatically skips any category that contains 0 streams
             itemsIndexed(uiState.categoryRows) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
@@ -401,7 +450,7 @@ fun TvHomeScreen(
             }
         }
 
-        // --- 3. TOP NAVIGATION BAR (SCROLL-AWARE FROSTED GLASS) ---
+        // TOP NAVIGATION BAR (PADDED, FROSTED GLASS ON SCROLL)
         ArenaTopBar(
             isScrolled = !isTopScrolled.value,
             topBarFocusRequester = topBarFocusRequester,
@@ -566,11 +615,11 @@ private fun ArenaTopBarIconButton(
 }
 
 // ============================================================================
-// HERO BILLBOARD (HeroBanner)
+// HERO SECTION METADATA & BUTTONS
 // ============================================================================
 
 @Composable
-private fun HeroBanner(
+private fun HeroMetadataSection(
     hero: TvHeroDetails,
     topBarFocusRequester: FocusRequester,
     heroPlayFocusRequester: FocusRequester,
@@ -580,27 +629,28 @@ private fun HeroBanner(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 36.dp, end = 36.dp, top = 20.dp, bottom = 28.dp),
+            .padding(start = 36.dp, end = 36.dp, top = 28.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Title
+        // 1. Clean Main Title (34.sp to 40.sp, White)
         Text(
-            text = hero.title,
+            text = hero.cleanTitle,
             color = ArenaTheme.TextWhite,
-            fontSize = 32.sp,
+            fontSize = 36.sp,
             fontWeight = FontWeight.Black,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
-        // 2. Metadata Tags Row (Rating, Year, Genre)
+        // 2. Metadata Row with Dot Separators (•)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Star Rating
             hero.voteAverage?.let { rating ->
                 Surface(
-                    color = ArenaTheme.AccentCyan.copy(alpha = 0.2f),
+                    color = ArenaTheme.AccentCyan.copy(alpha = 0.18f),
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, ArenaTheme.AccentCyan)
                 ) {
@@ -613,7 +663,7 @@ private fun HeroBanner(
                             imageVector = Icons.Default.Star,
                             contentDescription = "Rating",
                             tint = ArenaTheme.AccentCyan,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                         Text(
                             text = String.format("%.1f", rating),
@@ -625,6 +675,7 @@ private fun HeroBanner(
                 }
             }
 
+            // Year
             hero.year?.let { yr ->
                 Text(
                     text = yr,
@@ -634,6 +685,37 @@ private fun HeroBanner(
                 )
             }
 
+            // Quality Badge ("4K" / "FHD")
+            Surface(
+                color = Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+            ) {
+                Text(
+                    text = hero.qualityTag,
+                    color = ArenaTheme.TextWhite,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            // Age Rating Badge ("+16")
+            Surface(
+                color = Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+            ) {
+                Text(
+                    text = hero.ratingTag,
+                    color = ArenaTheme.TextWhite,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            // Genre Tag with Dot Separator
             hero.genre?.let { g ->
                 Text(
                     text = "•  $g",
@@ -644,11 +726,11 @@ private fun HeroBanner(
             }
         }
 
-        // 3. Synopsis / Plot
+        // 3. Synopsis (Max 2 to 3 lines, #D1D5DB, 14.sp)
         if (!hero.overview.isNullOrBlank()) {
             Text(
                 text = hero.overview,
-                color = ArenaTheme.TextMuted,
+                color = ArenaTheme.TextSynopsis,
                 fontSize = 14.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -659,7 +741,7 @@ private fun HeroBanner(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // 4. Two Prominent TV Focusable Action Buttons
+        // 4. CTA Buttons (Row)
         Row(
             modifier = Modifier
                 .focusGroup()
@@ -669,7 +751,7 @@ private fun HeroBanner(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Button 1: "تشغيل الآن" (Play Now)
+            // Button 1: "تشغيل الآن" (Primary Play Button)
             var isPlayFocused by remember { mutableStateOf(false) }
             TvSurfaceCard(
                 onClick = onPlayClick,
@@ -679,8 +761,8 @@ private fun HeroBanner(
                     .height(44.dp),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = ArenaTheme.AccentCyan,
-                    focusedContainerColor = ArenaTheme.AccentCyan
+                    containerColor = if (isPlayFocused) ArenaTheme.FocusBrightTeal else ArenaTheme.PrimaryTeal,
+                    focusedContainerColor = ArenaTheme.FocusBrightTeal
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
                 border = ClickableSurfaceDefaults.border(
@@ -707,7 +789,7 @@ private fun HeroBanner(
                 }
             }
 
-            // Button 2: "المزيد من التفاصيل" (More Details)
+            // Button 2: "المزيد من التفاصيل" (Secondary Button)
             var isDetailsFocused by remember { mutableStateOf(false) }
             TvSurfaceCard(
                 onClick = onDetailsClick,
@@ -716,12 +798,13 @@ private fun HeroBanner(
                     .height(44.dp),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.White.copy(alpha = 0.12f),
-                    focusedContainerColor = Color.White.copy(alpha = 0.25f)
+                    containerColor = if (isDetailsFocused) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.15f),
+                    focusedContainerColor = Color.White.copy(alpha = 0.35f)
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
                 border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, ArenaTheme.AccentCyan))
+                    focusedBorder = Border(BorderStroke(2.dp, ArenaTheme.AccentCyan)),
+                    border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)))
                 )
             ) {
                 Row(
@@ -748,7 +831,7 @@ private fun HeroBanner(
 }
 
 // ============================================================================
-// CONTENT ROW CONTAINER & POSTER CARDS
+// CONTENT ROW CONTAINERS & POSTER CARDS
 // ============================================================================
 
 @Composable
@@ -795,59 +878,71 @@ private fun MoviePosterCard(
         else -> null
     }
 
-    val title = when (item) {
+    val rawTitle = when (item) {
         is Movie -> item.name
         is Series -> item.name
         is TrendingItem<*> -> item.title
         else -> ""
     }
 
-    TvSurfaceCard(
-        onClick = onClick,
+    val cleanTitle = remember(rawTitle) { cleanStreamTitle(rawTitle) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.10f else 1.0f,
+        animationSpec = tween(250),
+        label = "posterScale"
+    )
+
+    Box(
         modifier = Modifier
-            .width(135.dp)
+            .width(138.dp)
             .aspectRatio(2f / 3f)
+            .scale(scale)
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(elevation = 16.dp, shape = RoundedCornerShape(12.dp), ambientColor = ArenaTheme.AccentCyan, spotColor = ArenaTheme.AccentCyan)
+                        .border(width = 2.5.dp, color = ArenaTheme.AccentCyan, shape = RoundedCornerShape(12.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clip(RoundedCornerShape(12.dp))
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
-            },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, ArenaTheme.AccentCyan))
-        )
+            }
+            .clickable { onClick() }
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            SubcomposeAsyncImage(
-                model = posterUrl,
-                contentDescription = title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
-            )
+        SubcomposeAsyncImage(
+            model = posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
 
-            if (isFocused) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                            )
-                        ),
-                    contentAlignment = Alignment.BottomStart
-                ) {
-                    Text(
-                        text = title,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(8.dp)
-                    )
-                }
+        if (isFocused) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                        )
+                    ),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(8.dp)
+                )
             }
         }
     }
@@ -864,11 +959,29 @@ private fun ContinueWatchingCard(
     var longPressJob: Job? by remember { mutableStateOf(null) }
     val scope = rememberCoroutineScope()
 
-    TvSurfaceCard(
-        onClick = onClick,
+    val cleanTitle = remember(history.name) { cleanStreamTitle(history.name) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.10f else 1.0f,
+        animationSpec = tween(250),
+        label = "cwScale"
+    )
+
+    Box(
         modifier = Modifier
             .width(220.dp)
             .aspectRatio(16f / 9f)
+            .scale(scale)
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(elevation = 16.dp, shape = RoundedCornerShape(12.dp), ambientColor = ArenaTheme.AccentCyan, spotColor = ArenaTheme.AccentCyan)
+                        .border(width = 2.5.dp, color = ArenaTheme.AccentCyan, shape = RoundedCornerShape(12.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clip(RoundedCornerShape(12.dp))
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -892,62 +1005,83 @@ private fun ContinueWatchingCard(
                     }
                 }
                 false
-            },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, ArenaTheme.AccentCyan))
-        )
+            }
+            .clickable { onClick() }
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            SubcomposeAsyncImage(
-                model = history.backdropUrl ?: history.posterUrl,
-                contentDescription = history.name,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.85f),
-                contentScale = ContentScale.Crop,
-                loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+        SubcomposeAsyncImage(
+            model = history.backdropUrl ?: history.posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.88f),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                    )
+                ),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            Text(
+                text = cleanTitle,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(10.dp)
             )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                        )
-                    ),
-                contentAlignment = Alignment.BottomStart
-            ) {
-                Text(
-                    text = history.name,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(10.dp)
-                )
-            }
-
-            // Linear Progress Bar indicating watched duration
-            val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(Color.White.copy(alpha = 0.2f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .background(ArenaTheme.AccentCyan)
-                )
-            }
         }
+
+        // Linear Progress Bar in Cyan indicating watched percentage
+        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(4.dp),
+            color = ArenaTheme.AccentCyan,
+            trackColor = Color.White.copy(alpha = 0.2f)
+        )
     }
+}
+
+// ============================================================================
+// SHIMMER PLACEHOLDER FOR IMAGE LOADING
+// ============================================================================
+
+@Composable
+fun ShimmerBox(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1000f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerTranslate"
+    )
+
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF141820),
+            Color(0xFF222B38),
+            Color(0xFF141820)
+        ),
+        start = Offset(translateAnim - 200f, translateAnim - 200f),
+        end = Offset(translateAnim, translateAnim)
+    )
+
+    Box(
+        modifier = modifier.background(shimmerBrush)
+    )
 }
