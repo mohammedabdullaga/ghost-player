@@ -34,11 +34,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,14 +70,13 @@ import kotlinx.coroutines.launch
 // CINEMATIC THEME & COLOR SPECIFICATIONS
 // ============================================================================
 private object ArenaTheme {
-    val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark
-    val SurfaceDark = Color(0xFF141820)         // Dark Glass Surface
+    val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark (#0B0E14)
     val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan Focus Glow (#00E5FF)
     val PrimaryTeal = Color(0xFF00D2C4)         // Primary Button Teal (#00D2C4)
-    val FocusBrightTeal = Color(0xFF00F0E0)     // Focused Button Bright Teal
+    val FocusBrightTeal = Color(0xFF00F0E0)     // Focused Button Bright Teal (#00F0E0)
     val TextWhite = Color(0xFFFFFFFF)           // High-contrast title white
-    val TextMuted = Color(0xFF9EACB8)           // Muted metadata gray
-    val TextSynopsis = Color(0xFFD1D5DB)        // Synopsis readable light gray
+    val TextMuted = Color(0xFF9EACB8)           // Muted metadata gray (#9EACB8)
+    val TextSynopsis = Color(0xFFC0C4CC)        // Synopsis readable light gray (#C0C4CC)
     val TopBarFrosted = Color(0xF00B0E14)       // Scrolled Frosted Glass
 }
 
@@ -274,12 +275,12 @@ fun TvHomeScreen(
             .fillMaxSize()
             .background(ArenaTheme.Background)
     ) {
-        // --- LAYER 0: BACKGROUND BACKDROP (Upper 68% height) ---
+        // --- 1. BACKDROP IMAGE LAYER (Covers upper 62% of viewport) ---
         activeHero?.let { hero ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.68f)
+                    .fillMaxHeight(0.62f)
                     .align(Alignment.TopCenter)
             ) {
                 Crossfade(
@@ -297,47 +298,65 @@ fun TvHomeScreen(
                     )
                 }
 
-                // 1. Vertical Gradient Overlay (Transparent top -> 60% Dark -> 100% Solid)
+                // Mandatory Gradient 1: Vertical Fade to Background
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.2f to Color.Transparent,
-                                    0.6f to Color(0xBB0B0E14),
-                                    1.0f to ArenaTheme.Background
-                                )
+                                colors = listOf(
+                                    Color(0x990B0E14), // subtle tint at top for navbar readability
+                                    Color.Transparent,
+                                    Color(0xCC0B0E14),
+                                    Color(0xFF0B0E14)  // full solid fade into rows
+                                ),
+                                startY = 0f
                             )
                         )
                 )
 
-                // 2. Horizontal Vignette (Right-to-Left for Arabic/RTL text clarity)
+                // Mandatory Gradient 2: Horizontal Fade for Text Legibility (RTL / Right side)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to ArenaTheme.Background,
-                                    0.45f to Color(0xDD0B0E14),
-                                    0.75f to Color(0x660B0E14),
-                                    1.0f to Color.Transparent
-                                )
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xEE0B0E14) // dark base under text
+                                ),
+                                startX = 0f
                             )
                         )
                 )
             }
         }
 
-        // --- LAYER 1: FOREGROUND CONTENT (SCROLLING COLUMN OVERLAYING BACKDROP) ---
+        // --- 2. SCROLLABLE / MAIN CONTENT LAYER ---
         LazyColumn(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 72.dp, bottom = 60.dp)
+            contentPadding = PaddingValues(bottom = 48.dp)
         ) {
-            // HERO SECTION METADATA & BUTTONS
+            // ITEM 1: TOP BAR (Fixed safe padding from the top edge)
+            item {
+                ArenaTopBar(
+                    isScrolled = !isTopScrolled.value,
+                    topBarFocusRequester = topBarFocusRequester,
+                    heroPlayFocusRequester = heroPlayFocusRequester,
+                    onNavigateToLive = onNavigateToLive,
+                    onNavigateToMovies = onNavigateToMovies,
+                    onNavigateToSeries = onNavigateToSeries,
+                    onNavigateToFavorites = onNavigateToFavorites,
+                    onNavigateToSearch = onNavigateToSearch,
+                    onNavigateToSettings = onNavigateToSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp, vertical = 20.dp)
+                )
+            }
+
+            // ITEM 2: HERO METADATA (MUST BE SPACED BELOW TOP BAR)
             item {
                 activeHero?.let { hero ->
                     HeroMetadataSection(
@@ -370,8 +389,8 @@ fun TvHomeScreen(
                 } ?: Spacer(modifier = Modifier.height(260.dp))
             }
 
-            // ROW 1: "متابعة المشاهدة" (CONTINUE WATCHING)
-            // Rendered ONLY if local playback history exists in ObjectBox
+            // ITEM 3: "متابعة المشاهدة" (CONTINUE WATCHING)
+            // Show ONLY if local history is not empty.
             if (uiState.continueWatching.isNotEmpty()) {
                 item {
                     TvContentRowSection(
@@ -379,7 +398,7 @@ fun TvHomeScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
-                            contentPadding = PaddingValues(horizontal = 36.dp)
+                            contentPadding = PaddingValues(horizontal = 48.dp)
                         ) {
                             itemsIndexed(uiState.continueWatching) { _, history ->
                                 ContinueWatchingCard(
@@ -394,7 +413,7 @@ fun TvHomeScreen(
                 }
             }
 
-            // ROW 2: "أضيف حديثاً" (RECENTLY ADDED)
+            // ITEM 4: "أضيف حديثاً" (RECENTLY ADDED)
             if (uiState.recentlyAdded.isNotEmpty()) {
                 item {
                     TvContentRowSection(
@@ -402,7 +421,7 @@ fun TvHomeScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
-                            contentPadding = PaddingValues(horizontal = 36.dp)
+                            contentPadding = PaddingValues(horizontal = 48.dp)
                         ) {
                             itemsIndexed(uiState.recentlyAdded) { _, item ->
                                 MoviePosterCard(
@@ -421,8 +440,8 @@ fun TvHomeScreen(
                 }
             }
 
-            // DYNAMIC CATEGORY SWIMLANES (FETCHED DIRECTLY FROM XTREAM API)
-            // Automatically skips any category that contains 0 streams
+            // ITEM 5+: DYNAMIC XTREAM CATEGORIES
+            // Render each category only if it has streams.
             itemsIndexed(uiState.categoryRows) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
                     TvContentRowSection(
@@ -430,7 +449,7 @@ fun TvHomeScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
-                            contentPadding = PaddingValues(horizontal = 36.dp)
+                            contentPadding = PaddingValues(horizontal = 48.dp)
                         ) {
                             itemsIndexed(categoryRow.items) { _, item ->
                                 MoviePosterCard(
@@ -449,19 +468,6 @@ fun TvHomeScreen(
                 }
             }
         }
-
-        // TOP NAVIGATION BAR (PADDED, FROSTED GLASS ON SCROLL)
-        ArenaTopBar(
-            isScrolled = !isTopScrolled.value,
-            topBarFocusRequester = topBarFocusRequester,
-            heroPlayFocusRequester = heroPlayFocusRequester,
-            onNavigateToLive = onNavigateToLive,
-            onNavigateToMovies = onNavigateToMovies,
-            onNavigateToSeries = onNavigateToSeries,
-            onNavigateToFavorites = onNavigateToFavorites,
-            onNavigateToSearch = onNavigateToSearch,
-            onNavigateToSettings = onNavigateToSettings
-        )
     }
 }
 
@@ -487,14 +493,15 @@ fun ArenaTopBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(72.dp),
+            .height(68.dp),
         color = backgroundColor,
+        shape = RoundedCornerShape(20.dp),
         tonalElevation = if (isScrolled) 8.dp else 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 36.dp),
+                .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -503,7 +510,7 @@ fun ArenaTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ArenaLiveLogo(modifier = Modifier.height(36.dp))
+                ArenaLiveLogo(modifier = Modifier.height(34.dp))
             }
 
             // Middle: TV D-Pad Focusable Navigation Links
@@ -557,8 +564,8 @@ private fun ArenaTopBarNavItem(
         modifier = finalModifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(19.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) ArenaTheme.AccentCyan else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = ArenaTheme.AccentCyan
+            containerColor = if (isFocused) ArenaTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
+            focusedContainerColor = ArenaTheme.PrimaryTeal
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)
     ) {
@@ -598,8 +605,8 @@ private fun ArenaTopBarIconButton(
             .size(40.dp),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) ArenaTheme.AccentCyan else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = ArenaTheme.AccentCyan
+            containerColor = if (isFocused) ArenaTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
+            focusedContainerColor = ArenaTheme.PrimaryTeal
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
     ) {
@@ -629,20 +636,29 @@ private fun HeroMetadataSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 36.dp, end = 36.dp, top = 28.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 32.dp),
+        horizontalAlignment = Alignment.Start
     ) {
-        // 1. Clean Main Title (34.sp to 40.sp, White)
+        // 1. Movie Title (Large, Bold, Clean with Text Shadow for Crispness)
         Text(
             text = hero.cleanTitle,
-            color = ArenaTheme.TextWhite,
-            fontSize = 36.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
+            style = TextStyle(
+                color = Color.White,
+                fontSize = 38.sp,
+                fontWeight = FontWeight.Bold,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    offset = Offset(2f, 2f),
+                    blurRadius = 8f
+                )
+            ),
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
-        // 2. Metadata Row with Dot Separators (•)
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 2. Metadata Chips Row (Year • Duration • 4K • +16 • Genre)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -650,9 +666,9 @@ private fun HeroMetadataSection(
             // Star Rating
             hero.voteAverage?.let { rating ->
                 Surface(
-                    color = ArenaTheme.AccentCyan.copy(alpha = 0.18f),
+                    color = ArenaTheme.PrimaryTeal.copy(alpha = 0.2f),
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, ArenaTheme.AccentCyan)
+                    border = BorderStroke(1.dp, ArenaTheme.PrimaryTeal)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -662,12 +678,12 @@ private fun HeroMetadataSection(
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = "Rating",
-                            tint = ArenaTheme.AccentCyan,
+                            tint = ArenaTheme.PrimaryTeal,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
                             text = String.format("%.1f", rating),
-                            color = ArenaTheme.AccentCyan,
+                            color = ArenaTheme.PrimaryTeal,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -726,22 +742,24 @@ private fun HeroMetadataSection(
             }
         }
 
-        // 3. Synopsis (Max 2 to 3 lines, #D1D5DB, 14.sp)
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 3. Synopsis (max 2 to 3 lines)
         if (!hero.overview.isNullOrBlank()) {
             Text(
                 text = hero.overview,
                 color = ArenaTheme.TextSynopsis,
                 fontSize = 14.sp,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = 20.sp,
-                modifier = Modifier.fillMaxWidth(0.55f)
+                modifier = Modifier.widthIn(max = 520.dp)
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        // 4. CTA Buttons (Row)
+        // 4. Action Buttons Row (تشغيل الآن + المزيد من التفاصيل)
         Row(
             modifier = Modifier
                 .focusGroup()
@@ -766,7 +784,7 @@ private fun HeroMetadataSection(
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
                 border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                    focusedBorder = Border(BorderStroke(2.5.dp, Color.White))
                 )
             ) {
                 Row(
@@ -803,7 +821,7 @@ private fun HeroMetadataSection(
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
                 border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, ArenaTheme.AccentCyan)),
+                    focusedBorder = Border(BorderStroke(2.5.dp, ArenaTheme.PrimaryTeal)),
                     border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)))
                 )
             ) {
@@ -831,7 +849,7 @@ private fun HeroMetadataSection(
 }
 
 // ============================================================================
-// CONTENT ROW CONTAINERS & POSTER CARDS
+// CONTENT ROW CONTAINERS & POSTER CARDS WITH BORDER FOCUS GLOW
 // ============================================================================
 
 @Composable
@@ -843,13 +861,13 @@ private fun TvContentRowSection(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(start = 36.dp, bottom = 12.dp)
+            modifier = Modifier.padding(start = 48.dp, bottom = 12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .width(4.dp)
                     .height(18.dp)
-                    .background(ArenaTheme.AccentCyan, RoundedCornerShape(2.dp))
+                    .background(ArenaTheme.PrimaryTeal, RoundedCornerShape(2.dp))
             )
             Text(
                 text = title.uppercase(),
@@ -888,7 +906,7 @@ private fun MoviePosterCard(
     val cleanTitle = remember(rawTitle) { cleanStreamTitle(rawTitle) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.10f else 1.0f,
+        targetValue = if (isFocused) 1.08f else 1.0f,
         animationSpec = tween(250),
         label = "posterScale"
     )
@@ -901,8 +919,17 @@ private fun MoviePosterCard(
             .then(
                 if (isFocused) {
                     Modifier
-                        .shadow(elevation = 16.dp, shape = RoundedCornerShape(12.dp), ambientColor = ArenaTheme.AccentCyan, spotColor = ArenaTheme.AccentCyan)
-                        .border(width = 2.5.dp, color = ArenaTheme.AccentCyan, shape = RoundedCornerShape(12.dp))
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = ArenaTheme.PrimaryTeal,
+                            spotColor = ArenaTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = ArenaTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(12.dp)
+                        )
                 } else {
                     Modifier
                 }
@@ -962,7 +989,7 @@ private fun ContinueWatchingCard(
     val cleanTitle = remember(history.name) { cleanStreamTitle(history.name) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.10f else 1.0f,
+        targetValue = if (isFocused) 1.08f else 1.0f,
         animationSpec = tween(250),
         label = "cwScale"
     )
@@ -975,8 +1002,17 @@ private fun ContinueWatchingCard(
             .then(
                 if (isFocused) {
                     Modifier
-                        .shadow(elevation = 16.dp, shape = RoundedCornerShape(12.dp), ambientColor = ArenaTheme.AccentCyan, spotColor = ArenaTheme.AccentCyan)
-                        .border(width = 2.5.dp, color = ArenaTheme.AccentCyan, shape = RoundedCornerShape(12.dp))
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = ArenaTheme.PrimaryTeal,
+                            spotColor = ArenaTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = ArenaTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(12.dp)
+                        )
                 } else {
                     Modifier
                 }
@@ -1040,7 +1076,7 @@ private fun ContinueWatchingCard(
             )
         }
 
-        // Linear Progress Bar in Cyan indicating watched percentage
+        // Linear Progress Bar in Teal indicating watched percentage
         val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
@@ -1048,7 +1084,7 @@ private fun ContinueWatchingCard(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(4.dp),
-            color = ArenaTheme.AccentCyan,
+            color = ArenaTheme.PrimaryTeal,
             trackColor = Color.White.copy(alpha = 0.2f)
         )
     }
