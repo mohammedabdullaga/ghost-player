@@ -123,7 +123,7 @@ fun TvMainShell(
                                 if (currentRoute != route) {
                                     globalPlayerState.hide()
                                     playerEngine.stop()
-                                    val defaultLanding = if (isLiteMode) "live" else "home"
+                                    val defaultLanding = "home"
                                     navController.navigate(route) {
                                         popUpTo(defaultLanding) { saveState = true }
                                         launchSingleTop = true
@@ -176,7 +176,7 @@ fun TvMainShell(
                                 if (currentRoute != route) {
                                     globalPlayerState.hide()
                                     playerEngine.stop()
-                                    val defaultLanding = if (isLiteMode) "live" else "home"
+                                    val defaultLanding = "home"
                                     navController.navigate(route) {
                                         popUpTo(defaultLanding) { saveState = true }
                                         launchSingleTop = true

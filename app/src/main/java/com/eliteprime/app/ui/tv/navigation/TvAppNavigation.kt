@@ -35,8 +35,7 @@ fun TvAppNavigation(
     modifier: Modifier = Modifier,
     startDestination: String = "login"
 ) {
-    val isLite = DeviceRenderProfile.isLiteMode()
-    val defaultLanding = if (isLite) "hub" else "home"
+    val defaultLanding = "home"
 
     val navigateFromHubToLeaf = { leafRoute: String ->
         globalPlayerState.hide()

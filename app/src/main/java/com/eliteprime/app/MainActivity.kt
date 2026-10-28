@@ -90,11 +90,7 @@ class MainActivity : AppCompatActivity() {
         val hasActiveAccount = runCatching {
             accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() } != null
         }.getOrDefault(false)
-        val startDest = if (hasActiveAccount) {
-            // Use the resolved DeviceRenderProfile value, not raw SharedPrefs
-            // — DeviceRenderProfile already blocks Lite mode on mobile devices.
-            if (DeviceRenderProfile.isLiteMode()) "hub" else "home"
-        } else "login"
+        val startDest = if (hasActiveAccount) "home" else "login"
 
         _pictureInPictureModeFlow.value = isInPictureInPictureMode
 
