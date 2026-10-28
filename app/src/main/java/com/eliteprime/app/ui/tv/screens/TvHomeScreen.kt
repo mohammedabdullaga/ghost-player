@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -193,6 +195,20 @@ fun TvHomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
     
+    // Explicit Focus Requesters for deterministic D-Pad transitions
+    val topBarFocusRequester = remember { FocusRequester() }
+    val heroPlayFocusRequester = remember { FocusRequester() }
+
+    // Request initial focus on Play button when screen opens
+    LaunchedEffect(Unit) {
+        delay(350)
+        try {
+            heroPlayFocusRequester.requestFocus()
+        } catch (_: Exception) {
+            try { topBarFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+    }
+
     // Dynamic Hero Banner Focus tracking
     var focusedHero by remember { mutableStateOf<TvHeroDetails?>(null) }
 
@@ -277,6 +293,8 @@ fun TvHomeScreen(
                 activeHero?.let { hero ->
                     HeroBanner(
                         hero = hero,
+                        topBarFocusRequester = topBarFocusRequester,
+                        heroPlayFocusRequester = heroPlayFocusRequester,
                         onPlayClick = {
                             when (val item = hero.originalItem) {
                                 is Movie -> onMovieClick(item)
@@ -386,6 +404,8 @@ fun TvHomeScreen(
         // --- 3. TOP NAVIGATION BAR (SCROLL-AWARE FROSTED GLASS) ---
         ArenaTopBar(
             isScrolled = !isTopScrolled.value,
+            topBarFocusRequester = topBarFocusRequester,
+            heroPlayFocusRequester = heroPlayFocusRequester,
             onNavigateToLive = onNavigateToLive,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToSeries = onNavigateToSeries,
@@ -403,6 +423,8 @@ fun TvHomeScreen(
 @Composable
 fun ArenaTopBar(
     isScrolled: Boolean,
+    topBarFocusRequester: FocusRequester,
+    heroPlayFocusRequester: FocusRequester,
     onNavigateToLive: () -> Unit,
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
@@ -437,10 +459,15 @@ fun ArenaTopBar(
 
             // Middle: TV D-Pad Focusable Navigation Links
             Row(
+                modifier = Modifier
+                    .focusGroup()
+                    .focusProperties {
+                        down = heroPlayFocusRequester
+                    },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ArenaTopBarNavItem("البث المباشر", Icons.Default.Tv, onClick = onNavigateToLive)
+                ArenaTopBarNavItem("البث المباشر", Icons.Default.Tv, onClick = onNavigateToLive, focusRequester = topBarFocusRequester)
                 ArenaTopBarNavItem("الأفلام", Icons.Default.Movie, onClick = onNavigateToMovies)
                 ArenaTopBarNavItem("المسلسلات", Icons.Default.TvOff, onClick = onNavigateToSeries)
                 ArenaTopBarNavItem("المفضلة", Icons.Default.Star, onClick = onNavigateToFavorites)
@@ -461,15 +488,24 @@ fun ArenaTopBar(
 private fun ArenaTopBarNavItem(
     label: String,
     icon: ImageVector,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    focusRequester: FocusRequester? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val baseModifier = Modifier
+        .onFocusChanged { isFocused = it.isFocused }
+        .height(38.dp)
+
+    val finalModifier = if (focusRequester != null) {
+        baseModifier.focusRequester(focusRequester)
+    } else {
+        baseModifier
+    }
+
     TvSurfaceCard(
         onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .height(38.dp),
+        modifier = finalModifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(19.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (isFocused) ArenaTheme.AccentCyan else Color.White.copy(alpha = 0.08f),
@@ -536,6 +572,8 @@ private fun ArenaTopBarIconButton(
 @Composable
 private fun HeroBanner(
     hero: TvHeroDetails,
+    topBarFocusRequester: FocusRequester,
+    heroPlayFocusRequester: FocusRequester,
     onPlayClick: () -> Unit,
     onDetailsClick: () -> Unit
 ) {
@@ -615,7 +653,7 @@ private fun HeroBanner(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = 20.sp,
-                modifier = Modifier.fillMaxWidth(0.55f) // Restrict width so text doesn't stretch full screen
+                modifier = Modifier.fillMaxWidth(0.55f)
             )
         }
 
@@ -623,6 +661,11 @@ private fun HeroBanner(
 
         // 4. Two Prominent TV Focusable Action Buttons
         Row(
+            modifier = Modifier
+                .focusGroup()
+                .focusProperties {
+                    up = topBarFocusRequester
+                },
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -631,6 +674,7 @@ private fun HeroBanner(
             TvSurfaceCard(
                 onClick = onPlayClick,
                 modifier = Modifier
+                    .focusRequester(heroPlayFocusRequester)
                     .onFocusChanged { isPlayFocused = it.isFocused }
                     .height(44.dp),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
