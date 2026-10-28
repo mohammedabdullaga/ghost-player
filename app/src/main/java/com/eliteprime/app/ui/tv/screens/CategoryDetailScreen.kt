@@ -1,0 +1,245 @@
+package com.eliteprime.app.ui.tv.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.tv.material3.ClickableSurfaceDefaults
+import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.R
+import com.eliteprime.app.data.local.entity.Movie
+import com.eliteprime.app.ui.screens.movies.MovieViewModel
+import com.eliteprime.app.ui.tv.core.TvSurfaceCard
+
+private object CategoryDetailTheme {
+    val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark
+    val PrimaryTeal = Color(0xFF00D2C4)         // Primary Teal Focus
+    val TextWhite = Color(0xFFFFFFFF)           // High Contrast White
+    val TextMuted = Color(0xFFA0A5B5)           // Muted Gray
+}
+
+@Composable
+fun CategoryDetailScreen(
+    categoryId: String,
+    categoryName: String,
+    onBack: () -> Unit,
+    onMovieClick: (Movie) -> Unit,
+    viewModel: MovieViewModel = hiltViewModel()
+) {
+    BackHandler { onBack() }
+
+    val movies = remember(categoryId) {
+        viewModel.getMoviesForCategory(categoryId)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CategoryDetailTheme.Background)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 54.dp, vertical = 24.dp)
+        ) {
+            // --- TOP HEADER WITH BACK BUTTON & CATEGORY METADATA ---
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // TV D-Pad Focusable Back Button
+                var isBackFocused by remember { mutableStateOf(false) }
+                TvSurfaceCard(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .onFocusChanged { isBackFocused = it.isFocused }
+                        .size(42.dp),
+                    shape = ClickableSurfaceDefaults.shape(CircleShape),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (isBackFocused) CategoryDetailTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
+                        focusedContainerColor = CategoryDetailTheme.PrimaryTeal
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = if (isBackFocused) Color.Black else CategoryDetailTheme.TextWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Column {
+                    Text(
+                        text = categoryName.uppercase(),
+                        color = CategoryDetailTheme.TextWhite,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp
+                    )
+                    Text(
+                        text = "${movies.size} ${stringResource(R.string.generic_movie)}s",
+                        color = CategoryDetailTheme.TextMuted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            // --- RESPONSIVE 5-COLUMN TV VERTICAL GRID ---
+            if (movies.isNotEmpty()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(5),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(bottom = 36.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(movies, key = { _, m -> m.id }) { _, movie ->
+                        CategoryDetailMoviePosterCard(
+                            movie = movie,
+                            onClick = { onMovieClick(movie) }
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Movie,
+                            contentDescription = null,
+                            tint = CategoryDetailTheme.TextMuted,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = "No movies in this category",
+                            color = CategoryDetailTheme.TextMuted,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryDetailMoviePosterCard(
+    movie: Movie,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val posterUrl = movie.streamIcon ?: movie.backdropUrl
+    val cleanTitle = remember(movie.name) { cleanStreamName(movie.name) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(250),
+        label = "gridPosterScale"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = CategoryDetailTheme.PrimaryTeal,
+                            spotColor = CategoryDetailTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = CategoryDetailTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        SubcomposeAsyncImage(
+            model = posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+
+        if (isFocused) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                        )
+                    ),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(8.dp)
+                )
+            }
+        }
+    }
+}

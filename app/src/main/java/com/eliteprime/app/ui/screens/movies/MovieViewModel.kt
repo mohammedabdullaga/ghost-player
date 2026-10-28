@@ -296,6 +296,14 @@ class MovieViewModel @Inject constructor(
         }
     }
 
+    fun getMoviesForCategory(catId: String): List<Movie> {
+        return runCatching {
+            val qb = movieBox.query()
+            qb.equal(Movie_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+            qb.build().use { it.find(0, 500) }
+        }.getOrDefault(emptyList())
+    }
+
     fun clearFocusedItem() {
         _lastFocusedItemId.value = null
     }

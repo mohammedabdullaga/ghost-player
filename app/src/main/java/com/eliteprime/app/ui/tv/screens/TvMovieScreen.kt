@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -35,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
@@ -53,11 +53,18 @@ import androidx.tv.material3.Surface as TvSurface
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
+import com.eliteprime.app.data.local.entity.PlaybackHistory
+import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.TvConfirmDialog
 import com.eliteprime.app.ui.components.TvExitDialog
+import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
+import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
+import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.screens.movies.MovieCategoryRow
 import com.eliteprime.app.ui.screens.movies.MovieViewModel
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -89,6 +96,7 @@ private data class MovieHeroDetails(
     val genre: String?,
     val qualityTag: String,
     val ratingTag: String,
+    val type: String,
     val movie: Movie
 )
 
@@ -106,6 +114,7 @@ private fun Movie.toHeroDetails(): MovieHeroDetails {
         genre = genre,
         qualityTag = if (name.contains("4K", ignoreCase = true)) "4K" else "FHD",
         ratingTag = "+16",
+        type = "movie",
         movie = this
     )
 }
@@ -118,6 +127,7 @@ private fun Movie.toHeroDetails(): MovieHeroDetails {
 fun TvMovieScreen(
     onBack: () -> Unit,
     onMovieClick: (Movie) -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onNavigateToLive: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -141,7 +151,6 @@ fun TvMovieScreen(
     }
 
     val scrollState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
 
     val recentlyAdded by viewModel.recentlyAddedMovies.collectAsState()
     val topRated by viewModel.topRatedMovies.collectAsState()
@@ -283,7 +292,7 @@ fun TvMovieScreen(
                     onNavigateToSettings = onNavigateToSettings,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 44.dp, vertical = 10.dp)
+                        .padding(horizontal = 54.dp, vertical = 10.dp) // Overscan fixed 54.dp
                 )
             }
 
@@ -293,7 +302,7 @@ fun TvMovieScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth(0.52f) // Takes left half of viewport
-                            .padding(start = 44.dp, top = 8.dp, bottom = 8.dp),
+                            .padding(start = 54.dp, top = 8.dp, bottom = 8.dp), // Overscan fixed 54.dp
                         horizontalAlignment = Alignment.Start // Strict LEFT alignment
                     ) {
                         // Title (headlineMedium: ~25.sp, Bold)
@@ -364,16 +373,13 @@ fun TvMovieScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(horizontal = 44.dp)
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
                         ) {
-                            itemsIndexed(categoryRows) { index, categoryRow ->
+                            itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
                                 MovieCategoryChipCard(
                                     categoryName = categoryRow.categoryName,
                                     onClick = {
-                                        // Scroll smoothly to category row (offset by header items)
-                                        scope.launch {
-                                            scrollState.animateScrollToItem(index + 5)
-                                        }
+                                        onCategoryClick(categoryRow.categoryId, categoryRow.categoryName)
                                     }
                                 )
                             }
@@ -390,9 +396,9 @@ fun TvMovieScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(horizontal = 44.dp)
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
                         ) {
-                            itemsIndexed(recentlyAdded) { _, movie ->
+                            itemsIndexed(recentlyAdded, key = { _, m -> m.id }) { _, movie ->
                                 MoviePosterCard(
                                     movie = movie,
                                     onClick = { onMovieClick(movie) }
@@ -411,9 +417,9 @@ fun TvMovieScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(horizontal = 44.dp)
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
                         ) {
-                            itemsIndexed(topRated) { _, movie ->
+                            itemsIndexed(topRated, key = { _, m -> m.id }) { _, movie ->
                                 MoviePosterCard(
                                     movie = movie,
                                     onClick = { onMovieClick(movie) }
@@ -425,16 +431,16 @@ fun TvMovieScreen(
             }
 
             // ITEM 6+: DYNAMIC XTREAM MOVIE CATEGORIES
-            itemsIndexed(categoryRows) { _, categoryRow ->
+            itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
                     TvContentRowSection(
                         title = categoryRow.categoryName
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(horizontal = 44.dp)
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
                         ) {
-                            itemsIndexed(categoryRow.items) { _, movie ->
+                            itemsIndexed(categoryRow.items, key = { _, m -> m.id }) { _, movie ->
                                 MoviePosterCard(
                                     movie = movie,
                                     onClick = { onMovieClick(movie) }
@@ -459,17 +465,26 @@ private fun MovieCategoryChipCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(250),
+        label = "chipScale"
+    )
+
     TvSurfaceCard(
         onClick = onClick,
         modifier = Modifier
             .onFocusChanged { isFocused = it.isFocused }
-            .height(42.dp),
+            .height(42.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (isFocused) MovieTheme.PrimaryTeal else MovieTheme.CategoryChipBg,
             focusedContainerColor = MovieTheme.PrimaryTeal
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, MovieTheme.AccentCyan)),
             border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)))
@@ -811,7 +826,7 @@ private fun ArenaTopBarIconButton(
 }
 
 // ============================================================================
-// CONTENT ROW CONTAINERS & POSTER CARDS WITH BORDER FOCUS GLOW
+// CONTENT ROW CONTAINERS & POSTER CARDS WITH GPU GRAPHICS LAYER ANIMATION
 // ============================================================================
 
 @Composable
@@ -823,7 +838,7 @@ private fun TvContentRowSection(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(start = 44.dp, bottom = 10.dp)
+            modifier = Modifier.padding(start = 54.dp, bottom = 10.dp) // TV Safe Zone (54.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -863,7 +878,10 @@ private fun MoviePosterCard(
         modifier = Modifier
             .width(138.dp)
             .aspectRatio(2f / 3f)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .then(
                 if (isFocused) {
                     Modifier
@@ -921,5 +939,3 @@ private fun MoviePosterCard(
         }
     }
 }
-
-
