@@ -186,7 +186,7 @@ private fun Any.toHeroDetails(): TvHeroDetails? {
 }
 
 // ============================================================================
-// MAIN REDESIGNED HOME SCREEN
+// MAIN REDESIGNED HOME SCREEN (LTR ORIENTED)
 // ============================================================================
 
 @Composable
@@ -238,22 +238,8 @@ fun TvHomeScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
-    
-    // Explicit Focus Requesters for deterministic D-Pad transitions
-    val topBarFocusRequester = remember { FocusRequester() }
-    val heroPlayFocusRequester = remember { FocusRequester() }
 
-    // Request initial focus on Play button when screen opens
-    LaunchedEffect(Unit) {
-        delay(350)
-        try {
-            heroPlayFocusRequester.requestFocus()
-        } catch (_: Exception) {
-            try { topBarFocusRequester.requestFocus() } catch (_: Exception) {}
-        }
-    }
-
-    // --- 1. TMDB-ONLY BANNER POOL LOGIC (Zero Empty Metadata Safeguard) ---
+    // --- TMDB-ONLY BANNER POOL LOGIC (Zero Empty Metadata Safeguard) ---
     val eligibleBannerItems = remember(uiState.categoryRows, uiState.recentlyAdded, uiState.trendingMovies) {
         val poolFromCategories = uiState.categoryRows.take(3).flatMap { it.items }
         val candidates = (poolFromCategories + uiState.recentlyAdded + uiState.trendingMovies)
@@ -295,162 +281,200 @@ fun TvHomeScreen(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    // LAYOUT ARCHITECTURE (HERO SPOTLIGHT CONTAINER)
+    // LAYOUT STRUCTURE (LTR ORIENTED)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ArenaTheme.Background)
     ) {
-        // --- A. HERO SPOTLIGHT BACKDROP CONTAINER (Top 58% Height) ---
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.58f)
-                .background(ArenaTheme.Background)
-        ) {
-            // A1. HERO BACKDROP IMAGE (Positioned on the Left for Arabic RTL)
-            currentFeaturedItem?.let { hero ->
+        // -------------------------------------------------------------
+        // LAYER 1: BACKDROP IMAGE (Positioned to the RIGHT in LTR)
+        // -------------------------------------------------------------
+        currentFeaturedItem?.let { hero ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.65f)
+                    .fillMaxHeight(0.60f)
+                    .align(Alignment.TopEnd) // RIGHT SIDE POSITIONING
+            ) {
+                Crossfade(
+                    targetState = hero.backdropUrl ?: hero.posterUrl,
+                    animationSpec = tween(1000),
+                    label = "heroSpotlightFade"
+                ) { imageUrl ->
+                    SubcomposeAsyncImage(
+                        model = imageUrl,
+                        contentDescription = hero.cleanTitle,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                        error = { ShimmerBox(Modifier.fillMaxSize()) }
+                    )
+                }
+
+                // Gradient Left: Fades smoothly from right-image into the left-text dark background
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.68f) // Covers 68% width on left
-                        .fillMaxHeight()
-                        .align(Alignment.CenterStart)
-                ) {
-                    Crossfade(
-                        targetState = hero.backdropUrl ?: hero.posterUrl,
-                        animationSpec = tween(1000),
-                        label = "heroSpotlightFade"
-                    ) { imageUrl ->
-                        SubcomposeAsyncImage(
-                            model = imageUrl,
-                            contentDescription = hero.cleanTitle,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { ShimmerBox(Modifier.fillMaxSize()) }
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    ArenaTheme.Background, // Solid dark under left text area
+                                    Color(0x990B0E14),
+                                    Color.Transparent
+                                ),
+                                startX = 0f
+                            )
                         )
-                    }
+                )
 
-                    // Gradient 1: Smooth horizontal fade from image towards right-hand text
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color(0x880B0E14),
-                                        ArenaTheme.Background
-                                    ),
-                                    startX = 200f
-                                )
-                            )
-                    )
-
-                    // Gradient 2: Bottom fade into Row 1
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color(0xAA0B0E14),
-                                        ArenaTheme.Background
-                                    ),
-                                    startY = 150f
-                                )
-                            )
-                    )
-                }
-            }
-
-            // A2. HERO METADATA BLOCK (Right-aligned, with safe top offset below TopBar)
-            currentFeaturedItem?.let { hero ->
-                Column(
+                // Gradient Bottom: Fades smoothly into the content rows below
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.48f)
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 48.dp, top = 56.dp),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    // Movie Title (Large, Bold, Clean with Text Shadow for Crispness)
-                    Text(
-                        text = hero.cleanTitle,
-                        style = TextStyle(
-                            color = Color.White,
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.85f),
-                                offset = Offset(2f, 2f),
-                                blurRadius = 8f
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0x990B0E14),
+                                    ArenaTheme.Background
+                                ),
+                                startY = 120f
                             )
-                        ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // TMDB Metadata Row: Rating, 4K tag, Age tag, Year, Genres
-                    HeroMetadataBadges(hero = hero)
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Guaranteed Non-Empty Plot Synopsis
-                    if (!hero.overview.isNullOrBlank()) {
-                        Text(
-                            text = hero.overview,
-                            style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFC0C4CC)),
-                            fontSize = 14.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 20.sp
                         )
-                    }
+                )
 
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // Action Buttons Row (تشغيل الآن + المزيد من التفاصيل)
-                    HeroActionButtons(
-                        topBarFocusRequester = topBarFocusRequester,
-                        heroPlayFocusRequester = heroPlayFocusRequester,
-                        onPlayClick = {
-                            when (val item = hero.originalItem) {
-                                is Movie -> onMovieClick(item)
-                                is Series -> onSeriesClick(item)
-                                is PlaybackHistory -> onResumeHistoryItem(item)
-                                is TrendingItem<*> -> {
-                                    if (item.localMatch is Movie) onMovieClick(item.localMatch)
-                                    else if (item.localMatch is Series) onSeriesClick(item.localMatch)
-                                }
-                            }
-                        },
-                        onDetailsClick = {
-                            when (val item = hero.originalItem) {
-                                is Movie -> onMovieClick(item)
-                                is Series -> onSeriesClick(item)
-                                is PlaybackHistory -> onResumeHistoryItem(item)
-                                is TrendingItem<*> -> {
-                                    if (item.localMatch is Movie) onMovieClick(item.localMatch)
-                                    else if (item.localMatch is Series) onSeriesClick(item.localMatch)
-                                }
-                            }
-                        }
-                    )
-                }
+                // Gradient Top: Subtle darkening for TopBar legibility
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xCC0B0E14),
+                                    Color.Transparent
+                                ),
+                                endY = 100f
+                            )
+                        )
+                )
             }
         }
 
-        // --- B. SCROLLABLE CONTENT LAYER (ROW REORDERING FOR RICH FIRST IMPRESSION) ---
+        // -------------------------------------------------------------
+        // LAYER 2: SCROLLABLE MAIN CONTENT LAYER (LazyColumn)
+        // -------------------------------------------------------------
         LazyColumn(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 280.dp, bottom = 48.dp)
+            contentPadding = PaddingValues(bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // ROW 1 (TOP / IMMEDIATE): "أضيف حديثاً" (RECENTLY ADDED)
-            // Dense horizontal shelf of 2:3 vertical posters for an instant rich cover impression
+            // ITEM 1: TOP BAR (Fixed safe padding from the top edge)
+            item {
+                ArenaTopBar(
+                    isScrolled = !isTopScrolled.value,
+                    onNavigateToLive = onNavigateToLive,
+                    onNavigateToMovies = onNavigateToMovies,
+                    onNavigateToSeries = onNavigateToSeries,
+                    onNavigateToFavorites = onNavigateToFavorites,
+                    onNavigateToSearch = onNavigateToSearch,
+                    onNavigateToSettings = onNavigateToSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp, vertical = 20.dp)
+                )
+            }
+
+            // ITEM 2: HERO METADATA (LEFT ALIGNED IN LTR, STRICT TOP PADDING BELOW TOPBAR)
+            item {
+                currentFeaturedItem?.let { hero ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.52f) // Takes left half of viewport
+                            .padding(start = 48.dp, top = 24.dp, bottom = 16.dp), // Safe clearance below TopBar
+                        horizontalAlignment = Alignment.Start // Strict LEFT alignment
+                    ) {
+                        // Title (Large, Bold, Clean with Text Shadow for Crispness)
+                        Text(
+                            text = hero.cleanTitle,
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 36.sp,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.85f),
+                                    offset = Offset(2f, 2f),
+                                    blurRadius = 8f
+                                )
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Badges row (+16, FHD/4K, Rating, Year, Genre)
+                        HeroMetadataBadges(hero = hero)
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Synopsis/Plot
+                        if (!hero.overview.isNullOrBlank()) {
+                            Text(
+                                text = hero.overview,
+                                style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFC0C4CC)),
+                                fontSize = 14.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 20.sp
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        // Action Buttons
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PrimaryTvButton(
+                                text = "تشغيل الآن",
+                                icon = Icons.Default.PlayArrow,
+                                onClick = {
+                                    when (val item = hero.originalItem) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                        is PlaybackHistory -> onResumeHistoryItem(item)
+                                        is TrendingItem<*> -> {
+                                            if (item.localMatch is Movie) onMovieClick(item.localMatch)
+                                            else if (item.localMatch is Series) onSeriesClick(item.localMatch)
+                                        }
+                                    }
+                                }
+                            )
+
+                            SecondaryTvButton(
+                                text = "المزيد من التفاصيل",
+                                icon = Icons.Default.Info,
+                                onClick = {
+                                    when (val item = hero.originalItem) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                        is PlaybackHistory -> onResumeHistoryItem(item)
+                                        is TrendingItem<*> -> {
+                                            if (item.localMatch is Movie) onMovieClick(item.localMatch)
+                                            else if (item.localMatch is Series) onSeriesClick(item.localMatch)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                } ?: Spacer(modifier = Modifier.height(220.dp))
+            }
+
+            // ITEM 3: "أضيف حديثاً" (RECENTLY ADDED)
             if (uiState.recentlyAdded.isNotEmpty()) {
                 item {
                     TvContentRowSection(
@@ -476,8 +500,7 @@ fun TvHomeScreen(
                 }
             }
 
-            // ROW 2: "متابعة المشاهدة" (CONTINUE WATCHING)
-            // Show ONLY if local playback database is NOT empty. If empty, skip completely.
+            // ITEM 4: "متابعة المشاهدة" (CONTINUE WATCHING) - ONLY IF NOT EMPTY
             if (uiState.continueWatching.isNotEmpty()) {
                 item {
                     TvContentRowSection(
@@ -499,7 +522,7 @@ fun TvHomeScreen(
                 }
             }
 
-            // ROW 3+: DYNAMIC XTREAM CATEGORIES
+            // ITEM 5+: DYNAMIC XTREAM CATEGORIES
             // Render each category only if it has streams.
             itemsIndexed(uiState.categoryRows) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
@@ -526,22 +549,6 @@ fun TvHomeScreen(
                 }
             }
         }
-
-        // --- C. TOP NAVIGATION BAR (FIXED SAFE PADDING FROM TOP EDGE) ---
-        ArenaTopBar(
-            isScrolled = !isTopScrolled.value,
-            topBarFocusRequester = topBarFocusRequester,
-            heroPlayFocusRequester = heroPlayFocusRequester,
-            onNavigateToLive = onNavigateToLive,
-            onNavigateToMovies = onNavigateToMovies,
-            onNavigateToSeries = onNavigateToSeries,
-            onNavigateToFavorites = onNavigateToFavorites,
-            onNavigateToSearch = onNavigateToSearch,
-            onNavigateToSettings = onNavigateToSettings,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 48.dp, vertical = 20.dp)
-        )
     }
 }
 
@@ -555,22 +562,22 @@ private fun HeroMetadataBadges(hero: TvHeroDetails) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Age Rating Badge ("+16")
-        TagBadge(text = hero.ratingTag)
-
-        // Quality Badge ("4K" / "FHD")
-        TagBadge(text = hero.qualityTag)
-
         // Rating Badge (Star + Value)
         hero.voteAverage?.let { rating ->
             RatingBadge(rating = String.format("%.1f", rating))
         }
 
+        // Quality Badge ("4K" / "FHD")
+        TagBadge(text = hero.qualityTag)
+
+        // Age Rating Badge ("+16")
+        TagBadge(text = hero.ratingTag)
+
         // Year
         hero.year?.let { yr ->
             Text(
                 text = yr,
-                color = Color(0xFFA0A5B5),
+                color = ArenaTheme.TextMuted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -580,7 +587,7 @@ private fun HeroMetadataBadges(hero: TvHeroDetails) {
         hero.genre?.let { g ->
             Text(
                 text = "•  $g",
-                color = Color(0xFFA0A5B5),
+                color = ArenaTheme.TextMuted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -634,95 +641,90 @@ private fun RatingBadge(rating: String) {
 }
 
 @Composable
-private fun HeroActionButtons(
-    topBarFocusRequester: FocusRequester,
-    heroPlayFocusRequester: FocusRequester,
-    onPlayClick: () -> Unit,
-    onDetailsClick: () -> Unit
+private fun PrimaryTvButton(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .focusGroup()
-            .focusProperties {
-                up = topBarFocusRequester
-            },
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Button 1: "المزيد من التفاصيل" (Secondary Button)
-        var isDetailsFocused by remember { mutableStateOf(false) }
-        TvSurfaceCard(
-            onClick = onDetailsClick,
-            modifier = Modifier
-                .onFocusChanged { isDetailsFocused = it.isFocused }
-                .height(44.dp),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isDetailsFocused) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.15f),
-                focusedContainerColor = Color.White.copy(alpha = 0.35f)
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = Border(BorderStroke(2.5.dp, ArenaTheme.PrimaryTeal)),
-                border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)))
-            )
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = "Details",
-                    tint = ArenaTheme.TextWhite,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "المزيد من التفاصيل",
-                    color = ArenaTheme.TextWhite,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
+    var isFocused by remember { mutableStateOf(false) }
 
-        // Button 2: "تشغيل الآن" (Primary Play Button)
-        var isPlayFocused by remember { mutableStateOf(false) }
-        TvSurfaceCard(
-            onClick = onPlayClick,
-            modifier = Modifier
-                .focusRequester(heroPlayFocusRequester)
-                .onFocusChanged { isPlayFocused = it.isFocused }
-                .height(44.dp),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isPlayFocused) ArenaTheme.FocusBrightTeal else ArenaTheme.PrimaryTeal,
-                focusedContainerColor = ArenaTheme.FocusBrightTeal
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = Border(BorderStroke(2.5.dp, Color.White))
-            )
+    TvSurfaceCard(
+        onClick = onClick,
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .height(44.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isFocused) ArenaTheme.FocusBrightTeal else ArenaTheme.PrimaryTeal,
+            focusedContainerColor = ArenaTheme.FocusBrightTeal
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.5.dp, Color.White))
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Play",
-                    tint = Color.Black,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "تشغيل الآن",
-                    color = Color.Black,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = text,
+                tint = Color.Black,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = text,
+                color = Color.Black,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecondaryTvButton(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    TvSurfaceCard(
+        onClick = onClick,
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .height(44.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isFocused) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.15f),
+            focusedContainerColor = Color.White.copy(alpha = 0.35f)
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.5.dp, ArenaTheme.PrimaryTeal)),
+            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)))
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = text,
+                tint = ArenaTheme.TextWhite,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = text,
+                color = ArenaTheme.TextWhite,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
@@ -734,8 +736,6 @@ private fun HeroActionButtons(
 @Composable
 fun ArenaTopBar(
     isScrolled: Boolean,
-    topBarFocusRequester: FocusRequester,
-    heroPlayFocusRequester: FocusRequester,
     onNavigateToLive: () -> Unit,
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
@@ -771,15 +771,11 @@ fun ArenaTopBar(
 
             // Middle: TV D-Pad Focusable Navigation Links
             Row(
-                modifier = Modifier
-                    .focusGroup()
-                    .focusProperties {
-                        down = heroPlayFocusRequester
-                    },
+                modifier = Modifier.focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ArenaTopBarNavItem("البث المباشر", Icons.Default.Tv, onClick = onNavigateToLive, focusRequester = topBarFocusRequester)
+                ArenaTopBarNavItem("البث المباشر", Icons.Default.Tv, onClick = onNavigateToLive)
                 ArenaTopBarNavItem("الأفلام", Icons.Default.Movie, onClick = onNavigateToMovies)
                 ArenaTopBarNavItem("المسلسلات", Icons.Default.TvOff, onClick = onNavigateToSeries)
                 ArenaTopBarNavItem("المفضلة", Icons.Default.Star, onClick = onNavigateToFavorites)
@@ -800,24 +796,15 @@ fun ArenaTopBar(
 private fun ArenaTopBarNavItem(
     label: String,
     icon: ImageVector,
-    onClick: () -> Unit,
-    focusRequester: FocusRequester? = null
+    onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
-    val baseModifier = Modifier
-        .onFocusChanged { isFocused = it.isFocused }
-        .height(38.dp)
-
-    val finalModifier = if (focusRequester != null) {
-        baseModifier.focusRequester(focusRequester)
-    } else {
-        baseModifier
-    }
-
     TvSurfaceCard(
         onClick = onClick,
-        modifier = finalModifier,
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .height(38.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(19.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (isFocused) ArenaTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
