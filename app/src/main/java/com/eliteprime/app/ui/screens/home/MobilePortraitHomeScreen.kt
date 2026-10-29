@@ -18,11 +18,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -171,6 +167,7 @@ fun MobilePortraitHomeScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     var showExitDialog by remember { mutableStateOf(false) }
+    var currentTab by remember { mutableStateOf("home") }
 
     BackHandler {
         showExitDialog = true
@@ -205,7 +202,7 @@ fun MobilePortraitHomeScreen(
     LaunchedEffect(eligibleHeroItems) {
         if (eligibleHeroItems.isNotEmpty()) {
             while (isActive) {
-                delay(10000) // 10 seconds auto-shuffle on mobile
+                delay(10000)
                 currentHeroIndex = (currentHeroIndex + 1) % eligibleHeroItems.size
             }
         }
@@ -219,324 +216,326 @@ fun MobilePortraitHomeScreen(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    // CONTINUOUS LAZYCOLUMN (No vertical overlap)
-    LazyColumn(
-        state = scrollState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(PortraitTheme.Background),
-        contentPadding = PaddingValues(bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 1. PORTRAIT MOBILE TOP BAR
-        item {
+    Scaffold(
+        containerColor = Color(0xFF0B0E14),
+        topBar = {
             MobileTopBar(
                 activeTab = MobileNavTab.HOME,
                 isScrolled = !isTopScrolled.value,
-                onTabSelected = { tab ->
-                    when (tab) {
-                        MobileNavTab.HOME -> {}
-                        MobileNavTab.LIVE -> onNavigateToLiveTv()
-                        MobileNavTab.MOVIES -> onNavigateToMovies()
-                        MobileNavTab.SERIES -> onNavigateToSeries()
-                        MobileNavTab.FAVORITES -> onNavigateToSearch()
-                        MobileNavTab.SEARCH -> onNavigateToSearch()
-                    }
-                },
+                onTabSelected = {},
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
             )
+        },
+        bottomBar = {
+            ArenaBottomNavigationBar(
+                currentTab = currentTab,
+                onTabSelected = { tabRoute ->
+                    currentTab = tabRoute
+                    when (tabRoute) {
+                        "home" -> {}
+                        "live" -> onNavigateToLiveTv()
+                        "movies" -> onNavigateToMovies()
+                        "series" -> onNavigateToSeries()
+                        "favorites" -> onNavigateToSearch()
+                    }
+                }
+            )
         }
-
-        // 2. PORTRAIT HERO BILLBOARD SECTION (Covers ~320dp height in Portrait)
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(320.dp)
-                    .background(Color(0xFF0B0E14))
-            ) {
-                currentHero?.let { hero ->
-                    // Full-bleed Backdrop Image Layer
-                    SubcomposeAsyncImage(
-                        model = hero.backdropUrl ?: hero.posterUrl,
-                        contentDescription = hero.cleanTitle,
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
-                        modifier = Modifier.fillMaxSize(),
-                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { ShimmerBox(Modifier.fillMaxSize()) }
-                    )
-
-                    // Top Vignette Gradient for TopBar clarity
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(80.dp)
-                            .align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0xCC0B0E14),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-
-                    // Heavy Bottom Vignette Fade (Melts seamlessly into content rows)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color(0x880B0E14),
-                                        Color(0xEE0B0E14),
-                                        Color(0xFF0B0E14)
-                                    ),
-                                    startY = 120f
-                                )
-                            )
-                    )
-
-                    // Floating Centered Hero Metadata & CTA Buttons
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = hero.cleanTitle,
-                            style = TextStyle(
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.9f),
-                                    offset = Offset(1f, 1f),
-                                    blurRadius = 6f
-                                )
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+    ) { innerPadding ->
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. PORTRAIT HERO BILLBOARD SECTION
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .background(Color(0xFF0B0E14))
+                ) {
+                    currentHero?.let { hero ->
+                        SubcomposeAsyncImage(
+                            model = hero.backdropUrl ?: hero.posterUrl,
+                            contentDescription = hero.cleanTitle,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize(),
+                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                            error = { ShimmerBox(Modifier.fillMaxSize()) }
                         )
 
-                        PortraitHeroBadgesRow(hero = hero)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(80.dp)
+                                .align(Alignment.TopCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xCC0B0E14),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
 
-                        if (!hero.overview.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0x880B0E14),
+                                            Color(0xEE0B0E14),
+                                            Color(0xFF0B0E14)
+                                        ),
+                                        startY = 120f
+                                    )
+                                )
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                text = hero.overview,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = Color(0xFFC0C4CC),
-                                    textAlign = TextAlign.Center
+                                text = hero.cleanTitle,
+                                style = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.9f),
+                                        offset = Offset(1f, 1f),
+                                        blurRadius = 6f
+                                    )
                                 ),
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.sp
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            MobilePrimaryButton(
-                                text = "تشغيل الآن",
-                                icon = Icons.Default.PlayArrow,
-                                onClick = {
-                                    when (val item = hero.originalItem) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
-                                }
+                                overflow = TextOverflow.Ellipsis
                             )
 
-                            MobileSecondaryButton(
-                                text = "المزيد من التفاصيل",
-                                icon = Icons.Default.Info,
-                                onClick = {
-                                    when (val item = hero.originalItem) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
+                            PortraitHeroBadgesRow(hero = hero)
 
-        // 3. ROW 1 (IMMEDIATE FIRST SHELF BELOW HERO): "أضيف حديثاً"
-        if (uiState.recentlyAdded.isNotEmpty()) {
-            item {
-                PortraitSectionHeader(title = "أضيف حديثاً") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        itemsIndexed(uiState.recentlyAdded, key = { _, item ->
-                            when (item) {
-                                is Movie -> item.id
-                                is Series -> item.id
-                                else -> 0L
-                            }
-                        }) { _, item ->
-                            val title = when (item) {
-                                is Movie -> item.name
-                                is Series -> item.name
-                                else -> ""
-                            }
-                            val posterUrl = when (item) {
-                                is Movie -> item.streamIcon ?: item.backdropUrl
-                                is Series -> item.cover ?: item.backdropUrl
-                                else -> null
-                            }
-                            val rating = when (item) {
-                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                else -> null
-                            }
-                            val year = when (item) {
-                                is Movie -> item.releaseDate?.take(4)
-                                is Series -> item.releaseDate?.take(4)
-                                else -> null
-                            }
-
-                            MobilePosterCardWithTag(
-                                title = cleanStreamName(title),
-                                posterUrl = posterUrl,
-                                rating = rating,
-                                year = year,
-                                onClick = {
-                                    when (item) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. ROW 2: "متابعة المشاهدة" (CONTINUE WATCHING)
-        if (uiState.continueWatching.isNotEmpty()) {
-            item {
-                PortraitSectionHeader(title = "متابعة المشاهدة") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
-                            PortraitContinueWatchingCard(
-                                history = history,
-                                onClick = onNavigateToContinueWatching
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. ROW 3: "التحميلات" (DOWNLOADS)
-        if (uiState.downloadsCount > 0) {
-            item {
-                PortraitSectionHeader(title = "التحميلات") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .height(60.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .clickable { onNavigateToDownloads() }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null,
-                                tint = PortraitTheme.PrimaryTeal,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column {
+                            if (!hero.overview.isNullOrBlank()) {
                                 Text(
-                                    text = "${uiState.downloadsCount} عناوين محملة",
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = hero.overview,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = Color(0xFFC0C4CC),
+                                        textAlign = TextAlign.Center
+                                    ),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp
                                 )
-                                Text(
-                                    text = "اضغط للفتح والتصفح",
-                                    color = PortraitTheme.TextMuted,
-                                    fontSize = 11.sp
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                MobilePrimaryButton(
+                                    text = "تشغيل الآن",
+                                    icon = Icons.Default.PlayArrow,
+                                    onClick = {
+                                        when (val item = hero.originalItem) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    }
+                                )
+
+                                MobileSecondaryButton(
+                                    text = "المزيد من التفاصيل",
+                                    icon = Icons.Default.Info,
+                                    onClick = {
+                                        when (val item = hero.originalItem) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    }
                                 )
                             }
                         }
                     }
                 }
             }
-        }
 
-        // 6+. DYNAMIC XTREAM CATEGORIES
-        itemsIndexed(uiState.categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
-            if (categoryRow.items.isNotEmpty()) {
-                PortraitSectionHeader(title = categoryRow.categoryName) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        itemsIndexed(categoryRow.items) { _, item ->
-                            val title = when (item) {
-                                is Movie -> item.name
-                                is Series -> item.name
-                                else -> ""
-                            }
-                            val posterUrl = when (item) {
-                                is Movie -> item.streamIcon ?: item.backdropUrl
-                                is Series -> item.cover ?: item.backdropUrl
-                                else -> null
-                            }
-                            val rating = when (item) {
-                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                else -> null
-                            }
-                            val year = when (item) {
-                                is Movie -> item.releaseDate?.take(4)
-                                is Series -> item.releaseDate?.take(4)
-                                else -> null
-                            }
-
-                            MobilePosterCardWithTag(
-                                title = cleanStreamName(title),
-                                posterUrl = posterUrl,
-                                rating = rating,
-                                year = year,
-                                onClick = {
-                                    when (item) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
+            // 2. "أضيف حديثاً" (RECENTLY ADDED SHELF WITH TITLE TAGS)
+            if (uiState.recentlyAdded.isNotEmpty()) {
+                item {
+                    PortraitSectionHeader(title = "أضيف حديثاً") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(uiState.recentlyAdded, key = { _, item ->
+                                when (item) {
+                                    is Movie -> item.id
+                                    is Series -> item.id
+                                    else -> 0L
                                 }
-                            )
+                            }) { _, item ->
+                                val title = when (item) {
+                                    is Movie -> item.name
+                                    is Series -> item.name
+                                    else -> ""
+                                }
+                                val posterUrl = when (item) {
+                                    is Movie -> item.streamIcon ?: item.backdropUrl
+                                    is Series -> item.cover ?: item.backdropUrl
+                                    else -> null
+                                }
+                                val rating = when (item) {
+                                    is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    else -> null
+                                }
+                                val year = when (item) {
+                                    is Movie -> item.releaseDate?.take(4)
+                                    is Series -> item.releaseDate?.take(4)
+                                    else -> null
+                                }
+
+                                MobilePosterCardWithTag(
+                                    title = cleanStreamName(title),
+                                    posterUrl = posterUrl,
+                                    rating = rating,
+                                    year = year,
+                                    onClick = {
+                                        when (item) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. "متابعة المشاهدة"
+            if (uiState.continueWatching.isNotEmpty()) {
+                item {
+                    PortraitSectionHeader(title = "متابعة المشاهدة") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
+                                PortraitContinueWatchingCard(
+                                    history = history,
+                                    onClick = onNavigateToContinueWatching
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. "التحميلات"
+            if (uiState.downloadsCount > 0) {
+                item {
+                    PortraitSectionHeader(title = "التحميلات") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .height(60.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .clickable { onNavigateToDownloads() }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Download,
+                                    contentDescription = null,
+                                    tint = PortraitTheme.PrimaryTeal,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "${uiState.downloadsCount} عناوين محملة",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "اضغط للفتح والتصفح",
+                                        color = PortraitTheme.TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5+. DYNAMIC XTREAM CATEGORIES
+            itemsIndexed(uiState.categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+                if (categoryRow.items.isNotEmpty()) {
+                    PortraitSectionHeader(title = categoryRow.categoryName) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(categoryRow.items) { _, item ->
+                                val title = when (item) {
+                                    is Movie -> item.name
+                                    is Series -> item.name
+                                    else -> ""
+                                }
+                                val posterUrl = when (item) {
+                                    is Movie -> item.streamIcon ?: item.backdropUrl
+                                    is Series -> item.cover ?: item.backdropUrl
+                                    else -> null
+                                }
+                                val rating = when (item) {
+                                    is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    else -> null
+                                }
+                                val year = when (item) {
+                                    is Movie -> item.releaseDate?.take(4)
+                                    is Series -> item.releaseDate?.take(4)
+                                    else -> null
+                                }
+
+                                MobilePosterCardWithTag(
+                                    title = cleanStreamName(title),
+                                    posterUrl = posterUrl,
+                                    rating = rating,
+                                    year = year,
+                                    onClick = {
+                                        when (item) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }

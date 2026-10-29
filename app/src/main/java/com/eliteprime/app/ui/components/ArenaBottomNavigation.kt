@@ -98,3 +98,60 @@ fun ArenaBottomNavigation(
         }
     }
 }
+
+@Composable
+fun ArenaBottomNavigationBar(
+    currentTab: String,
+    onTabSelected: (String) -> Unit
+) {
+    NavigationBar(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .background(Color(0xE60B0E14)) // Frosted translucent background
+            .windowInsetsPadding(WindowInsets.navigationBars),
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp
+    ) {
+        val navItems = listOf(
+            Triple("home", Icons.Rounded.Home, "الرئيسية"),
+            Triple("live", Icons.Rounded.LiveTv, "مباشر"),
+            Triple("movies", Icons.Rounded.Movie, "أفلام"),
+            Triple("series", Icons.Rounded.Tv, "مسلسلات"),
+            Triple("favorites", Icons.Rounded.Favorite, "المفضلة")
+        )
+
+        navItems.forEach { (route, icon, label) ->
+            val isSelected = currentTab == route
+            NavigationBarItem(
+                selected = isSelected,
+                onClick = { onTabSelected(route) },
+                icon = {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (isSelected) Color(0xFF00E5FF) else Color(0x66FFFFFF),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF00E5FF))
+                            )
+                        }
+                    }
+                },
+                alwaysShowLabel = false,
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = Color.Transparent
+                )
+            )
+        }
+    }
+}
