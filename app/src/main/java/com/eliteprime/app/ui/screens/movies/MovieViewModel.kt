@@ -261,14 +261,22 @@ class MovieViewModel @Inject constructor(
 
     fun loadMovieShelves() {
         viewModelScope.launch(Dispatchers.IO) {
+            val startTime = System.currentTimeMillis()
+
+            // 1. Instant query for recently added movies
             val recent = runCatching {
-                movieBox.query().orderDesc(Movie_.id).build().use { it.find(0, 20) }
+                movieBox.query().orderDesc(Movie_.id).build().use { it.find(0, 25) }
             }.getOrDefault(emptyList())
 
+            // 2. Instant query for top rated movies
             val topRated = runCatching {
-                movieBox.query().orderDesc(Movie_.rating).build().use { it.find(0, 20) }
+                movieBox.query().orderDesc(Movie_.rating).build().use { it.find(0, 25) }
             }.getOrDefault(emptyList())
 
+            _recentlyAddedMovies.value = recent
+            _topRatedMovies.value = topRated
+
+            // 3. Query all active movie categories
             val providerCats = runCatching {
                 categoryBox.query()
                     .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
@@ -277,22 +285,25 @@ class MovieViewModel @Inject constructor(
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
 
+            // 4. BATCH IN-MEMORY GROUPING (Replaces 100+ slow disk queries with 1 single RAM fetch)
+            val allMovies = runCatching {
+                movieBox.all
+            }.getOrDefault(emptyList())
+
+            val moviesByCat = allMovies.groupBy { it.remoteCategoryId?.lowercase()?.trim() }
+
             val rows = mutableListOf<MovieCategoryRow>()
             for (cat in providerCats) {
-                val moviesInCat = runCatching {
-                    val qb = movieBox.query()
-                    qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                    qb.build().use { it.find(0, 25) }
-                }.getOrDefault(emptyList())
+                val catKey = cat.categoryId.lowercase().trim()
+                val moviesInCat = moviesByCat[catKey]?.take(25) ?: emptyList()
 
                 if (moviesInCat.isNotEmpty()) {
                     rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, moviesInCat))
                 }
             }
 
-            _recentlyAddedMovies.value = recent
-            _topRatedMovies.value = topRated
             _movieCategoryRows.value = rows
+            Log.d("MovieVM", "loadMovieShelves completed in ${System.currentTimeMillis() - startTime}ms (${rows.size} categories)")
         }
     }
 
