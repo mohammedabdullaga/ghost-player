@@ -91,10 +91,13 @@ fun MobileLiveTvScreen(
                     "movies" -> onNavigateToMovies()
                     "series" -> onNavigateToSeries()
                     "live" -> {}
-                    else -> {}
+                    else -> {
+                        if (route.startsWith("player/")) {
+                            onPlayChannel(LiveStream(id = route.substringAfter("player/").substringBefore("/").toLongOrNull() ?: 0L))
+                        }
+                    }
                 }
-            },
-            onPlayChannel = onPlayChannel
+            }
         )
         return
     }

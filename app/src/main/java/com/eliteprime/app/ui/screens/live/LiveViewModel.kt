@@ -336,7 +336,6 @@ class LiveViewModel @Inject constructor(
                         id = ch.id.toString(),
                         channelNumber = (idx + 1).toString(),
                         name = ch.name,
-                        streamUrl = "",
                         quality = if (ch.name.contains("4K", ignoreCase = true)) "4K UHD" else "FHD",
                         logoUrl = ch.streamIcon
                     )

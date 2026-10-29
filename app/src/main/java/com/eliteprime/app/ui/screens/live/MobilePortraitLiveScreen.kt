@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
@@ -50,7 +49,6 @@ data class ChannelItem(
     val id: String,
     val channelNumber: String,
     val name: String,
-    val streamUrl: String,
     val quality: String = "4K UHD",
     val logoUrl: String? = null,
     val epgData: String? = null
@@ -65,7 +63,6 @@ fun extractResolutionBadge(channelName: String): String? {
 fun MobilePortraitLiveScreen(
     viewModel: LiveViewModel = hiltViewModel(),
     onNavigate: (String) -> Unit,
-    onPlayChannel: (LiveStream) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val previewChannel by viewModel.previewChannel.collectAsState()
@@ -88,7 +85,7 @@ fun MobilePortraitLiveScreen(
     }
 
     val activeChannel = previewChannel?.let {
-        ChannelItem(it.id.toString(), "1", it.name, "")
+        ChannelItem(it.id.toString(), "1", it.name)
     } ?: allLiveCategories.firstOrNull()?.channels?.firstOrNull()
 
     Scaffold(
@@ -140,12 +137,12 @@ fun MobilePortraitLiveScreen(
                 IconButton(
                     onClick = {
                         previewChannel?.let { ch ->
-                            onPlayChannel(ch)
+                            onPlayChannelInternal(ch, onNavigate)
                         } ?: run {
                             activeChannel?.let { ch ->
-                                val streamId = ch.id.toLongOrNull() ?: 0L
-                                val stream = LiveStream(id = streamId, name = ch.name)
-                                onPlayChannel(stream)
+                                viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L)?.let { stream ->
+                                    onPlayChannelInternal(stream, onNavigate)
+                                }
                             }
                         }
                     },
@@ -268,6 +265,10 @@ fun MobilePortraitLiveScreen(
             }
         }
     }
+}
+
+private fun onPlayChannelInternal(channel: LiveStream, onNavigate: (String) -> Unit) {
+    onNavigate("player/${channel.id}/live/${URLEncoder.encode(channel.name, "UTF-8")}")
 }
 
 @Composable
