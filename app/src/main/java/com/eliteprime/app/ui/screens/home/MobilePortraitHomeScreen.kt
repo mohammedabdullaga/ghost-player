@@ -215,59 +215,17 @@ fun MobilePortraitHomeScreen(
         eligibleHeroItems.getOrNull(currentHeroIndex)
     }
 
-    val isTopScrolled = remember {
-        derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
-    }
-
-    Scaffold(
-        containerColor = Color(0xFF0B0E14),
-        topBar = {
-            val context = LocalContext.current
-            val activity = context as? Activity
-            val configuration = LocalConfiguration.current
-            val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-
-            ArenaCleanMobileTopBar(
-                onToggleOrientation = {
-                    activity?.requestedOrientation = if (isPortrait) {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    } else {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
-            )
-        },
-        bottomBar = {
-            ArenaBottomNavigationBar(
-                currentTab = currentTab,
-                onTabSelected = { tabRoute ->
-                    currentTab = tabRoute
-                    when (tabRoute) {
-                        "home" -> {}
-                        "live" -> onNavigateToLiveTv()
-                        "movies" -> onNavigateToMovies()
-                        "series" -> onNavigateToSeries()
-                        "favorites" -> onNavigateToSearch()
-                    }
-                },
-                onSearchClick = onNavigateToSearch,
-                onSettingsClick = onNavigateToSettings
-            )
-        }
-    ) { innerPadding ->
-        LazyColumn(
-            state = scrollState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 1. PORTRAIT HERO BILLBOARD SECTION
-            item {
-                Box(
+    LazyColumn(
+        state = scrollState,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PortraitTheme.Background),
+        contentPadding = PaddingValues(bottom = 80.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. PORTRAIT HERO BILLBOARD SECTION
+        item {
+            Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(320.dp)
@@ -554,7 +512,6 @@ fun MobilePortraitHomeScreen(
             }
         }
     }
-}
 
 // ============================================================================
 // PORTRAIT HELPER COMPONENTS
