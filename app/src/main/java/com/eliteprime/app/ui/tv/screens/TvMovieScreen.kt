@@ -69,6 +69,8 @@ import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.screens.movies.MovieCategoryRow
 import com.eliteprime.app.ui.screens.movies.MovieViewModel
+import com.eliteprime.app.ui.tv.core.ArenaTopBar
+import com.eliteprime.app.ui.tv.core.TvNavTab
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -290,18 +292,25 @@ fun TvMovieScreen(
             contentPadding = PaddingValues(bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // ITEM 1: TOP BAR (With "الأفلام" active tab highlighted in Teal)
+            // ITEM 1: NEON TOP BAR (With "الأفلام" active tab with neon underline)
             item {
-                ArenaMoviesTopBar(
+                ArenaTopBar(
+                    activeTab = TvNavTab.MOVIES,
                     isScrolled = !isTopScrolled.value,
-                    onNavigateToLive = onNavigateToLive,
-                    onNavigateToSeries = onNavigateToSeries,
-                    onNavigateToFavorites = onNavigateToFavorites,
-                    onNavigateToSearch = onNavigateToSearch,
+                    onTabSelected = { tab ->
+                        when (tab) {
+                            TvNavTab.HOME -> onBack()
+                            TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.MOVIES -> {}
+                            TvNavTab.SERIES -> onNavigateToSeries()
+                            TvNavTab.FAVORITES -> onNavigateToFavorites()
+                            TvNavTab.SEARCH -> onNavigateToSearch()
+                        }
+                    },
                     onNavigateToSettings = onNavigateToSettings,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 54.dp, vertical = 10.dp) // Overscan fixed 54.dp
+                        .padding(horizontal = 48.dp, vertical = 10.dp)
                 )
             }
 
@@ -986,143 +995,7 @@ private fun SecondaryTvButton(
     }
 }
 
-// ============================================================================
-// TOP BAR ARCHITECTURE FOR MOVIES (WITH ACTIVE MOVIES TAB HIGHLIGHT)
-// ============================================================================
 
-@Composable
-fun ArenaMoviesTopBar(
-    isScrolled: Boolean,
-    onNavigateToLive: () -> Unit,
-    onNavigateToSeries: () -> Unit,
-    onNavigateToFavorites: () -> Unit,
-    onNavigateToSearch: () -> Unit,
-    onNavigateToSettings: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val backgroundColor = if (isScrolled) MovieTheme.TopBarFrosted else Color.Transparent
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(60.dp),
-        color = backgroundColor,
-        shape = RoundedCornerShape(18.dp),
-        tonalElevation = if (isScrolled) 8.dp else 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Start: App Logo / Branding "ArenaLive"
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ArenaLiveLogo(modifier = Modifier.height(30.dp))
-            }
-
-            // Middle: TV D-Pad Focusable Navigation Links
-            Row(
-                modifier = Modifier.focusGroup(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ArenaMoviesTopBarNavItem("البث المباشر", Icons.Default.Tv, isSelected = false, onClick = onNavigateToLive)
-                ArenaMoviesTopBarNavItem("الأفلام", Icons.Default.Movie, isSelected = true, onClick = {}) // ACTIVE TAB
-                ArenaMoviesTopBarNavItem("المسلسلات", Icons.Default.TvOff, isSelected = false, onClick = onNavigateToSeries)
-                ArenaMoviesTopBarNavItem("المفضلة", Icons.Default.Star, isSelected = false, onClick = onNavigateToFavorites)
-                ArenaMoviesTopBarNavItem("البحث", Icons.Default.Search, isSelected = false, onClick = onNavigateToSearch)
-            }
-
-            // End: Settings / Profile Action
-            ArenaTopBarIconButton(
-                icon = Icons.Default.Settings,
-                contentDescription = "Settings",
-                onClick = onNavigateToSettings
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArenaMoviesTopBarNavItem(
-    label: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    TvSurfaceCard(
-        onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .height(34.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(17.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) MovieTheme.PrimaryTeal else if (isSelected) MovieTheme.PrimaryTeal.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = MovieTheme.PrimaryTeal
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, if (isSelected && !isFocused) MovieTheme.PrimaryTeal else Color.Transparent))
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (isFocused) Color.Black else if (isSelected) MovieTheme.PrimaryTeal else MovieTheme.TextWhite,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = label,
-                color = if (isFocused) Color.Black else if (isSelected) MovieTheme.PrimaryTeal else MovieTheme.TextWhite,
-                fontSize = 12.sp,
-                fontWeight = if (isFocused || isSelected) FontWeight.Bold else FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArenaTopBarIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    TvSurfaceCard(
-        onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .size(36.dp),
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = MovieTheme.PrimaryTeal
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (isFocused) Color.Black else MovieTheme.TextWhite,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
 
 // ============================================================================
 // CONTENT ROW CONTAINERS & POSTER CARDS WITH GPU GRAPHICS LAYER ANIMATION

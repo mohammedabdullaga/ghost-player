@@ -61,6 +61,8 @@ import com.eliteprime.app.ui.components.TvExitDialog
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
+import com.eliteprime.app.ui.tv.core.ArenaTopBar
+import com.eliteprime.app.ui.tv.core.TvNavTab
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -238,6 +240,7 @@ fun TvHomeScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
+    val topBarFocusRequester = remember { FocusRequester() }
 
     // --- TMDB-ONLY BANNER POOL LOGIC (Zero Empty Metadata Safeguard) ---
     val eligibleBannerItems = remember(uiState.categoryRows, uiState.recentlyAdded, uiState.trendingMovies) {
@@ -366,19 +369,26 @@ fun TvHomeScreen(
             contentPadding = PaddingValues(bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp) // Tight vertical row arrangement
         ) {
-            // ITEM 1: TOP BAR (Fixed safe padding from the top edge)
+            // ITEM 1: NEON TOP BAR (Fixed safe padding from top edge)
             item {
                 ArenaTopBar(
+                    activeTab = TvNavTab.HOME,
                     isScrolled = !isTopScrolled.value,
-                    onNavigateToLive = onNavigateToLive,
-                    onNavigateToMovies = onNavigateToMovies,
-                    onNavigateToSeries = onNavigateToSeries,
-                    onNavigateToFavorites = onNavigateToFavorites,
-                    onNavigateToSearch = onNavigateToSearch,
+                    topBarFocusRequester = topBarFocusRequester,
+                    onTabSelected = { tab ->
+                        when (tab) {
+                            TvNavTab.HOME -> {}
+                            TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.MOVIES -> onNavigateToMovies()
+                            TvNavTab.SERIES -> onNavigateToSeries()
+                            TvNavTab.FAVORITES -> onNavigateToFavorites()
+                            TvNavTab.SEARCH -> onNavigateToSearch()
+                        }
+                    },
                     onNavigateToSettings = onNavigateToSettings,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 44.dp, vertical = 10.dp)
+                        .padding(horizontal = 48.dp, vertical = 10.dp)
                 )
             }
 
@@ -695,140 +705,7 @@ private fun TvCompactButton(
     }
 }
 
-// ============================================================================
-// TOP BAR ARCHITECTURE (ArenaTopBar)
-// ============================================================================
 
-@Composable
-fun ArenaTopBar(
-    isScrolled: Boolean,
-    onNavigateToLive: () -> Unit,
-    onNavigateToMovies: () -> Unit,
-    onNavigateToSeries: () -> Unit,
-    onNavigateToFavorites: () -> Unit,
-    onNavigateToSearch: () -> Unit,
-    onNavigateToSettings: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val backgroundColor = if (isScrolled) ArenaTheme.TopBarFrosted else Color.Transparent
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(60.dp),
-        color = backgroundColor,
-        shape = RoundedCornerShape(18.dp),
-        tonalElevation = if (isScrolled) 8.dp else 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Start: App Logo / Branding "ArenaLive"
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ArenaLiveLogo(modifier = Modifier.height(30.dp))
-            }
-
-            // Middle: TV D-Pad Focusable Navigation Links
-            Row(
-                modifier = Modifier.focusGroup(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ArenaTopBarNavItem("البث المباشر", Icons.Default.Tv, onClick = onNavigateToLive)
-                ArenaTopBarNavItem("الأفلام", Icons.Default.Movie, onClick = onNavigateToMovies)
-                ArenaTopBarNavItem("المسلسلات", Icons.Default.TvOff, onClick = onNavigateToSeries)
-                ArenaTopBarNavItem("المفضلة", Icons.Default.Star, onClick = onNavigateToFavorites)
-                ArenaTopBarNavItem("البحث", Icons.Default.Search, onClick = onNavigateToSearch)
-            }
-
-            // End: Settings / Profile Action
-            ArenaTopBarIconButton(
-                icon = Icons.Default.Settings,
-                contentDescription = "Settings",
-                onClick = onNavigateToSettings
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArenaTopBarNavItem(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    TvSurfaceCard(
-        onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .height(34.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(17.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) ArenaTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = ArenaTheme.PrimaryTeal
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (isFocused) Color.Black else ArenaTheme.TextWhite,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = label,
-                color = if (isFocused) Color.Black else ArenaTheme.TextWhite,
-                fontSize = 12.sp,
-                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArenaTopBarIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    TvSurfaceCard(
-        onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .size(36.dp),
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) ArenaTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = ArenaTheme.PrimaryTeal
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (isFocused) Color.Black else ArenaTheme.TextWhite,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
 
 // ============================================================================
 // CONTENT ROW CONTAINERS & POSTER CARDS WITH BORDER FOCUS GLOW
