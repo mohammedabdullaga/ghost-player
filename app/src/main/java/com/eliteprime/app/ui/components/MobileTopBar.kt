@@ -78,49 +78,55 @@ fun MobileTopBar(
             // Left: Logo
             ArenaLiveLogo(modifier = Modifier.height(26.dp))
 
-            Spacer(modifier = Modifier.width(12.dp))
+            val configuration = LocalConfiguration.current
+            val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-            // Center: Scrollable Horizontal Navigation Tabs
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                item {
-                    MobileNavTabItem(
-                        title = "الرئيسية",
-                        isSelected = activeTab == MobileNavTab.HOME,
-                        onSelect = { onTabSelected(MobileNavTab.HOME) }
-                    )
+            if (!isPortrait) {
+                Spacer(modifier = Modifier.width(12.dp))
+                // Center: Scrollable Horizontal Navigation Tabs
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
+                        MobileNavTabItem(
+                            title = "الرئيسية",
+                            isSelected = activeTab == MobileNavTab.HOME,
+                            onSelect = { onTabSelected(MobileNavTab.HOME) }
+                        )
+                    }
+                    item {
+                        MobileNavTabItem(
+                            title = "البث المباشر",
+                            isSelected = activeTab == MobileNavTab.LIVE,
+                            onSelect = { onTabSelected(MobileNavTab.LIVE) }
+                        )
+                    }
+                    item {
+                        MobileNavTabItem(
+                            title = "الأفلام",
+                            isSelected = activeTab == MobileNavTab.MOVIES,
+                            onSelect = { onTabSelected(MobileNavTab.MOVIES) }
+                        )
+                    }
+                    item {
+                        MobileNavTabItem(
+                            title = "المسلسلات",
+                            isSelected = activeTab == MobileNavTab.SERIES,
+                            onSelect = { onTabSelected(MobileNavTab.SERIES) }
+                        )
+                    }
+                    item {
+                        MobileNavTabItem(
+                            title = "المفضلة",
+                            isSelected = activeTab == MobileNavTab.FAVORITES,
+                            onSelect = { onTabSelected(MobileNavTab.FAVORITES) }
+                        )
+                    }
                 }
-                item {
-                    MobileNavTabItem(
-                        title = "البث المباشر",
-                        isSelected = activeTab == MobileNavTab.LIVE,
-                        onSelect = { onTabSelected(MobileNavTab.LIVE) }
-                    )
-                }
-                item {
-                    MobileNavTabItem(
-                        title = "الأفلام",
-                        isSelected = activeTab == MobileNavTab.MOVIES,
-                        onSelect = { onTabSelected(MobileNavTab.MOVIES) }
-                    )
-                }
-                item {
-                    MobileNavTabItem(
-                        title = "المسلسلات",
-                        isSelected = activeTab == MobileNavTab.SERIES,
-                        onSelect = { onTabSelected(MobileNavTab.SERIES) }
-                    )
-                }
-                item {
-                    MobileNavTabItem(
-                        title = "المفضلة",
-                        isSelected = activeTab == MobileNavTab.FAVORITES,
-                        onSelect = { onTabSelected(MobileNavTab.FAVORITES) }
-                    )
-                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
 
             // Right: Actions (Orientation Toggle, Search & Settings)

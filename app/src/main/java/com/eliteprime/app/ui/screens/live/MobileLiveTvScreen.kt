@@ -1,5 +1,6 @@
 package com.eliteprime.app.ui.screens.live
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +77,27 @@ fun MobileLiveTvScreen(
     onPlayChannel: (LiveStream) -> Unit,
     viewModel: LiveViewModel = hiltViewModel()
 ) {
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val isTelevision = LocalContext.current.isTelevisionDevice()
+
+    if (!isTelevision && isPortrait) {
+        MobilePortraitLiveScreen(
+            viewModel = viewModel,
+            onNavigate = { route ->
+                when (route) {
+                    "home" -> onBack()
+                    "search" -> onNavigateToSearch()
+                    "movies" -> onNavigateToMovies()
+                    "series" -> onNavigateToSeries()
+                    "live" -> {}
+                    else -> {}
+                }
+            }
+        )
+        return
+    }
+
     val uiState by viewModel.uiState.collectAsState()
     val previewChannel by viewModel.previewChannel.collectAsState()
     val epgList by viewModel.currentEpg.collectAsState()
