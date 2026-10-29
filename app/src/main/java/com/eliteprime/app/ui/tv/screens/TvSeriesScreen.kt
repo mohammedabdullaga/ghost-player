@@ -126,6 +126,7 @@ fun TvSeriesScreen(
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onShowAllCategoriesClick: () -> Unit = {},
+    onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -290,7 +291,7 @@ fun TvSeriesScreen(
                     isScrolled = !isTopScrolled.value,
                     onTabSelected = { tab ->
                         when (tab) {
-                            TvNavTab.HOME -> onBack()
+                            TvNavTab.HOME -> onNavigateToHome()
                             TvNavTab.LIVE -> onNavigateToLive()
                             TvNavTab.MOVIES -> onNavigateToMovies()
                             TvNavTab.SERIES -> {}
