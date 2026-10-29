@@ -287,52 +287,88 @@ private fun MobileHomeScreenContent(
             )
         }
 
-        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted)
+        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted - Seamless Borderless Vignette)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp) // Fixed height fitting mobile landscape perfectly
-                    .padding(horizontal = 20.dp)
+                    .height(230.dp)
+                    .background(Color(0xFF0B0E14))
             ) {
                 currentHero?.let { hero ->
-                    // Right-aligned Backdrop with smooth Vignette Fade
-                    SubcomposeAsyncImage(
-                        model = hero.backdropUrl ?: hero.posterUrl,
-                        contentDescription = hero.cleanTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(0.65f)
-                            .align(Alignment.CenterEnd)
-                            .clip(RoundedCornerShape(12.dp)),
-                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { ShimmerBox(Modifier.fillMaxSize()) }
-                    )
-
-                    // Horizontal Vignette to blend into solid left background
+                    // 1. BACKDROP IMAGE (Positioned to the Right/End, borderless)
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        MobileTheme.Background,
-                                        Color(0xDD0B0E14),
-                                        Color.Transparent
-                                    ),
-                                    startX = 0f
-                                )
-                            )
-                    )
+                            .fillMaxWidth(0.70f)
+                            .fillMaxHeight()
+                            .align(Alignment.CenterEnd)
+                    ) {
+                        SubcomposeAsyncImage(
+                            model = hero.backdropUrl ?: hero.posterUrl,
+                            contentDescription = hero.cleanTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                            error = { ShimmerBox(Modifier.fillMaxSize()) }
+                        )
 
-                    // Left-aligned compact info
+                        // Mandatory Gradient 1: Smooth Left Fade
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF0B0E14),
+                                            Color(0xEE0B0E14),
+                                            Color(0x880B0E14),
+                                            Color.Transparent
+                                        ),
+                                        startX = 0f,
+                                        endX = 400f
+                                    )
+                                )
+                        )
+
+                        // Mandatory Gradient 2: Bottom Fade
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0x990B0E14),
+                                            Color(0xFF0B0E14)
+                                        ),
+                                        startY = 100f
+                                    )
+                                )
+                        )
+
+                        // Mandatory Gradient 3: Top Fade
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xCC0B0E14),
+                                            Color.Transparent
+                                        ),
+                                        endY = 70f
+                                    )
+                                )
+                        )
+                    }
+
+                    // 2. HERO CONTENT COLUMN
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.55f)
+                            .fillMaxWidth(0.50f)
                             .align(Alignment.CenterStart)
-                            .padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = hero.cleanTitle,
@@ -350,23 +386,21 @@ private fun MobileHomeScreenContent(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        // Compact Badges Row
                         MobileHeroBadges(hero = hero)
 
-                        // Brief 1-2 lines synopsis
                         if (!hero.overview.isNullOrBlank()) {
                             Text(
                                 text = hero.overview,
                                 style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
                             )
                         }
 
-                        // Compact Mobile CTA Buttons
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
                             MobilePrimaryButton(
@@ -650,16 +684,16 @@ fun MobilePosterCardWithTag(
 ) {
     Column(
         modifier = modifier
-            .width(115.dp) // Optimal touch width on mobile
+            .width(108.dp) // Proportional touch target
             .clickable { onClick() }
     ) {
-        // Poster Box with bottom dark gradient tag overlay
+        // Poster Box (Standard 2:3 ratio, clean rounded corners)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1E2430))
+                .background(Color(0xFF141923))
         ) {
             SubcomposeAsyncImage(
                 model = posterUrl,
@@ -670,26 +704,13 @@ fun MobilePosterCardWithTag(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
-            // Bottom gradient overlay for the poster
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0xCC000000))
-                        )
-                    )
-            )
-
-            // Rating chip on top corner
+            // Rating chip in top-right corner (Discrete glass badge)
             if (!rating.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
-                        .padding(4.dp)
+                        .padding(5.dp)
                         .align(Alignment.TopEnd)
-                        .background(Color(0xBB000000), RoundedCornerShape(4.dp))
+                        .background(Color(0xCC0B0E14), RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -704,23 +725,25 @@ fun MobilePosterCardWithTag(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Title Tag beneath the poster
+        // Title Tag Placed Cleanly Below Poster (Max 1 line with Ellipsis)
         Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium.copy(
+            text = cleanStreamName(title),
+            style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White
             ),
+            fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
-        // Metadata tag
+        // Metadata Subtitle
         Text(
             text = year ?: "VOD",
             style = MaterialTheme.typography.labelSmall.copy(
                 color = Color(0xFF8E95A5)
             ),
+            fontSize = 10.sp,
             maxLines = 1
         )
     }

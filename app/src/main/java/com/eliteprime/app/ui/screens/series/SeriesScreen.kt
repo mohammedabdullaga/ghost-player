@@ -222,52 +222,88 @@ private fun MobileSeriesScreenContent(
             )
         }
 
-        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted)
+        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted - Seamless Borderless Vignette)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp) // Fixed height fitting mobile landscape
-                    .padding(horizontal = 20.dp)
+                    .height(230.dp)
+                    .background(Color(0xFF0B0E14))
             ) {
                 currentHero?.let { hero ->
-                    // Right-aligned Backdrop
-                    SubcomposeAsyncImage(
-                        model = hero.backdropUrl ?: hero.posterUrl,
-                        contentDescription = hero.cleanTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(0.65f)
-                            .align(Alignment.CenterEnd)
-                            .clip(RoundedCornerShape(12.dp)),
-                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { ShimmerBox(Modifier.fillMaxSize()) }
-                    )
-
-                    // Horizontal Vignette to blend into solid left background
+                    // 1. BACKDROP IMAGE (Positioned to the Right/End, borderless)
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        MobileSeriesTheme.Background,
-                                        Color(0xDD0B0E14),
-                                        Color.Transparent
-                                    ),
-                                    startX = 0f
-                                )
-                            )
-                    )
+                            .fillMaxWidth(0.70f)
+                            .fillMaxHeight()
+                            .align(Alignment.CenterEnd)
+                    ) {
+                        SubcomposeAsyncImage(
+                            model = hero.backdropUrl ?: hero.posterUrl,
+                            contentDescription = hero.cleanTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                            error = { ShimmerBox(Modifier.fillMaxSize()) }
+                        )
 
-                    // Left-aligned compact info
+                        // Mandatory Gradient 1: Smooth Left Fade
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF0B0E14),
+                                            Color(0xEE0B0E14),
+                                            Color(0x880B0E14),
+                                            Color.Transparent
+                                        ),
+                                        startX = 0f,
+                                        endX = 400f
+                                    )
+                                )
+                        )
+
+                        // Mandatory Gradient 2: Bottom Fade
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0x990B0E14),
+                                            Color(0xFF0B0E14)
+                                        ),
+                                        startY = 100f
+                                    )
+                                )
+                        )
+
+                        // Mandatory Gradient 3: Top Fade
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xCC0B0E14),
+                                            Color.Transparent
+                                        ),
+                                        endY = 70f
+                                    )
+                                )
+                        )
+                    }
+
+                    // 2. HERO CONTENT COLUMN
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.55f)
+                            .fillMaxWidth(0.50f)
                             .align(Alignment.CenterStart)
-                            .padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = hero.cleanTitle,
@@ -293,12 +329,13 @@ private fun MobileSeriesScreenContent(
                                 style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
                             )
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
                             MobilePrimaryButton(
