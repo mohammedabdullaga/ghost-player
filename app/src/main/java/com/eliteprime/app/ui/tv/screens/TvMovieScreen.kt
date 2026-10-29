@@ -26,12 +26,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -681,10 +684,11 @@ private fun Top10MovieCategoriesRow(
                 val count = remember(category.categoryId) {
                     viewModel.getCategoryCount(category.categoryId)
                 }
-                val labelWithCount = if (count > 0) "${category.categoryName} ($count)" else category.categoryName
 
-                MovieCategoryChipCard(
-                    categoryName = labelWithCount,
+                NeonCategoryChip(
+                    categoryName = category.categoryName,
+                    streamCount = count,
+                    isSelected = false,
                     onClick = {
                         onCategoryClick(category.categoryId, category.categoryName)
                     }
@@ -752,65 +756,99 @@ private fun ShowAllCategoriesButton(onClick: () -> Unit) {
 }
 
 // ============================================================================
-// MOVIE CATEGORY CHIP CARD (باقات الأفلام)
+// NEON CATEGORY CHIP (NEON UNDERLINE + SUBTLE GLASS)
 // ============================================================================
 
 @Composable
-private fun MovieCategoryChipCard(
+fun NeonCategoryChip(
     categoryName: String,
-    focusRequester: FocusRequester? = null,
-    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
-    onClick: () -> Unit
+    streamCount: Int?,
+    isSelected: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
-
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
-        animationSpec = tween(250),
-        label = "chipScale"
+    val animatedScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.05f else 1.0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
+        label = "scale"
     )
 
-    val baseModifier = Modifier
-        .onFocusChanged { isFocused = it.isFocused }
-        .onPreviewKeyEvent { onPreviewKeyEvent(it) }
-        .height(42.dp)
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-
-    val finalModifier = if (focusRequester != null) {
-        baseModifier.focusRequester(focusRequester)
-    } else {
-        baseModifier
-    }
-
-    TvSurfaceCard(
-        onClick = onClick,
-        modifier = finalModifier,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) MovieTheme.PrimaryTeal else MovieTheme.CategoryChipBg,
-            focusedContainerColor = MovieTheme.PrimaryTeal
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, MovieTheme.AccentCyan)),
-            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)))
-        )
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = categoryName,
-                color = if (isFocused) Color.Black else Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = animatedScale
+                scaleY = animatedScale
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                when {
+                    isFocused -> Color(0x331E2A38)
+                    isSelected -> Color(0x221E2A38)
+                    else -> Color(0x1A222B35)
+                }
             )
+            .border(
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = when {
+                    isFocused -> Color(0xFF00E5FF)
+                    isSelected -> Color(0x6600E5FF)
+                    else -> Color(0x1AFFFFFF)
+                },
+                shape = RoundedCornerShape(10.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = categoryName,
+                    color = if (isFocused || isSelected) Color.White else Color(0xFFA0A5B5),
+                    fontSize = 13.sp,
+                    fontWeight = if (isFocused || isSelected) FontWeight.Bold else FontWeight.Medium
+                )
+
+                if (streamCount != null && streamCount > 0) {
+                    Text(
+                        text = "($streamCount)",
+                        color = if (isFocused) Color(0xFF00E5FF) else Color(0xFF6B7280),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                }
+            }
+
+            // Neon Underline Indicator (Visible on focus or active selection)
+            if (isFocused || isSelected) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .height(3.dp)
+                        .width(32.dp)
+                        .drawBehind {
+                            // Soft bloom glow
+                            drawRoundRect(
+                                color = Color(0x5500E5FF),
+                                size = Size(size.width + 10.dp.toPx(), size.height + 4.dp.toPx()),
+                                topLeft = Offset(-5.dp.toPx(), -2.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            // Sharp inner neon line
+                            drawRoundRect(
+                                color = Color(0xFF00E5FF),
+                                cornerRadius = CornerRadius(2.dp.toPx())
+                            )
+                        }
+                )
+            }
         }
     }
 }
