@@ -160,6 +160,8 @@ fun HomeScreen(
     onNavigateToTrending: () -> Unit,
     onNavigateToDownloads: () -> Unit,
     onNavigateToContinueWatching: () -> Unit,
+    onMovieClick: (Movie) -> Unit = {},
+    onSeriesClick: (Series) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -175,6 +177,8 @@ fun HomeScreen(
             onNavigateToSettings = onNavigateToSettings,
             onNavigateToTrending = onNavigateToTrending,
             onNavigateToContinueWatching = onNavigateToContinueWatching,
+            onMovieClick = onMovieClick,
+            onSeriesClick = onSeriesClick,
             viewModel = viewModel
         )
     } else {
@@ -187,6 +191,8 @@ fun HomeScreen(
             onNavigateToTrending = onNavigateToTrending,
             onNavigateToDownloads = onNavigateToDownloads,
             onNavigateToContinueWatching = onNavigateToContinueWatching,
+            onMovieClick = onMovieClick,
+            onSeriesClick = onSeriesClick,
             viewModel = viewModel
         )
     }
@@ -202,6 +208,8 @@ private fun MobileHomeScreenContent(
     onNavigateToTrending: () -> Unit,
     onNavigateToDownloads: () -> Unit,
     onNavigateToContinueWatching: () -> Unit,
+    onMovieClick: (Movie) -> Unit,
+    onSeriesClick: (Series) -> Unit,
     viewModel: DashboardViewModel
 ) {
     val context = LocalContext.current
@@ -392,13 +400,23 @@ private fun MobileHomeScreenContent(
                             MobilePrimaryButton(
                                 text = "تشغيل الآن",
                                 icon = Icons.Default.PlayArrow,
-                                onClick = { }
+                                onClick = {
+                                    when (val item = hero.originalItem) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                    }
+                                }
                             )
 
                             MobileSecondaryButton(
                                 text = "التفاصيل",
                                 icon = Icons.Default.Info,
-                                onClick = { onNavigateToTrending() }
+                                onClick = {
+                                    when (val item = hero.originalItem) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                    }
+                                }
                             )
                         }
                     }
@@ -452,7 +470,12 @@ private fun MobileHomeScreenContent(
                                 posterUrl = posterUrl,
                                 rating = rating,
                                 year = year,
-                                onClick = { }
+                                onClick = {
+                                    when (item) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                    }
+                                }
                             )
                         }
                     }
@@ -558,7 +581,12 @@ private fun MobileHomeScreenContent(
                                 posterUrl = posterUrl,
                                 rating = rating,
                                 year = year,
-                                onClick = { }
+                                onClick = {
+                                    when (item) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                    }
+                                }
                             )
                         }
                     }

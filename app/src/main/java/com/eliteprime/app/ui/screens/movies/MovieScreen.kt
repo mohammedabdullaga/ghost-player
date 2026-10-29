@@ -100,6 +100,8 @@ fun MovieScreen(
     onNavigateToLiveTv: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onMovieClick: (Movie) -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
+    onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: MovieViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -109,11 +111,13 @@ fun MovieScreen(
         TvMovieScreen(
             onBack = onBack,
             onMovieClick = onMovieClick,
+            onCategoryClick = onCategoryClick,
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToSeries = onNavigateToSeries,
             onNavigateToFavorites = onNavigateToSearch,
             onNavigateToSearch = onNavigateToSearch,
             onNavigateToSettings = onNavigateToSearch,
+            onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
     } else {
@@ -123,6 +127,8 @@ fun MovieScreen(
             onNavigateToLiveTv = onNavigateToLiveTv,
             onNavigateToSeries = onNavigateToSeries,
             onMovieClick = onMovieClick,
+            onCategoryClick = onCategoryClick,
+            onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
     }
@@ -135,6 +141,8 @@ private fun MobileMovieScreenContent(
     onNavigateToLiveTv: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onMovieClick: (Movie) -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
+    onResumeHistoryItem: (PlaybackHistory) -> Unit,
     viewModel: MovieViewModel
 ) {
     val context = LocalContext.current
@@ -374,9 +382,32 @@ private fun MobileMovieScreenContent(
                 MobileTop10MovieCategoriesRow(
                     categories = movieCategories,
                     viewModel = viewModel,
-                    onCategoryClick = { catId, catName -> },
+                    onCategoryClick = { catId, catName -> onCategoryClick(catId, catName) },
                     onShowAllClick = { showCategoriesPopup = true }
                 )
+            }
+        }
+
+        // 5. "أضيف حديثاً (أفلام)" WITH TITLE TAGS
+        if (recentlyAdded.isNotEmpty()) {
+            item {
+                MobileMovieSectionHeader(title = "أضيف حديثاً (أفلام)") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(recentlyAdded, key = { _, m -> m.id }) { _, movie ->
+                            val rating = if (movie.rating > 0) String.format("%.1f", movie.rating) else null
+                            MobilePosterCardWithTag(
+                                title = cleanStreamName(movie.name),
+                                posterUrl = movie.streamIcon ?: movie.backdropUrl,
+                                rating = rating,
+                                year = movie.releaseDate?.take(4),
+                                onClick = { onMovieClick(movie) }
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -412,7 +443,10 @@ private fun MobileMovieScreenContent(
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
                         itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
-                            MobileMovieContinueCard(history = history, onClick = { })
+                            MobileMovieContinueCard(
+                                history = history,
+                                onClick = { onResumeHistoryItem(history) }
+                            )
                         }
                     }
                 }
@@ -449,7 +483,10 @@ private fun MobileMovieScreenContent(
             categories = movieCategories,
             viewModel = viewModel,
             onDismiss = { showCategoriesPopup = false },
-            onCategoryClick = { catId, catName -> }
+            onCategoryClick = { catId, catName ->
+                showCategoriesPopup = false
+                onCategoryClick(catId, catName)
+            }
         )
     }
 }

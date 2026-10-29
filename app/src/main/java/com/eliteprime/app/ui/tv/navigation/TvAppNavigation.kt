@@ -9,12 +9,15 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.eliteprime.app.data.local.entity.Movie
+import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.domain.model.DownloadContentType
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.ui.screens.dashboard.ContinueWatchingGridScreen
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.downloads.DownloadsScreen
+import com.eliteprime.app.ui.screens.home.HomeScreen
 import com.eliteprime.app.ui.screens.login.LoginScreen
 import com.eliteprime.app.ui.screens.login.LoginViewModel
 import com.eliteprime.app.ui.screens.player.PlayerScreen
@@ -97,26 +100,17 @@ fun TvAppNavigation(
         }
 
         composable("home") {
-            TvHomeScreen(
-                onNavigateToLive = { navController.navigate("live") },
-                onNavigateToMovies = { navController.navigate("movies") },
-                onNavigateToSeries = { navController.navigate("series") },
-                onNavigateToFavorites = { navController.navigate("favorites") },
+            HomeScreen(
                 onNavigateToSearch = { navController.navigate("search") },
                 onNavigateToSettings = { navController.navigate("settings") },
+                onNavigateToLiveTv = { navController.navigate("live") },
+                onNavigateToMovies = { navController.navigate("movies") },
+                onNavigateToSeries = { navController.navigate("series") },
                 onNavigateToTrending = { navController.navigate("trending") },
+                onNavigateToDownloads = { navController.navigate("downloads") },
                 onNavigateToContinueWatching = { navController.navigate("continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
-                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
-                onResumeHistoryItem = { history ->
-                    when (history.type) {
-                        "movie" -> navController.navigate("movie_details/${history.streamId}")
-                        "series_episode", "series" -> {
-                            val seriesId = history.seriesId ?: history.streamId
-                            navController.navigate("series_details/$seriesId")
-                        }
-                    }
-                }
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
             )
         }
 

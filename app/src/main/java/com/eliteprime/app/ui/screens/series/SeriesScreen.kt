@@ -96,6 +96,8 @@ fun SeriesScreen(
     onNavigateToLiveTv: () -> Unit,
     onNavigateToMovies: () -> Unit,
     onSeriesClick: (Series) -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
+    onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: SeriesViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -105,11 +107,13 @@ fun SeriesScreen(
         TvSeriesScreen(
             onBack = onBack,
             onSeriesClick = onSeriesClick,
+            onCategoryClick = onCategoryClick,
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToFavorites = onNavigateToSearch,
             onNavigateToSearch = onNavigateToSearch,
             onNavigateToSettings = onNavigateToSearch,
+            onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
     } else {
@@ -119,6 +123,8 @@ fun SeriesScreen(
             onNavigateToLiveTv = onNavigateToLiveTv,
             onNavigateToMovies = onNavigateToMovies,
             onSeriesClick = onSeriesClick,
+            onCategoryClick = onCategoryClick,
+            onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
     }
@@ -131,6 +137,8 @@ private fun MobileSeriesScreenContent(
     onNavigateToLiveTv: () -> Unit,
     onNavigateToMovies: () -> Unit,
     onSeriesClick: (Series) -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
+    onResumeHistoryItem: (PlaybackHistory) -> Unit,
     viewModel: SeriesViewModel
 ) {
     val context = LocalContext.current
@@ -370,7 +378,7 @@ private fun MobileSeriesScreenContent(
                 MobileTop10SeriesCategoriesRow(
                     categories = seriesCategories,
                     viewModel = viewModel,
-                    onCategoryClick = { catId, catName -> },
+                    onCategoryClick = { catId, catName -> onCategoryClick(catId, catName) },
                     onShowAllClick = { showCategoriesPopup = true }
                 )
             }
@@ -408,7 +416,10 @@ private fun MobileSeriesScreenContent(
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
                         itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
-                            MobileSeriesContinueCard(history = history, onClick = { })
+                            MobileSeriesContinueCard(
+                                history = history,
+                                onClick = { onResumeHistoryItem(history) }
+                            )
                         }
                     }
                 }
@@ -445,7 +456,10 @@ private fun MobileSeriesScreenContent(
             categories = seriesCategories,
             viewModel = viewModel,
             onDismiss = { showCategoriesPopup = false },
-            onCategoryClick = { catId, catName -> }
+            onCategoryClick = { catId, catName ->
+                showCategoriesPopup = false
+                onCategoryClick(catId, catName)
+            }
         )
     }
 }
