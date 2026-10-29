@@ -39,10 +39,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -52,6 +54,7 @@ import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Surface as TvSurface
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
+import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
@@ -155,6 +158,7 @@ fun TvMovieScreen(
     val recentlyAdded by viewModel.recentlyAddedMovies.collectAsState()
     val topRated by viewModel.topRatedMovies.collectAsState()
     val categoryRows by viewModel.movieCategoryRows.collectAsState()
+    val movieCategories by viewModel.movieCategories.collectAsState()
 
     // --- TMDB-ENRICHED BANNER POOL (Zero Empty Metadata Safeguard) ---
     val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
@@ -365,26 +369,13 @@ fun TvMovieScreen(
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
-            // ITEM 3: MOVIE CATEGORIES ROW (باقات الأفلام)
-            if (categoryRows.isNotEmpty()) {
+            // ITEM 3: MOVIE CATEGORIES ROW (باقات الأفلام - FIXED 7 CHIPS PAGINATED ROW)
+            if (movieCategories.isNotEmpty()) {
                 item {
-                    TvContentRowSection(
-                        title = "باقات الأفلام"
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
-                        ) {
-                            itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
-                                MovieCategoryChipCard(
-                                    categoryName = categoryRow.categoryName,
-                                    onClick = {
-                                        onCategoryClick(categoryRow.categoryId, categoryRow.categoryName)
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    PaginatedMovieCategoryChips(
+                        categories = movieCategories,
+                        onCategoryClick = onCategoryClick
+                    )
                 }
             }
 
@@ -455,12 +446,91 @@ fun TvMovieScreen(
 }
 
 // ============================================================================
+// PAGINATED MOVIE CATEGORY CHIPS (FIXED 7 CHIPS PER PAGE)
+// ============================================================================
+
+@Composable
+private fun PaginatedMovieCategoryChips(
+    categories: List<Category>,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit
+) {
+    var currentCategoryPage by remember { mutableIntStateOf(0) }
+    val PAGE_SIZE = 7
+
+    val totalPages = (categories.size + PAGE_SIZE - 1) / PAGE_SIZE
+    val safePage = currentCategoryPage.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+
+    val currentPageCategories = remember(categories, safePage) {
+        val startIndex = safePage * PAGE_SIZE
+        val endIndex = (startIndex + PAGE_SIZE).coerceAtMost(categories.size)
+        if (startIndex in categories.indices) {
+            categories.subList(startIndex, endIndex)
+        } else emptyList()
+    }
+
+    val chipFocusRequesters = remember(currentPageCategories) {
+        List(currentPageCategories.size) { FocusRequester() }
+    }
+
+    val layoutDirection = LocalLayoutDirection.current
+    val isRtl = layoutDirection == LayoutDirection.Rtl
+
+    TvContentRowSection(
+        title = if (totalPages > 1) "باقات الأفلام (${safePage + 1}/$totalPages)" else "باقات الأفلام"
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 54.dp, end = 54.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            currentPageCategories.forEachIndexed { index, category ->
+                val isFirstChip = index == 0
+                val isLastChip = index == currentPageCategories.size - 1
+                val focusRequester = chipFocusRequesters.getOrNull(index)
+
+                MovieCategoryChipCard(
+                    categoryName = category.categoryName,
+                    focusRequester = focusRequester,
+                    onPreviewKeyEvent = { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown) {
+                            val isRightKey = keyEvent.key == Key.DirectionRight
+                            val isLeftKey = keyEvent.key == Key.DirectionLeft
+
+                            val isNextTrigger = if (isRtl) isLeftKey else isRightKey
+                            val isPrevTrigger = if (isRtl) isRightKey else isLeftKey
+
+                            if (isLastChip && isNextTrigger && safePage < totalPages - 1) {
+                                currentCategoryPage++
+                                return@MovieCategoryChipCard true
+                            }
+
+                            if (isFirstChip && isPrevTrigger && safePage > 0) {
+                                currentCategoryPage--
+                                return@MovieCategoryChipCard true
+                            }
+                        }
+                        false
+                    },
+                    onClick = {
+                        onCategoryClick(category.categoryId, category.categoryName)
+                    }
+                )
+            }
+        }
+    }
+}
+
+// ============================================================================
 // MOVIE CATEGORY CHIP CARD (باقات الأفلام)
 // ============================================================================
 
 @Composable
 private fun MovieCategoryChipCard(
     categoryName: String,
+    focusRequester: FocusRequester? = null,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -471,15 +541,24 @@ private fun MovieCategoryChipCard(
         label = "chipScale"
     )
 
+    val baseModifier = Modifier
+        .onFocusChanged { isFocused = it.isFocused }
+        .onPreviewKeyEvent { onPreviewKeyEvent(it) }
+        .height(42.dp)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+
+    val finalModifier = if (focusRequester != null) {
+        baseModifier.focusRequester(focusRequester)
+    } else {
+        baseModifier
+    }
+
     TvSurfaceCard(
         onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .height(42.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
+        modifier = finalModifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (isFocused) MovieTheme.PrimaryTeal else MovieTheme.CategoryChipBg,
