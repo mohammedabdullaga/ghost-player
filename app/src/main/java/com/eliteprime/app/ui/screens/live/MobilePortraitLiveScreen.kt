@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.ui.components.AlphabetIndexBar
 import com.eliteprime.app.ui.components.ArenaBottomNavigationBar
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
@@ -64,6 +65,7 @@ fun extractResolutionBadge(channelName: String): String? {
 fun MobilePortraitLiveScreen(
     viewModel: LiveViewModel = hiltViewModel(),
     onNavigate: (String) -> Unit,
+    onPlayChannel: (LiveStream) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val previewChannel by viewModel.previewChannel.collectAsState()
@@ -139,8 +141,14 @@ fun MobilePortraitLiveScreen(
                 // Fullscreen overlay icon (Bottom End)
                 IconButton(
                     onClick = {
-                        activeChannel?.let { ch ->
-                            onNavigate("player/${ch.id}/live/${URLEncoder.encode(ch.name, "UTF-8")}")
+                        previewChannel?.let { ch ->
+                            onPlayChannel(ch)
+                        } ?: run {
+                            activeChannel?.let { ch ->
+                                val streamId = ch.id.toLongOrNull() ?: 0L
+                                val stream = LiveStream(id = streamId, name = ch.name)
+                                onPlayChannel(stream)
+                            }
                         }
                     },
                     modifier = Modifier

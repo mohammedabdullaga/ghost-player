@@ -93,7 +93,8 @@ fun MobileLiveTvScreen(
                     "live" -> {}
                     else -> {}
                 }
-            }
+            },
+            onPlayChannel = onPlayChannel
         )
         return
     }
