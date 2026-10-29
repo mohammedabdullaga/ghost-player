@@ -330,7 +330,7 @@ fun AppNavigation(
             ) {
                 NavHost(
                     navController = navController,
-                    startDestination = startDestination,
+                    startDestination = defaultLanding,
                     modifier = Modifier.fillMaxSize(),
                     builder = navGraphBuilder
                 )
