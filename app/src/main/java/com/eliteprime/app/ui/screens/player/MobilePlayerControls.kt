@@ -2,6 +2,7 @@ package com.eliteprime.app.ui.screens.player
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -296,6 +297,19 @@ fun MobilePlayerControls(
                                     onInteraction = onInteraction
                                 )
                                 if (!isTv) {
+                                    PlayerTopIconButton(
+                                        icon = Icons.Default.ScreenRotation,
+                                        contentDescription = "Toggle Landscape / Portrait",
+                                        onClick = {
+                                            val orientation = activity?.requestedOrientation
+                                            activity?.requestedOrientation = if (orientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE || orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
+                                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                            } else {
+                                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                            }
+                                        },
+                                        onInteraction = onInteraction
+                                    )
                                     PlayerTopIconButton(
                                         icon = Icons.Default.PictureInPicture,
                                         contentDescription = stringResource(R.string.player_pip),
