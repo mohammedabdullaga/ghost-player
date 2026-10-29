@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -42,8 +41,8 @@ import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.*
+import com.eliteprime.app.ui.screens.home.MobilePosterCardWithTag
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
-import com.eliteprime.app.ui.components.TvExitDialog
 import com.eliteprime.app.ui.tv.screens.TvSeriesScreen
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.util.isTelevisionDevice
@@ -54,9 +53,7 @@ private object MobileSeriesTheme {
     val Background = Color(0xFF0B0E14)
     val PrimaryTeal = Color(0xFF00D2C4)
     val AccentCyan = Color(0xFF00E5FF)
-    val TextWhite = Color(0xFFFFFFFF)
     val TextMuted = Color(0xFFA0A5B5)
-    val CategoryChipBg = Color(0xFF1E2430)
 }
 
 private data class MobileSeriesHeroDetails(
@@ -161,7 +158,7 @@ private fun MobileSeriesScreenContent(
     val continueWatching by viewModel.continueWatchingSeries.collectAsState()
 
     // --- MOBILE HERO POOL ---
-    val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
+    val eligibleBannerItems: List<MobileSeriesHeroDetails> = remember(recentlyAdded, topRated, categoryRows) {
         val candidates = (recentlyAdded + topRated + categoryRows.flatMap { it.items })
             .map { it.toMobileHeroDetails() }
 
@@ -185,7 +182,7 @@ private fun MobileSeriesScreenContent(
         }
     }
 
-    val currentHero = remember(eligibleBannerItems, currentHeroIndex) {
+    val currentHero: MobileSeriesHeroDetails? = remember(eligibleBannerItems, currentHeroIndex) {
         eligibleBannerItems.getOrNull(currentHeroIndex)
     }
 
@@ -193,41 +190,62 @@ private fun MobileSeriesScreenContent(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    Box(
+    // SINGLE SEQUENTIAL LAZYCOLUMN (No vertical absolute overlap)
+    LazyColumn(
+        state = scrollState,
         modifier = Modifier
             .fillMaxSize()
-            .background(MobileSeriesTheme.Background)
+            .background(MobileSeriesTheme.Background),
+        contentPadding = PaddingValues(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // --- 1. HERO SPOTLIGHT BACKDROP CONTAINER ---
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.38f)
-                .background(MobileSeriesTheme.Background)
-        ) {
-            currentHero?.let { hero ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.62f)
-                        .fillMaxHeight()
-                        .align(Alignment.TopEnd)
-                ) {
-                    Crossfade(
-                        targetState = hero.backdropUrl ?: hero.posterUrl,
-                        animationSpec = tween(800),
-                        label = "mobileSeriesHeroFade"
-                    ) { imageUrl ->
-                        SubcomposeAsyncImage(
-                            model = imageUrl,
-                            contentDescription = hero.cleanTitle,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { ShimmerBox(Modifier.fillMaxSize()) }
-                        )
+        // 1. MOBILE TOP NAVIGATION BAR
+        item {
+            MobileTopBar(
+                activeTab = MobileNavTab.SERIES,
+                isScrolled = !isTopScrolled.value,
+                onTabSelected = { tab ->
+                    when (tab) {
+                        MobileNavTab.HOME -> onBack()
+                        MobileNavTab.LIVE -> onNavigateToLiveTv()
+                        MobileNavTab.MOVIES -> onNavigateToMovies()
+                        MobileNavTab.SERIES -> {}
+                        MobileNavTab.FAVORITES -> onNavigateToSearch()
+                        MobileNavTab.SEARCH -> onNavigateToSearch()
                     }
+                },
+                onNavigateToSearch = onNavigateToSearch,
+                onNavigateToSettings = onNavigateToSearch,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp)
+            )
+        }
 
-                    // Left-to-right vignette gradient
+        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted)
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp) // Fixed height fitting mobile landscape
+                    .padding(horizontal = 20.dp)
+            ) {
+                currentHero?.let { hero ->
+                    // Right-aligned Backdrop
+                    SubcomposeAsyncImage(
+                        model = hero.backdropUrl ?: hero.posterUrl,
+                        contentDescription = hero.cleanTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.65f)
+                            .align(Alignment.CenterEnd)
+                            .clip(RoundedCornerShape(12.dp)),
+                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                        error = { ShimmerBox(Modifier.fillMaxSize()) }
+                    )
+
+                    // Horizontal Vignette to blend into solid left background
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -235,7 +253,7 @@ private fun MobileSeriesScreenContent(
                                 Brush.horizontalGradient(
                                     colors = listOf(
                                         MobileSeriesTheme.Background,
-                                        Color(0x990B0E14),
+                                        Color(0xDD0B0E14),
                                         Color.Transparent
                                     ),
                                     startX = 0f
@@ -243,199 +261,174 @@ private fun MobileSeriesScreenContent(
                             )
                     )
 
-                    // Bottom vertical fade
-                    Box(
+                    // Left-aligned compact info
+                    Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color(0x990B0E14),
-                                        MobileSeriesTheme.Background
-                                    ),
-                                    startY = 60f
-                                )
-                            )
-                    )
-                }
-            }
-
-            // Hero Left Column Text & Action Buttons
-            currentHero?.let { hero ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth(0.58f)
-                        .align(Alignment.CenterStart)
-                        .padding(start = 16.dp, top = 48.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.Start
-                ) {
-                    Text(
-                        text = hero.cleanTitle,
-                        style = TextStyle(
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.85f),
-                                offset = Offset(1f, 1f),
-                                blurRadius = 4f
-                            )
-                        ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    MobileSeriesHeroBadges(hero = hero)
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    if (!hero.overview.isNullOrBlank()) {
-                        Text(
-                            text = hero.overview,
-                            color = Color(0xFFC0C4CC),
-                            fontSize = 11.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 15.sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth(0.55f)
+                            .align(Alignment.CenterStart)
+                            .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        MobilePrimaryButton(
-                            text = "عرض المسلسل",
-                            icon = Icons.Default.PlayArrow,
-                            onClick = { onSeriesClick(hero.series) }
+                        Text(
+                            text = hero.cleanTitle,
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.85f),
+                                    offset = Offset(1f, 1f),
+                                    blurRadius = 4f
+                                )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
 
-                        MobileSecondaryButton(
-                            text = "التفاصيل",
-                            icon = Icons.Default.Info,
-                            onClick = { onSeriesClick(hero.series) }
-                        )
-                    }
-                }
-            }
-        }
+                        MobileSeriesHeroBadges(hero = hero)
 
-        // --- 2. MAIN SCROLLABLE CONTENT (Mobile LazyColumn) ---
-        LazyColumn(
-            state = scrollState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 220.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Row 1: "باقات المسلسلات"
-            if (seriesCategories.isNotEmpty()) {
-                item {
-                    MobileTop10SeriesCategoriesRow(
-                        categories = seriesCategories,
-                        viewModel = viewModel,
-                        onCategoryClick = { catId, catName -> },
-                        onShowAllClick = { showCategoriesPopup = true }
-                    )
-                }
-            }
-
-            // Row 2: "أضيف حديثاً (مسلسلات)"
-            if (recentlyAdded.isNotEmpty()) {
-                item {
-                    MobileSeriesSectionHeader(title = "أضيف حديثاً (مسلسلات)") {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            itemsIndexed(recentlyAdded, key = { _, s -> s.id }) { _, series ->
-                                MobileSeriesPosterCard(series = series, onClick = { onSeriesClick(series) })
-                            }
+                        if (!hero.overview.isNullOrBlank()) {
+                            Text(
+                                text = hero.overview,
+                                style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 11.sp
+                            )
                         }
-                    }
-                }
-            }
 
-            // Row 3: "المسلسلات الأكثر تقييماً"
-            if (topRated.isNotEmpty()) {
-                item {
-                    MobileSeriesSectionHeader(title = "المسلسلات الأكثر تقييماً") {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 4.dp)
                         ) {
-                            itemsIndexed(topRated, key = { _, s -> s.id }) { _, series ->
-                                MobileSeriesPosterCard(series = series, onClick = { onSeriesClick(series) })
-                            }
-                        }
-                    }
-                }
-            }
+                            MobilePrimaryButton(
+                                text = "عرض المسلسل",
+                                icon = Icons.Default.PlayArrow,
+                                onClick = { onSeriesClick(hero.series) }
+                            )
 
-            // Row 4: "متابعة المشاهدة"
-            if (continueWatching.isNotEmpty()) {
-                item {
-                    MobileSeriesSectionHeader(title = "متابعة المشاهدة") {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
-                                MobileSeriesContinueCard(history = history, onClick = { })
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Row 5+: Dynamic Xtream Series Categories
-            itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
-                if (categoryRow.items.isNotEmpty()) {
-                    MobileSeriesSectionHeader(title = categoryRow.categoryName) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            itemsIndexed(categoryRow.items, key = { _, s -> s.id }) { _, series ->
-                                MobileSeriesPosterCard(series = series, onClick = { onSeriesClick(series) })
-                            }
+                            MobileSecondaryButton(
+                                text = "التفاصيل",
+                                icon = Icons.Default.Info,
+                                onClick = { onSeriesClick(hero.series) }
+                            )
                         }
                     }
                 }
             }
         }
 
-        // --- 3. MOBILE TOP BAR ---
-        MobileTopBar(
-            activeTab = MobileNavTab.SERIES,
-            isScrolled = !isTopScrolled.value,
-            onTabSelected = { tab ->
-                when (tab) {
-                    MobileNavTab.HOME -> onBack()
-                    MobileNavTab.LIVE -> onNavigateToLiveTv()
-                    MobileNavTab.MOVIES -> onNavigateToMovies()
-                    MobileNavTab.SERIES -> {}
-                    MobileNavTab.FAVORITES -> onNavigateToSearch()
-                    MobileNavTab.SEARCH -> onNavigateToSearch()
+        // 3. ROW SPACER
+        item {
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // 4. "باقات المسلسلات"
+        if (seriesCategories.isNotEmpty()) {
+            item {
+                MobileTop10SeriesCategoriesRow(
+                    categories = seriesCategories,
+                    viewModel = viewModel,
+                    onCategoryClick = { catId, catName -> },
+                    onShowAllClick = { showCategoriesPopup = true }
+                )
+            }
+        }
+
+        // 5. "أضيف حديثاً (مسلسلات)" WITH TITLE TAGS
+        if (recentlyAdded.isNotEmpty()) {
+            item {
+                MobileSeriesSectionHeader(title = "أضيف حديثاً (مسلسلات)") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(recentlyAdded, key = { _, s -> s.id }) { _, series ->
+                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
+                            MobilePosterCardWithTag(
+                                title = cleanStreamName(series.name),
+                                posterUrl = series.cover ?: series.backdropUrl,
+                                rating = rating,
+                                year = series.releaseDate?.take(4),
+                                onClick = { onSeriesClick(series) }
+                            )
+                        }
+                    }
                 }
-            },
-            onNavigateToSearch = onNavigateToSearch,
-            onNavigateToSettings = onNavigateToSearch
+            }
+        }
+
+        // 6. "المسلسلات الأكثر تقييماً" WITH TITLE TAGS
+        if (topRated.isNotEmpty()) {
+            item {
+                MobileSeriesSectionHeader(title = "المسلسلات الأكثر تقييماً") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(topRated, key = { _, s -> s.id }) { _, series ->
+                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
+                            MobilePosterCardWithTag(
+                                title = cleanStreamName(series.name),
+                                posterUrl = series.cover ?: series.backdropUrl,
+                                rating = rating,
+                                year = series.releaseDate?.take(4),
+                                onClick = { onSeriesClick(series) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 7. "متابعة المشاهدة"
+        if (continueWatching.isNotEmpty()) {
+            item {
+                MobileSeriesSectionHeader(title = "متابعة المشاهدة") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                            MobileSeriesContinueCard(history = history, onClick = { })
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8+. DYNAMIC XTREAM SERIES CATEGORIES
+        itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+            if (categoryRow.items.isNotEmpty()) {
+                MobileSeriesSectionHeader(title = categoryRow.categoryName) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(categoryRow.items, key = { _, s -> s.id }) { _, series ->
+                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
+                            MobilePosterCardWithTag(
+                                title = cleanStreamName(series.name),
+                                posterUrl = series.cover ?: series.backdropUrl,
+                                rating = rating,
+                                year = series.releaseDate?.take(4),
+                                onClick = { onSeriesClick(series) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- 4. POPUP CATEGORIES DIALOG ---
+    if (showCategoriesPopup) {
+        MobileSeriesCategoriesPopupDialog(
+            categories = seriesCategories,
+            viewModel = viewModel,
+            onDismiss = { showCategoriesPopup = false },
+            onCategoryClick = { catId, catName -> }
         )
-
-        // --- 4. POPUP CATEGORIES DIALOG ---
-        if (showCategoriesPopup) {
-            MobileSeriesCategoriesPopupDialog(
-                categories = seriesCategories,
-                viewModel = viewModel,
-                onDismiss = { showCategoriesPopup = false },
-                onCategoryClick = { catId, catName -> }
-            )
-        }
     }
 }
 
@@ -510,13 +503,13 @@ private fun MobileSeriesSectionHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
         ) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
                     .height(14.dp)
-                    .background(MobileSeriesTheme.PrimaryTeal, RoundedCornerShape(2.dp))
+                    .background(MobileSeriesTheme.AccentCyan, RoundedCornerShape(2.dp))
             )
             Text(
                 text = title.uppercase(),
@@ -542,7 +535,7 @@ private fun MobileTop10SeriesCategoriesRow(
     MobileSeriesSectionHeader(title = "باقات المسلسلات") {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
@@ -600,28 +593,6 @@ private fun MobileTop10SeriesCategoriesRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MobileSeriesPosterCard(series: Series, onClick: () -> Unit) {
-    val cleanTitle = remember(series.name) { cleanStreamName(series.name) }
-
-    Box(
-        modifier = Modifier
-            .width(105.dp)
-            .aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onClick() }
-    ) {
-        SubcomposeAsyncImage(
-            model = series.cover ?: series.backdropUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
     }
 }
 

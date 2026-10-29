@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,9 +53,7 @@ private object MobileTheme {
     val Background = Color(0xFF0B0E14)          // Deep Dark
     val PrimaryTeal = Color(0xFF00D2C4)         // Primary Teal
     val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan
-    val TextWhite = Color(0xFFFFFFFF)           // High Contrast White
     val TextMuted = Color(0xFFA0A5B5)           // Muted Gray
-    val TextSynopsis = Color(0xFFC0C4CC)        // Synopsis Light Gray
 }
 
 private data class MobileHeroDetails(
@@ -244,7 +241,7 @@ private fun MobileHomeScreenContent(
     LaunchedEffect(eligibleHeroItems) {
         if (eligibleHeroItems.isNotEmpty()) {
             while (isActive) {
-                delay(10000) // 10 seconds auto-shuffle on mobile
+                delay(10000)
                 currentHeroIndex = (currentHeroIndex + 1) % eligibleHeroItems.size
             }
         }
@@ -258,41 +255,62 @@ private fun MobileHomeScreenContent(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    Box(
+    // SINGLE SEQUENTIAL LAZYCOLUMN (No vertical absolute overlap)
+    LazyColumn(
+        state = scrollState,
         modifier = Modifier
             .fillMaxSize()
-            .background(MobileTheme.Background)
+            .background(MobileTheme.Background),
+        contentPadding = PaddingValues(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // --- 1. HERO SPOTLIGHT BACKDROP CONTAINER (Upper ~38% viewport height) ---
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.38f)
-                .background(MobileTheme.Background)
-        ) {
-            currentHero?.let { hero ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.62f)
-                        .fillMaxHeight()
-                        .align(Alignment.TopEnd)
-                ) {
-                    Crossfade(
-                        targetState = hero.backdropUrl ?: hero.posterUrl,
-                        animationSpec = tween(800),
-                        label = "mobileHeroFade"
-                    ) { imageUrl ->
-                        SubcomposeAsyncImage(
-                            model = imageUrl,
-                            contentDescription = hero.cleanTitle,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { ShimmerBox(Modifier.fillMaxSize()) }
-                        )
+        // 1. MOBILE TOP NAVIGATION BAR
+        item {
+            MobileTopBar(
+                activeTab = MobileNavTab.HOME,
+                isScrolled = !isTopScrolled.value,
+                onTabSelected = { tab ->
+                    when (tab) {
+                        MobileNavTab.HOME -> {}
+                        MobileNavTab.LIVE -> onNavigateToLiveTv()
+                        MobileNavTab.MOVIES -> onNavigateToMovies()
+                        MobileNavTab.SERIES -> onNavigateToSeries()
+                        MobileNavTab.FAVORITES -> onNavigateToSearch()
+                        MobileNavTab.SEARCH -> onNavigateToSearch()
                     }
+                },
+                onNavigateToSearch = onNavigateToSearch,
+                onNavigateToSettings = onNavigateToSettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp)
+            )
+        }
 
-                    // Left-to-right vignette gradient
+        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted)
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp) // Fixed height fitting mobile landscape perfectly
+                    .padding(horizontal = 20.dp)
+            ) {
+                currentHero?.let { hero ->
+                    // Right-aligned Backdrop with smooth Vignette Fade
+                    SubcomposeAsyncImage(
+                        model = hero.backdropUrl ?: hero.posterUrl,
+                        contentDescription = hero.cleanTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.65f)
+                            .align(Alignment.CenterEnd)
+                            .clip(RoundedCornerShape(12.dp)),
+                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                        error = { ShimmerBox(Modifier.fillMaxSize()) }
+                    )
+
+                    // Horizontal Vignette to blend into solid left background
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -300,7 +318,7 @@ private fun MobileHomeScreenContent(
                                 Brush.horizontalGradient(
                                     colors = listOf(
                                         MobileTheme.Background,
-                                        Color(0x990B0E14),
+                                        Color(0xDD0B0E14),
                                         Color.Transparent
                                     ),
                                     startX = 0f
@@ -308,199 +326,176 @@ private fun MobileHomeScreenContent(
                             )
                     )
 
-                    // Bottom vertical fade
+                    // Left-aligned compact info
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .align(Alignment.CenterStart)
+                            .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = hero.cleanTitle,
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.85f),
+                                    offset = Offset(1f, 1f),
+                                    blurRadius = 4f
+                                )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        // Compact Badges Row
+                        MobileHeroBadges(hero = hero)
+
+                        // Brief 1-2 lines synopsis
+                        if (!hero.overview.isNullOrBlank()) {
+                            Text(
+                                text = hero.overview,
+                                style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        // Compact Mobile CTA Buttons
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            MobilePrimaryButton(
+                                text = "تشغيل الآن",
+                                icon = Icons.Default.PlayArrow,
+                                onClick = { }
+                            )
+
+                            MobileSecondaryButton(
+                                text = "التفاصيل",
+                                icon = Icons.Default.Info,
+                                onClick = { onNavigateToTrending() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. ROW SPACER
+        item {
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // 4. "أضيف حديثاً" (RECENTLY ADDED SHELF WITH TITLE TAGS)
+        if (uiState.recentlyAdded.isNotEmpty()) {
+            item {
+                MobileSectionHeader(title = "أضيف حديثاً") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(uiState.recentlyAdded, key = { _, item ->
+                            when (item) {
+                                is Movie -> item.id
+                                is Series -> item.id
+                                else -> 0L
+                            }
+                        }) { _, item ->
+                            val title = when (item) {
+                                is Movie -> item.name
+                                is Series -> item.name
+                                else -> ""
+                            }
+                            val posterUrl = when (item) {
+                                is Movie -> item.streamIcon ?: item.backdropUrl
+                                is Series -> item.cover ?: item.backdropUrl
+                                else -> null
+                            }
+                            val rating = when (item) {
+                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                else -> null
+                            }
+                            val year = when (item) {
+                                is Movie -> item.releaseDate?.take(4)
+                                is Series -> item.releaseDate?.take(4)
+                                else -> null
+                            }
+
+                            MobilePosterCardWithTag(
+                                title = cleanStreamName(title),
+                                posterUrl = posterUrl,
+                                rating = rating,
+                                year = year,
+                                onClick = { }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. "متابعة المشاهدة" (CONTINUE WATCHING)
+        if (uiState.continueWatching.isNotEmpty()) {
+            item {
+                MobileSectionHeader(title = "متابعة المشاهدة") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
+                            MobileContinueWatchingCard(
+                                history = history,
+                                onClick = onNavigateToContinueWatching
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. "التحميلات" (DOWNLOADS)
+        if (uiState.downloadsCount > 0) {
+            item {
+                MobileSectionHeader(title = "التحميلات") {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color(0x990B0E14),
-                                        MobileTheme.Background
-                                    ),
-                                    startY = 60f
-                                )
-                            )
-                    )
-                }
-            }
-
-            // Hero Left Column Text & Action Buttons
-            currentHero?.let { hero ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth(0.58f)
-                        .align(Alignment.CenterStart)
-                        .padding(start = 16.dp, top = 48.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.Start
-                ) {
-                    // Mobile Title
-                    Text(
-                        text = hero.cleanTitle,
-                        style = TextStyle(
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.85f),
-                                offset = Offset(1f, 1f),
-                                blurRadius = 4f
-                            )
-                        ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Badges row
-                    MobileHeroBadges(hero = hero)
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Synopsis
-                    if (!hero.overview.isNullOrBlank()) {
-                        Text(
-                            text = hero.overview,
-                            color = Color(0xFFC0C4CC),
-                            fontSize = 11.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 15.sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Touch Action Buttons
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .height(60.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickable { onNavigateToDownloads() }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        MobilePrimaryButton(
-                            text = "تشغيل الآن",
-                            icon = Icons.Default.PlayArrow,
-                            onClick = {
-                                when (val item = hero.originalItem) {
-                                    is Movie -> { /* play */ }
-                                    is Series -> { /* play */ }
-                                }
-                            }
-                        )
-
-                        MobileSecondaryButton(
-                            text = "المزيد",
-                            icon = Icons.Default.Info,
-                            onClick = { onNavigateToTrending() }
-                        )
-                    }
-                }
-            }
-        }
-
-        // --- 2. MAIN SCROLLABLE CONTENT (Mobile LazyColumn) ---
-        LazyColumn(
-            state = scrollState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 220.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Row 1: "أضيف حديثاً" (Recently Added)
-            if (uiState.recentlyAdded.isNotEmpty()) {
-                item {
-                    MobileSectionHeader(title = "أضيف حديثاً") {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            itemsIndexed(uiState.recentlyAdded, key = { _, m ->
-                                when (m) {
-                                    is Movie -> m.id
-                                    is Series -> m.id
-                                    else -> 0L
-                                }
-                            }) { _, item ->
-                                MobilePosterCard(item = item)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Row 2: "متابعة المشاهدة" (Continue Watching if not empty)
-            if (uiState.continueWatching.isNotEmpty()) {
-                item {
-                    MobileSectionHeader(title = "متابعة المشاهدة") {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
-                                MobileContinueWatchingCard(
-                                    history = history,
-                                    onClick = onNavigateToContinueWatching
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = null,
+                                tint = MobileTheme.PrimaryTeal,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "${uiState.downloadsCount} عناوين محملة",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Row 3: "التحميلات" (Downloads)
-            if (uiState.downloadsCount > 0) {
-                item {
-                    MobileSectionHeader(title = "التحميلات") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(64.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .clickable { onNavigateToDownloads() }
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Download,
-                                    contentDescription = null,
-                                    tint = MobileTheme.PrimaryTeal,
-                                    modifier = Modifier.size(24.dp)
+                                Text(
+                                    text = "اضغط للفتح والتصفح",
+                                    color = MobileTheme.TextMuted,
+                                    fontSize = 11.sp
                                 )
-                                Column {
-                                    Text(
-                                        text = "${uiState.downloadsCount} عناوين محملة",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "اضغط للفتح والتصفح",
-                                        color = MobileTheme.TextMuted,
-                                        fontSize = 11.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Row 4+: Dynamic Xtream Category Rows
-            itemsIndexed(uiState.categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
-                if (categoryRow.items.isNotEmpty()) {
-                    MobileSectionHeader(title = categoryRow.categoryName) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            itemsIndexed(categoryRow.items) { _, item ->
-                                MobilePosterCard(item = item)
                             }
                         }
                     }
@@ -508,28 +503,53 @@ private fun MobileHomeScreenContent(
             }
         }
 
-        // --- 3. MOBILE TOP NAVIGATION BAR ---
-        MobileTopBar(
-            activeTab = MobileNavTab.HOME,
-            isScrolled = !isTopScrolled.value,
-            onTabSelected = { tab ->
-                when (tab) {
-                    MobileNavTab.HOME -> {}
-                    MobileNavTab.LIVE -> onNavigateToLiveTv()
-                    MobileNavTab.MOVIES -> onNavigateToMovies()
-                    MobileNavTab.SERIES -> onNavigateToSeries()
-                    MobileNavTab.FAVORITES -> onNavigateToSearch()
-                    MobileNavTab.SEARCH -> onNavigateToSearch()
+        // 7+. DYNAMIC XTREAM CATEGORIES
+        itemsIndexed(uiState.categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+            if (categoryRow.items.isNotEmpty()) {
+                MobileSectionHeader(title = categoryRow.categoryName) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(categoryRow.items) { _, item ->
+                            val title = when (item) {
+                                is Movie -> item.name
+                                is Series -> item.name
+                                else -> ""
+                            }
+                            val posterUrl = when (item) {
+                                is Movie -> item.streamIcon ?: item.backdropUrl
+                                is Series -> item.cover ?: item.backdropUrl
+                                else -> null
+                            }
+                            val rating = when (item) {
+                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                else -> null
+                            }
+                            val year = when (item) {
+                                is Movie -> item.releaseDate?.take(4)
+                                is Series -> item.releaseDate?.take(4)
+                                else -> null
+                            }
+
+                            MobilePosterCardWithTag(
+                                title = cleanStreamName(title),
+                                posterUrl = posterUrl,
+                                rating = rating,
+                                year = year,
+                                onClick = { }
+                            )
+                        }
+                    }
                 }
-            },
-            onNavigateToSearch = onNavigateToSearch,
-            onNavigateToSettings = onNavigateToSettings
-        )
+            }
+        }
     }
 }
 
 // ============================================================================
-// MOBILE HELPER COMPONENTS
+// MOBILE HELPER COMPONENTS WITH TITLE TAGS
 // ============================================================================
 
 @Composable
@@ -599,13 +619,13 @@ private fun MobileSectionHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
         ) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
                     .height(14.dp)
-                    .background(MobileTheme.PrimaryTeal, RoundedCornerShape(2.dp))
+                    .background(MobileTheme.AccentCyan, RoundedCornerShape(2.dp))
             )
             Text(
                 text = title.uppercase(),
@@ -620,37 +640,88 @@ private fun MobileSectionHeader(
 }
 
 @Composable
-private fun MobilePosterCard(item: Any) {
-    val posterUrl = when (item) {
-        is Movie -> item.streamIcon ?: item.backdropUrl
-        is Series -> item.cover ?: item.backdropUrl
-        is TrendingItem<*> -> item.posterUrl
-        else -> null
-    }
-
-    val rawTitle = when (item) {
-        is Movie -> item.name
-        is Series -> item.name
-        is TrendingItem<*> -> item.title
-        else -> ""
-    }
-
-    val cleanTitle = remember(rawTitle) { cleanStreamName(rawTitle) }
-
-    Box(
-        modifier = Modifier
-            .width(105.dp)
-            .aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { }
+fun MobilePosterCardWithTag(
+    title: String,
+    posterUrl: String?,
+    rating: String? = null,
+    year: String? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .width(115.dp) // Optimal touch width on mobile
+            .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        // Poster Box with bottom dark gradient tag overlay
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1E2430))
+        ) {
+            SubcomposeAsyncImage(
+                model = posterUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
+            )
+
+            // Bottom gradient overlay for the poster
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color(0xCC000000))
+                        )
+                    )
+            )
+
+            // Rating chip on top corner
+            if (!rating.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .align(Alignment.TopEnd)
+                        .background(Color(0xBB000000), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "★ $rating",
+                        color = Color(0xFF00E5FF),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Title Tag beneath the poster
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        // Metadata tag
+        Text(
+            text = year ?: "VOD",
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = Color(0xFF8E95A5)
+            ),
+            maxLines = 1
         )
     }
 }
