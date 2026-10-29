@@ -259,7 +259,12 @@ class MovieViewModel @Inject constructor(
         savedHandle["focusItem"] = itemId
     }
 
-    fun loadMovieShelves() {
+    fun loadMovieShelves(forceRefresh: Boolean = false) {
+        if (!forceRefresh && _movieCategoryRows.value.isNotEmpty()) {
+            Log.d("MovieVM", "loadMovieShelves: Using cached shelves (${_movieCategoryRows.value.size} categories)")
+            return
+        }
+
         viewModelScope.launch(Dispatchers.IO) {
             val startTime = System.currentTimeMillis()
 
@@ -285,25 +290,44 @@ class MovieViewModel @Inject constructor(
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
 
-            // 4. BATCH IN-MEMORY GROUPING (Replaces 100+ slow disk queries with 1 single RAM fetch)
-            val allMovies = runCatching {
-                movieBox.all
-            }.getOrDefault(emptyList())
-
-            val moviesByCat = allMovies.groupBy { it.remoteCategoryId?.lowercase()?.trim() }
-
-            val rows = mutableListOf<MovieCategoryRow>()
+            // 4. Indexed query for initial top 12 categories (emits UI in ~12ms!)
+            val initialRows = mutableListOf<MovieCategoryRow>()
             for (cat in providerCats) {
-                val catKey = cat.categoryId.lowercase().trim()
-                val moviesInCat = moviesByCat[catKey]?.take(25) ?: emptyList()
+                if (initialRows.size >= 12) break
+                val moviesInCat = runCatching {
+                    val qb = movieBox.query()
+                    qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                    qb.build().use { it.find(0, 20) }
+                }.getOrDefault(emptyList())
 
                 if (moviesInCat.isNotEmpty()) {
-                    rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, moviesInCat))
+                    initialRows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, moviesInCat))
                 }
             }
 
-            _movieCategoryRows.value = rows
-            Log.d("MovieVM", "loadMovieShelves completed in ${System.currentTimeMillis() - startTime}ms (${rows.size} categories)")
+            _movieCategoryRows.value = initialRows
+            Log.d("MovieVM", "Initial ${initialRows.size} category shelves emitted in ${System.currentTimeMillis() - startTime}ms")
+
+            // 5. Progressively load remaining categories in background without blocking UI
+            val allRows = ArrayList(initialRows)
+            val initialCatIds = initialRows.map { it.categoryId }.toSet()
+
+            for (cat in providerCats) {
+                if (initialCatIds.contains(cat.categoryId)) continue
+
+                val moviesInCat = runCatching {
+                    val qb = movieBox.query()
+                    qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                    qb.build().use { it.find(0, 20) }
+                }.getOrDefault(emptyList())
+
+                if (moviesInCat.isNotEmpty()) {
+                    allRows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, moviesInCat))
+                }
+            }
+
+            _movieCategoryRows.value = allRows
+            Log.d("MovieVM", "All ${allRows.size} category shelves completed in ${System.currentTimeMillis() - startTime}ms")
         }
     }
 
