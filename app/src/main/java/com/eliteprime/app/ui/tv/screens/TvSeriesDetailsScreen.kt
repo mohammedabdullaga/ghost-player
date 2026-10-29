@@ -61,7 +61,8 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.AppBackground
-import com.eliteprime.app.ui.components.MobileSeriesDetailStackedScreen
+import com.eliteprime.app.ui.components.MobileDetailScreen
+import com.eliteprime.app.ui.components.StreamDetailItem
 import com.eliteprime.app.ui.screens.details.SeriesDetailsViewModel
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.core.*
@@ -130,13 +131,34 @@ fun TvSeriesDetailsScreen(
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     if (!isTv && isPortrait && series != null) {
-        MobileSeriesDetailStackedScreen(
-            series = series!!,
-            resumeEpisode = resumeEpisode,
-            relatedSeries = relatedSeries,
+        val s = series!!
+        val episodesList = selectedSeason?.episodes ?: emptyList()
+        val detailItem = StreamDetailItem(
+            id = s.id,
+            name = s.name,
+            plot = s.plot,
+            backdropUrl = s.backdropUrl,
+            posterUrl = s.cover ?: s.backdropUrl,
+            genre = s.genre,
+            rating = if (s.rating > 0) "%.1f".format(s.rating) else null,
+            year = s.releaseDate?.take(4),
+            duration = null,
+            quality = "FHD",
+            director = s.director,
+            cast = s.cast,
+            isFavorite = s.isFavorite,
+            isSeries = true,
+            episodes = episodesList,
+            recommended = emptyList()
+        )
+        MobileDetailScreen(
+            item = detailItem,
             onBack = onBack,
-            onPlayEpisode = onPlayEpisode,
-            onSeriesClick = onSeriesClick,
+            onPlay = {
+                resumeEpisode?.let { ep -> onPlayEpisode(ep, s.name) }
+                    ?: selectedSeason?.episodes?.firstOrNull()?.let { onPlayEpisode(it, s.name) }
+            },
+            onEpisodes = { ep -> onPlayEpisode(ep, s.name) },
             onToggleFavorite = { viewModel.toggleFavorite(favAddedMsg, favRemovedMsg) }
         )
     } else {

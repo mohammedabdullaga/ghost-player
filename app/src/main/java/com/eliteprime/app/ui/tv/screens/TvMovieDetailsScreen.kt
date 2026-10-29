@@ -42,7 +42,6 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
-import com.eliteprime.app.ui.components.MobileMovieDetailStackedScreen
 import com.eliteprime.app.util.isTelevisionDevice
 import com.eliteprime.app.ui.screens.details.MovieDetailViewModel
 import com.eliteprime.app.ui.theme.AppColors
@@ -51,7 +50,8 @@ import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.util.formatPositionMs
 import androidx.tv.material3.Border
 import androidx.compose.foundation.BorderStroke
-import com.eliteprime.app.ui.components.MobileMovieDetailStackedScreen
+import com.eliteprime.app.ui.components.MobileDetailScreen
+import com.eliteprime.app.ui.components.StreamDetailItem
 import kotlinx.coroutines.delay
 
 @Composable
@@ -80,12 +80,29 @@ fun TvMovieDetailsScreen(
     }
 
     if (!isTv && isPortrait && movie != null) {
-        MobileMovieDetailStackedScreen(
-            movie = movie!!,
-            relatedMovies = relatedMovies,
+        val m = movie!!
+        val detailItem = StreamDetailItem(
+            id = m.id,
+            name = m.name,
+            plot = m.plot,
+            backdropUrl = m.backdropUrl,
+            posterUrl = m.streamIcon ?: m.backdropUrl,
+            genre = m.genre,
+            rating = if (m.rating > 0) "%.1f".format(m.rating) else null,
+            year = m.releaseDate?.take(4),
+            duration = m.duration,
+            quality = if (m.name.contains("4K", ignoreCase = true)) "4K" else "FHD",
+            director = m.director,
+            cast = m.cast,
+            isFavorite = m.isFavorite,
+            isSeries = false,
+            recommended = relatedMovies
+        )
+        MobileDetailScreen(
+            item = detailItem,
             onBack = onBack,
-            onPlay = onPlay,
-            onMovieClick = onMovieClick,
+            onPlay = { onPlay(m) },
+            onEpisodes = {},
             onToggleFavorite = { viewModel.toggleFavorite() }
         )
     } else {
