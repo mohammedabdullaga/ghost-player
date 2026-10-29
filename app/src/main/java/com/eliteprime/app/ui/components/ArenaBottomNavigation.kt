@@ -50,6 +50,7 @@ fun ArenaBottomNavigation(
     NavigationBar(
         modifier = modifier
             .fillMaxWidth()
+            .height(64.dp)
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .background(Color(0xDD0B0E14)) // Frosted Dark Glass
             .windowInsetsPadding(WindowInsets.navigationBars),
@@ -111,6 +112,7 @@ fun ArenaBottomNavigationBar(
     NavigationBar(
         modifier = Modifier
             .fillMaxWidth()
+            .height(64.dp)
             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             .background(Color(0xE60B0E14)) // Frosted translucent background
             .windowInsetsPadding(WindowInsets.navigationBars),

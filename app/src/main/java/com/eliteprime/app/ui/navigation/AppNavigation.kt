@@ -104,7 +104,7 @@ fun AppNavigation(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showMobileShell = false // Temporarily hidden to isolate rendering issues
+    val showMobileShell = !isTv && currentRoute != null && currentRoute != "login" && currentRoute != "hub"
 
     val navGraphBuilder: NavGraphBuilder.() -> Unit = {
         composable("login") {
