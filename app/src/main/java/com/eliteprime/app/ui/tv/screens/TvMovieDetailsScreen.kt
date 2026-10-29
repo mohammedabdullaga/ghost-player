@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.ClickableSurfaceDefaults
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
@@ -69,33 +70,58 @@ fun TvMovieDetailsScreen(
         }
     }
 
-    AppBackground(isTransparent = true) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0E14))
+    ) {
         if (movie == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = TvColors.Primary)
             }
         } else {
             val m = movie!!
-            
-            // Backdrop specific to this movie, now enabled in Lite Mode
-            AsyncImage(
+
+            // Full-bleed movie backdrop image as the ONLY background artwork
+            SubcomposeAsyncImage(
                 model = m.backdropUrl ?: m.streamIcon,
-                contentDescription = null,
+                contentDescription = m.name,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                alpha = 0.45f
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
-            
+
+            // Gradient 1: Left-to-Right Horizontal Fade for Text Readability
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        remember {
-                            Brush.horizontalGradient(
-                                colors = listOf(Color.Black, Color.Black.copy(alpha = 0.8f), Color.Transparent),
-                                endX = 1400f
-                            )
-                        }
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFF0B0E14),
+                                Color(0xDD0B0E14),
+                                Color(0x660B0E14),
+                                Color.Transparent
+                            ),
+                            startX = 0f
+                        )
+                    )
+            )
+
+            // Gradient 2: Bottom Vertical Fade into Related Movies
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0x990B0E14),
+                                Color(0xFF0B0E14)
+                            ),
+                            startY = 300f
+                        )
                     )
             )
 

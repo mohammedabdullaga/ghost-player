@@ -47,6 +47,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface as TvSurface
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import androidx.compose.foundation.Image
@@ -120,7 +121,11 @@ fun TvSeriesDetailsScreen(
         }
     }
 
-    AppBackground(isTransparent = true) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0E14))
+    ) {
         if (series == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = TvColors.Primary)
@@ -129,24 +134,41 @@ fun TvSeriesDetailsScreen(
             val s = series!!
             val cleanedSeriesName = remember(s.name) { cleanSeriesTitle(s.name) }
 
-            // Full-bleed backdrop specific to this series, sitting behind
-            // everything. Now enabled in Lite Mode as well.
-            AsyncImage(
+            // Full-bleed backdrop specific to this series, sitting behind everything
+            SubcomposeAsyncImage(
                 model = s.backdropUrl ?: s.cover,
-                contentDescription = null,
+                contentDescription = cleanedSeriesName,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                alpha = 0.55f
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
+            // Gradient 1: Left-to-Right Horizontal Fade for Text Readability
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFF0B0E14),
+                                Color(0xDD0B0E14),
+                                Color(0x660B0E14),
+                                Color.Transparent
+                            ),
+                            startX = 0f
+                        )
+                    )
+            )
+
+            // Gradient 2: Vertical Bottom Fade
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)),
-                            startY = 80f,
-                            endY = 850f
+                            colors = listOf(Color.Transparent, Color(0xDD0B0E14), Color(0xFF0B0E14)),
+                            startY = 200f
                         )
                     )
             )
