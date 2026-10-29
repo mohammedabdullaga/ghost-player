@@ -142,11 +142,13 @@ fun TvMovieScreen(
     onMovieClick: (Movie) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onShowAllCategoriesClick: () -> Unit = {},
+    onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: MovieViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -171,6 +173,7 @@ fun TvMovieScreen(
     val topRated by viewModel.topRatedMovies.collectAsState()
     val categoryRows by viewModel.movieCategoryRows.collectAsState()
     val movieCategories by viewModel.movieCategories.collectAsState()
+    val continueWatching by viewModel.continueWatchingMovies.collectAsState()
 
     // --- TMDB-ENRICHED BANNER POOL (Zero Empty Metadata Safeguard) ---
     val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
@@ -304,7 +307,7 @@ fun TvMovieScreen(
                     isScrolled = !isTopScrolled.value,
                     onTabSelected = { tab ->
                         when (tab) {
-                            TvNavTab.HOME -> onBack()
+                            TvNavTab.HOME -> onNavigateToHome()
                             TvNavTab.LIVE -> onNavigateToLive()
                             TvNavTab.MOVIES -> {}
                             TvNavTab.SERIES -> onNavigateToSeries()
@@ -414,6 +417,27 @@ fun TvMovieScreen(
                                 MoviePosterCard(
                                     movie = movie,
                                     onClick = { onMovieClick(movie) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ITEM 5: "متابعة المشاهدة" (CONTINUE WATCHING MOVIES)
+            if (continueWatching.isNotEmpty()) {
+                item {
+                    TvContentRowSection(
+                        title = "متابعة المشاهدة"
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                        ) {
+                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                                MovieContinueWatchingCard(
+                                    history = history,
+                                    onClick = { onResumeHistoryItem(history) }
                                 )
                             }
                         }
@@ -1153,5 +1177,99 @@ private fun MoviePosterCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun MovieContinueWatchingCard(
+    history: PlaybackHistory,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(250),
+        label = "cwMovieScale"
+    )
+
+    Box(
+        modifier = Modifier
+            .width(220.dp)
+            .aspectRatio(16f / 9f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = RoundedCornerShape(10.dp),
+                            ambientColor = MovieTheme.PrimaryTeal,
+                            spotColor = MovieTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = MovieTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .onFocusChanged {
+                isFocused = it.isFocused
+            }
+            .clickable { onClick() }
+    ) {
+        SubcomposeAsyncImage(
+            model = history.backdropUrl ?: history.posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.88f),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                    )
+                ),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            Text(
+                text = cleanTitle,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(8.dp)
+            )
+        }
+
+        // Linear Progress Bar in Teal indicating watched percentage
+        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(3.5.dp),
+            color = MovieTheme.PrimaryTeal,
+            trackColor = Color.White.copy(alpha = 0.2f)
+        )
     }
 }

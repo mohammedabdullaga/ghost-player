@@ -90,10 +90,15 @@ fun ArenaTopBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TvNavTabItem(
+                    title = "الرئيسية",
+                    isSelected = activeTab == TvNavTab.HOME,
+                    onSelect = { onTabSelected(TvNavTab.HOME) },
+                    focusRequester = if (activeTab == TvNavTab.HOME) topBarFocusRequester else null
+                )
+                TvNavTabItem(
                     title = "البث المباشر",
                     isSelected = activeTab == TvNavTab.LIVE,
-                    onSelect = { onTabSelected(TvNavTab.LIVE) },
-                    focusRequester = if (activeTab == TvNavTab.HOME) topBarFocusRequester else null
+                    onSelect = { onTabSelected(TvNavTab.LIVE) }
                 )
                 TvNavTabItem(
                     title = "الأفلام",

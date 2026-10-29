@@ -77,8 +77,24 @@ class MovieViewModel @Inject constructor(
     private val _movieCategoryRows = MutableStateFlow<List<MovieCategoryRow>>(emptyList())
     val movieCategoryRows: StateFlow<List<MovieCategoryRow>> = _movieCategoryRows.asStateFlow()
 
+    private val _continueWatchingMovies = MutableStateFlow<List<PlaybackHistory>>(emptyList())
+    val continueWatchingMovies: StateFlow<List<PlaybackHistory>> = _continueWatchingMovies.asStateFlow()
+
     init {
         loadMovieShelves()
+        observeMovieHistory()
+    }
+
+    private fun observeMovieHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            playbackHistoryRepository.getRecentlyWatched(50)
+                .map { historyList ->
+                    historyList.filter { it.type == "movie" }
+                }
+                .collect { movieHistory ->
+                    _continueWatchingMovies.value = movieHistory
+                }
+        }
     }
 
     private var browsingTrace: Trace? = null
