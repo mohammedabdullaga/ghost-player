@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -156,6 +158,7 @@ fun TvMovieScreen(
     }
 
     val scrollState = rememberLazyListState()
+    var showCategoriesPopup by remember { mutableStateOf(false) }
 
     val recentlyAdded by viewModel.recentlyAddedMovies.collectAsState()
     val topRated by viewModel.topRatedMovies.collectAsState()
@@ -371,14 +374,14 @@ fun TvMovieScreen(
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
-            // ITEM 3: MOVIE CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" BUTTON)
+            // ITEM 3: MOVIE CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" POPUP BUTTON)
             if (movieCategories.isNotEmpty()) {
                 item {
                     Top10MovieCategoriesRow(
                         categories = movieCategories,
                         viewModel = viewModel,
                         onCategoryClick = onCategoryClick,
-                        onShowAllClick = onShowAllCategoriesClick
+                        onShowAllClick = { showCategoriesPopup = true }
                     )
                 }
             }
@@ -443,6 +446,201 @@ fun TvMovieScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // --- D. ALL MOVIE CATEGORIES POPUP DIALOG (MODAL OVERLAY) ---
+        if (showCategoriesPopup) {
+            MovieCategoriesPopupDialog(
+                categories = movieCategories,
+                viewModel = viewModel,
+                onDismiss = { showCategoriesPopup = false },
+                onCategoryClick = onCategoryClick
+            )
+        }
+    }
+}
+
+// ============================================================================
+// MOVIE CATEGORIES POPUP DIALOG (1 CATEGORY PER LINE WITH MOVIE COUNT)
+// ============================================================================
+
+@Composable
+private fun MovieCategoriesPopupDialog(
+    categories: List<Category>,
+    viewModel: MovieViewModel,
+    onDismiss: () -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit
+) {
+    val initialRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(200)
+        try { initialRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(480.dp)
+                .heightIn(max = 520.dp)
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF141820),
+            border = BorderStroke(1.dp, MovieTheme.AccentCyan.copy(alpha = 0.5f)),
+            tonalElevation = 24.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Dialog Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "جميع باقات الأفلام",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${categories.size} باقة متاحة",
+                            color = MovieTheme.TextMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    // Close Button
+                    var isCloseFocused by remember { mutableStateOf(false) }
+                    TvSurfaceCard(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .onFocusChanged { isCloseFocused = it.isFocused }
+                            .size(36.dp),
+                        shape = ClickableSurfaceDefaults.shape(CircleShape),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = if (isCloseFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
+                            focusedContainerColor = MovieTheme.PrimaryTeal
+                        )
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = if (isCloseFocused) Color.Black else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                // Vertical List: Each Category in One Line
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
+                        val count = remember(category.categoryId) {
+                            viewModel.getCategoryCount(category.categoryId)
+                        }
+                        val modifier = if (index == 0) Modifier.focusRequester(initialRequester) else Modifier
+
+                        MovieCategoryLineItem(
+                            categoryName = category.categoryName,
+                            movieCount = count,
+                            modifier = modifier,
+                            onClick = {
+                                onDismiss()
+                                onCategoryClick(category.categoryId, category.categoryName)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MovieCategoryLineItem(
+    categoryName: String,
+    movieCount: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    TvSurfaceCard(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .onFocusChanged { isFocused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.06f),
+            focusedContainerColor = MovieTheme.PrimaryTeal
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, MovieTheme.AccentCyan)),
+            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)))
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = if (isFocused) Color.Black else MovieTheme.PrimaryTeal,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = categoryName,
+                    color = if (isFocused) Color.Black else Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (movieCount > 0) {
+                Surface(
+                    color = if (isFocused) Color.Black.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "$movieCount فيلم",
+                        color = if (isFocused) Color.Black else MovieTheme.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
                 }
             }
         }
