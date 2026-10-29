@@ -51,10 +51,9 @@ fun ArenaBottomNavigation(
     NavigationBar(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(56.dp)
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .background(Color(0xDD0B0E14))
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .background(Color(0xDD0B0E14)),
         containerColor = Color.Transparent,
         tonalElevation = 8.dp
     ) {
@@ -103,43 +102,22 @@ fun ArenaBottomNavigation(
 
 @Composable
 fun ArenaBottomNavigationBar(
-    currentTab: String,
-    onTabSelected: (String) -> Unit,
-    onToggleOrientation: () -> Unit = {},
-    onSearchClick: () -> Unit = {},
-    onSettingsClick: () -> Unit = {}
+    currentRoute: String,
+    onNavigate: (String) -> Unit,
+    onToggleOrientation: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    ArenaMobileBottomBar(
-        currentTab = currentTab,
-        onTabSelected = onTabSelected,
-        onToggleOrientation = onToggleOrientation,
-        onSearchClick = onSearchClick,
-        onSettingsClick = onSettingsClick
-    )
-}
-
-@Composable
-fun ArenaMobileBottomBar(
-    currentTab: String,
-    onTabSelected: (String) -> Unit,
-    onToggleOrientation: () -> Unit = {},
-    onSearchClick: () -> Unit = {},
-    onSettingsClick: () -> Unit = {}
-) {
-    var showMoreMenu by remember { mutableStateOf(false) }
-
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .height(56.dp), // Strictly locked height
         color = Color(0xF20B0E14),
-        tonalElevation = 6.dp
+        tonalElevation = 4.dp
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .padding(horizontal = 8.dp),
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -152,9 +130,9 @@ fun ArenaMobileBottomBar(
             )
 
             tabs.forEach { (route, icon, label) ->
-                val isSelected = currentTab == route
+                val isSelected = currentRoute == route
                 IconButton(
-                    onClick = { onTabSelected(route) },
+                    onClick = { onNavigate(route) },
                     modifier = Modifier.size(40.dp)
                 ) {
                     Column(
@@ -179,7 +157,7 @@ fun ArenaMobileBottomBar(
                 }
             }
 
-            // Orientation toggle action icon in bottom bar
+            // Orientation toggle action
             IconButton(
                 onClick = onToggleOrientation,
                 modifier = Modifier
@@ -193,44 +171,21 @@ fun ArenaMobileBottomBar(
                     modifier = Modifier.size(18.dp)
                 )
             }
-
-            // 3-Dots More Menu Button
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clickable { showMoreMenu = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "More",
-                    tint = Color(0x66FFFFFF),
-                    modifier = Modifier.size(20.dp)
-                )
-
-                DropdownMenu(
-                    expanded = showMoreMenu,
-                    onDismissRequest = { showMoreMenu = false },
-                    modifier = Modifier.background(Color(0xFF141923))
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("بحث (Search)", color = Color.White) },
-                        onClick = {
-                            showMoreMenu = false
-                            onSearchClick()
-                        },
-                        leadingIcon = { Icon(Icons.Default.Search, null, tint = Color(0xFF00E5FF)) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("الإعدادات (Settings)", color = Color.White) },
-                        onClick = {
-                            showMoreMenu = false
-                            onSettingsClick()
-                        },
-                        leadingIcon = { Icon(Icons.Default.Settings, null, tint = Color(0xFF00E5FF)) }
-                    )
-                }
-            }
         }
     }
+}
+
+@Composable
+fun ArenaMobileBottomBar(
+    currentTab: String,
+    onTabSelected: (String) -> Unit,
+    onToggleOrientation: () -> Unit = {},
+    onSearchClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {}
+) {
+    ArenaBottomNavigationBar(
+        currentRoute = currentTab,
+        onNavigate = onTabSelected,
+        onToggleOrientation = onToggleOrientation
+    )
 }

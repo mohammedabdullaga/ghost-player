@@ -293,14 +293,13 @@ fun AppNavigation(
         val configuration = LocalConfiguration.current
         val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
+        val hideTopBar = currentRoute == "live" || currentRoute?.startsWith("movie_details") == true || currentRoute?.startsWith("series_details") == true
+
         Scaffold(
             containerColor = Color(0xFF0B0E14),
             topBar = {
-                if (currentRoute != "live") {
-                    ArenaCleanMobileTopBar(
-                        onSearchClick = { stopPlayerAndNavigate("search") },
-                        onSettingsClick = { stopPlayerAndNavigate("settings") }
-                    )
+                if (!hideTopBar) {
+                    ArenaCleanMobileTopBar()
                 }
             },
             bottomBar = {
@@ -321,9 +320,7 @@ fun AppNavigation(
                         } else {
                             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                         }
-                    },
-                    onSearchClick = { stopPlayerAndNavigate("search") },
-                    onSettingsClick = { stopPlayerAndNavigate("settings") }
+                    }
                 )
             }
         ) { innerPadding ->
