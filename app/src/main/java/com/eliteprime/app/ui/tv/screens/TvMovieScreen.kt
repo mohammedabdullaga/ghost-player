@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import com.eliteprime.app.ui.tv.core.suppressParentVerticalScroll
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -289,7 +290,7 @@ fun TvMovieScreen(
             }
         }
 
-        // --- LAYER 2: SCROLLABLE MAIN CONTENT (TvLazyColumn) ---
+        // --- LAYER 2: SCROLLABLE MAIN CONTENT (LazyColumn) ---
         LazyColumn(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
@@ -1045,7 +1046,11 @@ private fun TvContentRowSection(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+    Column(
+        modifier = Modifier
+            .padding(vertical = 8.dp)
+            .suppressParentVerticalScroll()
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
