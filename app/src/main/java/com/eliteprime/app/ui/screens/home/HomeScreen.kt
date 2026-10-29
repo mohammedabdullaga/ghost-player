@@ -255,14 +255,14 @@ private fun MobileHomeScreenContent(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    // SINGLE SEQUENTIAL LAZYCOLUMN (No vertical absolute overlap)
+    // SINGLE SEQUENTIAL LAZYCOLUMN (Collapsed dead vertical space)
     LazyColumn(
         state = scrollState,
         modifier = Modifier
             .fillMaxSize()
             .background(MobileTheme.Background),
         contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. MOBILE TOP NAVIGATION BAR
         item {
@@ -283,16 +283,16 @@ private fun MobileHomeScreenContent(
                 onNavigateToSettings = onNavigateToSettings,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp)
             )
         }
 
-        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted - Seamless Borderless Vignette)
+        // 2. HERO COMPACT SECTION (Strict 190dp Height - Mobile Landscape Fitted)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp)
+                    .height(190.dp)
                     .background(Color(0xFF0B0E14))
             ) {
                 currentHero?.let { hero ->
@@ -367,8 +367,8 @@ private fun MobileHomeScreenContent(
                         modifier = Modifier
                             .fillMaxWidth(0.50f)
                             .align(Alignment.CenterStart)
-                            .padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(start = 20.dp, top = 4.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = hero.cleanTitle,
@@ -400,8 +400,8 @@ private fun MobileHomeScreenContent(
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 2.dp)
                         ) {
                             MobilePrimaryButton(
                                 text = "تشغيل الآن",

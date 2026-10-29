@@ -89,9 +89,11 @@ private object ArenaTheme {
 fun cleanStreamName(rawName: String): String {
     if (rawName.isBlank()) return rawName
     return rawName
+        .replace(Regex("^[A-Z0-9]{2,5}(-[A-Z0-9]{2,5})*\\s*-\\s*", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("^(AR|EN|TR|FR|4K|FHD|HD|VIP|HEVC)[\\s\\-_|:]+", RegexOption.IGNORE_CASE), "")
         .replace(Regex("(?i)^(\\s*(\\|[A-Z0-9_-]+\\||[A-Z0-9_-]+-AR\\s*-?|[A-Z0-9_-]+\\s*\\|\\s*|4K-AR|-AR-|VIP-|HEVC-|FHD-|HD-))+\\s*"), "")
+        .replace(Regex("\\(\\d{4}\\)"), "")
         .replace(Regex("(?i)\\s*\\|\\s*(4K|FHD|HD|SD|HEVC|VIP|AR)\\s*$"), "")
-        .replace(Regex("(?i)\\s*\\(\\s*(4K|FHD|HD|2024|2023|2022)\\s*\\)\\s*$"), "")
         .trim()
         .ifBlank { rawName }
 }

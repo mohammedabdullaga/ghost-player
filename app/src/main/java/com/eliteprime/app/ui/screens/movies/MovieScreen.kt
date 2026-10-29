@@ -226,12 +226,12 @@ private fun MobileMovieScreenContent(
             )
         }
 
-        // 2. HERO COMPACT SECTION (Mobile Landscape Fitted - Seamless Borderless Vignette)
+        // 2. HERO COMPACT SECTION (Strict 190dp Height - Mobile Landscape Fitted)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp)
+                    .height(190.dp)
                     .background(Color(0xFF0B0E14))
             ) {
                 currentHero?.let { hero ->
