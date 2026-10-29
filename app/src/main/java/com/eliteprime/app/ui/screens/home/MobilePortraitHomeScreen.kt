@@ -1,6 +1,8 @@
 package com.eliteprime.app.ui.screens.home
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -219,12 +222,19 @@ fun MobilePortraitHomeScreen(
     Scaffold(
         containerColor = Color(0xFF0B0E14),
         topBar = {
-            MobileTopBar(
-                activeTab = MobileNavTab.HOME,
-                isScrolled = !isTopScrolled.value,
-                onTabSelected = {},
-                onNavigateToSearch = onNavigateToSearch,
-                onNavigateToSettings = onNavigateToSettings,
+            val context = LocalContext.current
+            val activity = context as? Activity
+            val configuration = LocalConfiguration.current
+            val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+            ArenaCleanMobileTopBar(
+                onToggleOrientation = {
+                    activity?.requestedOrientation = if (isPortrait) {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
@@ -242,7 +252,9 @@ fun MobilePortraitHomeScreen(
                         "series" -> onNavigateToSeries()
                         "favorites" -> onNavigateToSearch()
                     }
-                }
+                },
+                onSearchClick = onNavigateToSearch,
+                onSettingsClick = onNavigateToSettings
             )
         }
     ) { innerPadding ->

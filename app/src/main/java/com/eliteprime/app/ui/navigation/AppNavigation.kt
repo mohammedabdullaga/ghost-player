@@ -1,25 +1,35 @@
 package com.eliteprime.app.ui.navigation
 
 import android.net.Uri
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.eliteprime.app.util.isTelevisionDevice
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
+import com.eliteprime.app.ui.components.ArenaBottomNavigationBar
 import com.eliteprime.app.ui.screens.home.HomeScreen
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.live.MobileLiveTvScreen
@@ -92,7 +102,11 @@ fun AppNavigation(
         }
     }
 
-    NavHost(navController = navController, startDestination = startDestination, modifier = modifier) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val showMobileShell = !isTv && currentRoute in listOf("home", "live", "movies", "series", "favorites")
+
+    val navGraphBuilder: NavGraphBuilder.() -> Unit = {
         composable("login") {
             LoginScreen(viewModel = hiltViewModel<LoginViewModel>(), onLoginSuccess = {
                 navController.navigate(defaultLanding) {
@@ -119,7 +133,9 @@ fun AppNavigation(
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToTrending = { navController.navigate("trending") },
                 onNavigateToDownloads = { stopPlayerAndNavigate("downloads") },
-                onNavigateToContinueWatching = { navController.navigate("continue_watching") }
+                onNavigateToContinueWatching = { navController.navigate("continue_watching") },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
             )
         }
         composable("trending") {
@@ -160,6 +176,14 @@ fun AppNavigation(
                 onSeriesClick = { series ->
                     navController.navigate("series_details/${series.id}")
                 }
+            )
+        }
+        composable("favorites") {
+            SearchScreen(
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") }
             )
         }
         composable(
@@ -261,5 +285,53 @@ fun AppNavigation(
                 onBack = { navController.popBackStack() }
             )
         }
+    }
+
+    if (showMobileShell) {
+        val context = LocalContext.current
+        val activity = context as? Activity
+        val configuration = LocalConfiguration.current
+        val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+        Scaffold(
+            containerColor = Color(0xFF0B0E14),
+            topBar = {
+                ArenaCleanMobileTopBar(
+                    onToggleOrientation = {
+                        activity?.requestedOrientation = if (isPortrait) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                ArenaBottomNavigationBar(
+                    currentTab = currentRoute ?: "home",
+                    onTabSelected = { route ->
+                        if (currentRoute != route) {
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                    onSearchClick = { stopPlayerAndNavigate("search") },
+                    onSettingsClick = { stopPlayerAndNavigate("settings") }
+                )
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding(), top = innerPadding.calculateTopPadding())
+            ) {
+                NavHost(navController = navController, startDestination = startDestination, modifier = modifier, builder = navGraphBuilder)
+            }
+        }
+    } else {
+        NavHost(navController = navController, startDestination = startDestination, modifier = modifier, builder = navGraphBuilder)
     }
 }

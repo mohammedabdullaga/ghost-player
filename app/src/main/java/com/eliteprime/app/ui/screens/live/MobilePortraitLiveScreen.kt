@@ -101,9 +101,7 @@ fun MobilePortraitLiveScreen(
                     } else {
                         ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     }
-                },
-                onSearchClick = { onNavigate("search") },
-                onSettingsClick = { onNavigate("settings") }
+                }
             )
         },
         bottomBar = {

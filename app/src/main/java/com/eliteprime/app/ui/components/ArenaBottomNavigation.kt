@@ -1,21 +1,21 @@
 package com.eliteprime.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,8 +102,12 @@ fun ArenaBottomNavigation(
 @Composable
 fun ArenaBottomNavigationBar(
     currentTab: String,
-    onTabSelected: (String) -> Unit
+    onTabSelected: (String) -> Unit,
+    onSearchClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {}
 ) {
+    var showMoreMenu by remember { mutableStateOf(false) }
+
     NavigationBar(
         modifier = Modifier
             .fillMaxWidth()
@@ -152,6 +156,50 @@ fun ArenaBottomNavigationBar(
                     indicatorColor = Color.Transparent
                 )
             )
+        }
+
+        // 6. 3-Dots More Menu Button
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clickable { showMoreMenu = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "More",
+                    tint = Color(0x66FFFFFF),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = showMoreMenu,
+                onDismissRequest = { showMoreMenu = false },
+                modifier = Modifier.background(Color(0xFF141923))
+            ) {
+                DropdownMenuItem(
+                    text = { Text("بحث (Search)", color = Color.White) },
+                    onClick = {
+                        showMoreMenu = false
+                        onSearchClick()
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = Color(0xFF00E5FF)) }
+                )
+                DropdownMenuItem(
+                    text = { Text("الإعدادات (Settings)", color = Color.White) },
+                    onClick = {
+                        showMoreMenu = false
+                        onSettingsClick()
+                    },
+                    leadingIcon = { Icon(Icons.Default.Settings, null, tint = Color(0xFF00E5FF)) }
+                )
+            }
         }
     }
 }
