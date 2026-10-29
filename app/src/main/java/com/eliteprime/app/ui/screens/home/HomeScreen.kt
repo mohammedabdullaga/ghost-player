@@ -1,6 +1,7 @@
 package com.eliteprime.app.ui.screens.home
 
 import android.app.Activity
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -182,19 +184,36 @@ fun HomeScreen(
             viewModel = viewModel
         )
     } else {
-        MobileHomeScreenContent(
-            onNavigateToSearch = onNavigateToSearch,
-            onNavigateToSettings = onNavigateToSettings,
-            onNavigateToLiveTv = onNavigateToLiveTv,
-            onNavigateToMovies = onNavigateToMovies,
-            onNavigateToSeries = onNavigateToSeries,
-            onNavigateToTrending = onNavigateToTrending,
-            onNavigateToDownloads = onNavigateToDownloads,
-            onNavigateToContinueWatching = onNavigateToContinueWatching,
-            onMovieClick = onMovieClick,
-            onSeriesClick = onSeriesClick,
-            viewModel = viewModel
-        )
+        val configuration = LocalConfiguration.current
+        if (configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
+            MobilePortraitHomeScreen(
+                onNavigateToSearch = onNavigateToSearch,
+                onNavigateToSettings = onNavigateToSettings,
+                onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToMovies = onNavigateToMovies,
+                onNavigateToSeries = onNavigateToSeries,
+                onNavigateToTrending = onNavigateToTrending,
+                onNavigateToDownloads = onNavigateToDownloads,
+                onNavigateToContinueWatching = onNavigateToContinueWatching,
+                onMovieClick = onMovieClick,
+                onSeriesClick = onSeriesClick,
+                viewModel = viewModel
+            )
+        } else {
+            MobileHomeScreenContent(
+                onNavigateToSearch = onNavigateToSearch,
+                onNavigateToSettings = onNavigateToSettings,
+                onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToMovies = onNavigateToMovies,
+                onNavigateToSeries = onNavigateToSeries,
+                onNavigateToTrending = onNavigateToTrending,
+                onNavigateToDownloads = onNavigateToDownloads,
+                onNavigateToContinueWatching = onNavigateToContinueWatching,
+                onMovieClick = onMovieClick,
+                onSeriesClick = onSeriesClick,
+                viewModel = viewModel
+            )
+        }
     }
 }
 
