@@ -23,6 +23,13 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+data class SeriesCategoryRow(
+    val categoryId: String,
+    val categoryName: String,
+    val itemCount: Int = 0,
+    val items: List<Series> = emptyList()
+)
+
 @HiltViewModel
 class SeriesViewModel @Inject constructor(
     application: Application,
@@ -60,6 +67,22 @@ class SeriesViewModel @Inject constructor(
     val lastFocusedCategoryId: StateFlow<Long?> = _lastFocusedCategoryId.asStateFlow()
     private val _lastFocusedItemId = MutableStateFlow<Long?>(savedHandle["focusItem"])
     val lastFocusedItemId: StateFlow<Long?> = _lastFocusedItemId.asStateFlow()
+
+    private val _recentlyAddedSeries = MutableStateFlow<List<Series>>(emptyList())
+    val recentlyAddedSeries: StateFlow<List<Series>> = _recentlyAddedSeries.asStateFlow()
+
+    private val _topRatedSeries = MutableStateFlow<List<Series>>(emptyList())
+    val topRatedSeries: StateFlow<List<Series>> = _topRatedSeries.asStateFlow()
+
+    private val _seriesCategories = MutableStateFlow<List<Category>>(emptyList())
+    val seriesCategories: StateFlow<List<Category>> = _seriesCategories.asStateFlow()
+
+    private val _seriesCategoryRows = MutableStateFlow<List<SeriesCategoryRow>>(emptyList())
+    val seriesCategoryRows: StateFlow<List<SeriesCategoryRow>> = _seriesCategoryRows.asStateFlow()
+
+    init {
+        loadSeriesShelves()
+    }
 
     private var browsingTrace: Trace? = null
 
@@ -266,11 +289,6 @@ class SeriesViewModel @Inject constructor(
             val accountBox = boxStore.boxFor(XtreamAccount::class.java)
             val activeAccount = accountBox.query().equal(XtreamAccount_.isActive, true).build().findFirst()
             activeAccount?.let { account ->
-                // For series, we might have multiple history items for different episodes.
-                // We need to delete all history items associated with this seriesId.
-                // The current deleteHistory only takes streamId (which is episode id for series).
-                // Let's check if we can add a method to delete by seriesId.
-                
                 val history = playbackHistoryRepository.getRecentlyWatched(100).first()
                 val seriesHistoryItems = history.filter { it.seriesId == series.id && it.providerId == account.id }
                 
@@ -283,6 +301,86 @@ class SeriesViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun loadSeriesShelves(forceRefresh: Boolean = false) {
+        if (!forceRefresh && _seriesCategoryRows.value.isNotEmpty() && _seriesCategories.value.isNotEmpty()) {
+            Log.d("SeriesVM", "loadSeriesShelves: Using cached shelves (${_seriesCategoryRows.value.size} categories)")
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val startTime = System.currentTimeMillis()
+
+            // 1. Instant query for recently added series
+            val recent = runCatching {
+                seriesBox.query().orderDesc(Series_.id).build().use { it.find(0, 25) }
+            }.getOrDefault(emptyList())
+
+            // 2. Instant query for top rated series
+            val topRated = runCatching {
+                seriesBox.query().orderDesc(Series_.rating).build().use { it.find(0, 25) }
+            }.getOrDefault(emptyList())
+
+            _recentlyAddedSeries.value = recent
+            _topRatedSeries.value = topRated
+
+            // 3. Query all active series categories
+            val providerCats = runCatching {
+                categoryBox.query()
+                    .equal(Category_.type, "series", StringOrder.CASE_INSENSITIVE)
+                    .equal(Category_.isHidden, false)
+                    .order(Category_.order)
+                    .build().use { it.find() }
+            }.getOrDefault(emptyList())
+
+            // 4. Calculate content counts per category in 1 fast pass (~3ms)
+            val allSeries = runCatching { seriesBox.all }.getOrDefault(emptyList())
+            val catCountMap = mutableMapOf<String, Int>()
+            for (s in allSeries) {
+                val catKey = s.remoteCategoryId?.lowercase()?.trim() ?: continue
+                catCountMap[catKey] = (catCountMap[catKey] ?: 0) + 1
+            }
+
+            // Emit ALL provider categories to باقات المسلسلات INSTANTLY (< 5ms total!)
+            _seriesCategories.value = providerCats
+            Log.d("SeriesVM", "Emitted ${providerCats.size} categories to باقات المسلسلات in ${System.currentTimeMillis() - startTime}ms")
+
+            // 5. Fast query for category rows
+            val rows = mutableListOf<SeriesCategoryRow>()
+            for (cat in providerCats) {
+                val catKey = cat.categoryId.lowercase().trim()
+                val totalCount = catCountMap[catKey] ?: 0
+                val seriesInCat = runCatching {
+                    val qb = seriesBox.query()
+                    qb.equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                    qb.build().use { it.find(0, 20) }
+                }.getOrDefault(emptyList())
+
+                if (seriesInCat.isNotEmpty()) {
+                    rows.add(SeriesCategoryRow(cat.categoryId, cat.categoryName, totalCount.coerceAtLeast(seriesInCat.size), seriesInCat))
+                }
+            }
+
+            _seriesCategoryRows.value = rows
+            Log.d("SeriesVM", "All ${rows.size} category shelves completed in ${System.currentTimeMillis() - startTime}ms")
+        }
+    }
+
+    fun getSeriesForCategory(catId: String): List<Series> {
+        return runCatching {
+            val qb = seriesBox.query()
+            qb.equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+            qb.build().use { it.find(0, 500) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun getCategoryCount(catId: String): Int {
+        return runCatching {
+            val qb = seriesBox.query()
+            qb.equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+            qb.build().count().toInt()
+        }.getOrDefault(0)
     }
 
     fun enterFullScreen() {

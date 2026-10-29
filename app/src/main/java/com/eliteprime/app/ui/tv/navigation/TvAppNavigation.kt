@@ -185,6 +185,40 @@ fun TvAppNavigation(
                 onBack = { navController.popBackStack() },
                 onSeriesClick = { series ->
                     navController.navigate("series_details/${series.id}")
+                },
+                onCategoryClick = { catId, catName ->
+                    navController.navigate("series_category_detail/$catId/${Uri.encode(catName)}")
+                },
+                onShowAllCategoriesClick = {
+                    navController.navigate("all_series_categories")
+                }
+            )
+        }
+
+        composable("all_series_categories") {
+            AllSeriesCategoriesScreen(
+                onBack = { navController.popBackStack() },
+                onCategoryClick = { catId, catName ->
+                    navController.navigate("series_category_detail/$catId/${Uri.encode(catName)}")
+                }
+            )
+        }
+
+        composable(
+            route = "series_category_detail/{catId}/{catName}",
+            arguments = listOf(
+                navArgument("catId") { type = NavType.StringType },
+                navArgument("catName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val catId = backStackEntry.arguments?.getString("catId") ?: ""
+            val catName = backStackEntry.arguments?.getString("catName") ?: ""
+            SeriesCategoryDetailScreen(
+                categoryId = catId,
+                categoryName = catName,
+                onBack = { navController.popBackStack() },
+                onSeriesClick = { series ->
+                    navController.navigate("series_details/${series.id}")
                 }
             )
         }

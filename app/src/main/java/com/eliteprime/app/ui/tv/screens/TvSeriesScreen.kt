@@ -1,436 +1,569 @@
 package com.eliteprime.app.ui.tv.screens
 
+import android.app.Activity
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Surface as TvSurface
-import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.Series
-import com.eliteprime.app.player.PlayerViewMode
-import com.eliteprime.app.ui.components.SeriesPosterCard
-import com.eliteprime.app.ui.components.TvConfirmDialog
+import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.TvExitDialog
+import com.eliteprime.app.ui.screens.series.SeriesCategoryRow
 import com.eliteprime.app.ui.screens.series.SeriesViewModel
-import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.*
-import com.eliteprime.app.ui.util.FocusRestoration
-import com.eliteprime.app.util.DeviceRenderProfile
-import com.eliteprime.app.util.LocalRenderTier
-import com.eliteprime.app.util.RenderTier
+import com.eliteprime.app.ui.tv.core.ArenaTopBar
+import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
+import com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton
+import com.eliteprime.app.ui.tv.core.TvNavTab
+import com.eliteprime.app.ui.tv.core.TvSurfaceCard
+import com.eliteprime.app.ui.tv.core.suppressParentVerticalScroll
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-private const val SIDEBAR_WEIGHT_OPEN = 0.34f
-private const val SIDEBAR_WEIGHT_CLOSED = 0f
-private const val SIDEBAR_ANIM_MS = 220
-private const val RETURN_FOCUS_DELAY_MS = SIDEBAR_ANIM_MS + 80L
+// ============================================================================
+// CINEMATIC THEME & COLOR SPECIFICATIONS FOR SERIES
+// ============================================================================
+private object SeriesTheme {
+    val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark (#0B0E14)
+    val PrimaryTeal = Color(0xFF00D2C4)         // Primary Button Teal (#00D2C4)
+    val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan Focus Glow (#00E5FF)
+    val TextWhite = Color(0xFFFFFFFF)           // High-contrast title white
+    val TextMuted = Color(0xFFA0A5B5)           // Muted metadata gray (#A0A5B5)
+}
+
+private data class SeriesHeroDetails(
+    val id: Long,
+    val rawTitle: String,
+    val cleanTitle: String,
+    val overview: String?,
+    val backdropUrl: String?,
+    val posterUrl: String?,
+    val voteAverage: Double?,
+    val year: String?,
+    val genre: String?,
+    val qualityTag: String,
+    val ratingTag: String,
+    val series: Series
+)
+
+private fun Series.toHeroDetails(): SeriesHeroDetails {
+    val cleaned = cleanStreamName(name)
+    return SeriesHeroDetails(
+        id = id,
+        rawTitle = name,
+        cleanTitle = cleaned,
+        overview = plot,
+        backdropUrl = backdropUrl ?: cover,
+        posterUrl = cover ?: backdropUrl,
+        voteAverage = rating.takeIf { it > 0 },
+        year = releaseDate?.take(4),
+        genre = genre,
+        qualityTag = "FHD",
+        ratingTag = "+16",
+        series = this
+    )
+}
+
+// ============================================================================
+// MAIN REDESIGNED VOD SERIES SCREEN (CINEMATIC LTR ARCHITECTURE)
+// ============================================================================
 
 @Composable
 fun TvSeriesScreen(
     onBack: () -> Unit,
     onSeriesClick: (Series) -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
+    onShowAllCategoriesClick: () -> Unit = {},
+    onNavigateToLive: () -> Unit = {},
+    onNavigateToMovies: () -> Unit = {},
+    onNavigateToFavorites: () -> Unit = {},
+    onNavigateToSearch: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
     viewModel: SeriesViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var showExitDialog by remember { mutableStateOf(false) }
 
-    val gridState = rememberLazyGridState()
-    var focusedSeries by remember { mutableStateOf<Series?>(null) }
-    var seriesToRemove by remember { mutableStateOf<Series?>(null) }
+    BackHandler {
+        showExitDialog = true
+    }
 
-    // Toggle favorite confirm dialog
-    var seriesToToggleFav by remember { mutableStateOf<Series?>(null) }
-    if (seriesToToggleFav != null) {
-        val target = seriesToToggleFav!!
-        val isFav = target.isFavorite
-        TvConfirmDialog(
-            title = if (isFav) stringResource(R.string.fav_remove) else stringResource(R.string.fav_add),
-            message = target.name,
-            confirmText = if (isFav) stringResource(R.string.generic_remove) else stringResource(R.string.fav_add),
-            confirmColor = if (isFav) Color(0xFFEF5350) else AppColors.ArenaOrange,
-            icon = Icons.Default.Star,
-            onConfirm = {
-                viewModel.toggleFavorite(target)
-                seriesToToggleFav = null
-            },
-            onDismiss = { seriesToToggleFav = null }
+    if (showExitDialog) {
+        TvExitDialog(
+            onConfirm = { activity?.finish() },
+            onDismiss = { showExitDialog = false }
         )
     }
 
-    LaunchedEffect(gridState) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-            .distinctUntilChanged()
-            .filterNotNull()
-            .filter { it >= uiState.filteredSeries.size - 8 }
-            .collect { viewModel.loadMore() }
-    }
+    val scrollState = rememberLazyListState()
+    var showCategoriesPopup by remember { mutableStateOf(false) }
 
-    val categoryFocusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
-    val firstCategoryRequester = remember { FocusRequester() }
-    val seriesFocusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
-    val firstSeriesRequester = remember { FocusRequester() }
-    val sidebarListState = rememberLazyListState()
+    val recentlyAdded by viewModel.recentlyAddedSeries.collectAsState()
+    val topRated by viewModel.topRatedSeries.collectAsState()
+    val categoryRows by viewModel.seriesCategoryRows.collectAsState()
+    val seriesCategories by viewModel.seriesCategories.collectAsState()
 
-    // ViewModel-backed state: survives navigation back from details
-    val isSidebarHidden by viewModel.isSidebarHidden.collectAsState()
-    val isGridFocused by viewModel.isGridFocused.collectAsState()
-    val lastFocusedCategoryId by viewModel.lastFocusedCategoryId.collectAsState()
-    val lastFocusedItemId by viewModel.lastFocusedItemId.collectAsState()
-    val globalMode by viewModel.globalPlayerState.mode.collectAsState()
-    var lastSidebarFocusKey by remember { mutableStateOf(lastFocusedCategoryId ?: SeriesViewModel.CAT_ID_RECENTLY_ADDED) }
-    var searchText by remember { mutableStateOf(viewModel.searchQuery.value) }
+    // --- TMDB-ENRICHED BANNER POOL (Zero Empty Metadata Safeguard) ---
+    val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
+        val candidates = (recentlyAdded + topRated + categoryRows.flatMap { it.items })
+            .map { it.toHeroDetails() }
 
-    LaunchedEffect(searchText) { delay(300); viewModel.setSearchQuery(searchText) }
+        val enriched = candidates.filter { item ->
+            val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
+            val hasPlot = !item.overview.isNullOrBlank() && item.overview.length > 20
+            hasBackdrop && hasPlot
+        }.distinctBy { it.cleanTitle }
 
-    var hasInitiallyFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(uiState.categories) {
-        if (uiState.categories.isNotEmpty() && !hasInitiallyFocused) {
-            delay(400)
-            try {
-                // If a grid item was previously focused (e.g. returning from details screen),
-                // do NOT force-focus the sidebar category.
-                if (lastFocusedItemId == null) {
-                    val targetCatId = lastFocusedCategoryId
-                        ?: uiState.categories.find { it.id == SeriesViewModel.CAT_ID_RECENTLY_ADDED }?.id
-                        ?: uiState.categories.firstOrNull()?.id
-                    val targetRequester = if (targetCatId != null) {
-                        categoryFocusRequesters.getOrPut(targetCatId) { FocusRequester() }
-                    } else firstCategoryRequester
-                    targetRequester.requestFocus()
-                }
-                hasInitiallyFocused = true
-            } catch (_: Exception) {}
+        if (enriched.isNotEmpty()) {
+            enriched.shuffled()
+        } else {
+            candidates.filter { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
+                .distinctBy { it.cleanTitle }
+                .shuffled()
         }
     }
 
-    val sidebarWeight by animateFloatAsState(
-        targetValue = if (isSidebarHidden) SIDEBAR_WEIGHT_CLOSED else SIDEBAR_WEIGHT_OPEN,
-        animationSpec = tween(SIDEBAR_ANIM_MS), label = "sidebarWeight"
-    )
-    val gridWeight = 1f - sidebarWeight
+    var currentFeaturedIndex by remember { mutableIntStateOf(0) }
 
-    val selectCategoryOnly: (Category?) -> Unit = { category ->
-        if (searchText.isNotEmpty()) { searchText = "" }
-        if (category != null) viewModel.selectCategory(category)
-        viewModel.showSidebar()
-    }
-
-    val enterGridFullScreen: (Category?) -> Unit = { category ->
-        if (searchText.isNotEmpty()) { searchText = "" }
-        if (category != null) viewModel.selectCategory(category)
-        viewModel.enterFullScreen()
-        scope.launch {
-            delay(SIDEBAR_ANIM_MS + 50L)
-            try { firstSeriesRequester.requestFocus() } catch (_: Exception) {}
-        }
-    }
-
-    val returnFocusToSidebar: () -> Unit = {
-        // Use ViewModel-persisted focus, fall back to local cache, then default
-        val key = lastFocusedCategoryId ?: lastSidebarFocusKey ?: SeriesViewModel.CAT_ID_RECENTLY_ADDED
-        viewModel.showSidebar()
-        scope.launch {
-            val index = uiState.categories.indexOfFirst { it.id == key }
-            if (index >= 0) {
-                try { sidebarListState.scrollToItem(index) } catch (_: Exception) {}
+    // Auto-shuffle timer: switches featured series every 12 seconds
+    LaunchedEffect(eligibleBannerItems) {
+        if (eligibleBannerItems.isNotEmpty()) {
+            while (isActive) {
+                delay(12000) // 12 seconds
+                currentFeaturedIndex = (currentFeaturedIndex + 1) % eligibleBannerItems.size
             }
-            delay(RETURN_FOCUS_DELAY_MS)
-            val requester = categoryFocusRequesters[key] ?: firstCategoryRequester
-            try { requester.requestFocus() }
-            catch (_: Exception) { delay(100); try { requester.requestFocus() } catch (_: Exception) {} }
         }
     }
 
-    BackHandler { if (isSidebarHidden) returnFocusToSidebar() else onBack() }
-
-    // Restore focus on resume using ViewModel-backed state via shared utility
-    FocusRestoration(
-        targetCategoryId = lastFocusedCategoryId,
-        targetItemId = lastFocusedItemId,
-        selectedCategory = uiState.selectedCategory,
-        onSelectCategory = { catId ->
-            uiState.categories.find { it.id == catId }?.let { cat ->
-                viewModel.selectCategoryForRestore(cat)
-                if (lastFocusedItemId != null) {
-                    viewModel.enterFullScreen()
-                } else {
-                    viewModel.showSidebar()
-                }
-            }
-        },
-        categoryListState = sidebarListState,
-        gridState = gridState,
-        categoryFocusRequesters = categoryFocusRequesters,
-        itemFocusRequesters = seriesFocusRequesters,
-        findItemIndex = { id -> uiState.filteredSeries.indexOfFirst { it.id == id } },
-        trigger = globalMode != PlayerViewMode.FULLSCREEN
-    )
-
-    val layoutDirection = LocalLayoutDirection.current
-    val isRtl = layoutDirection == LayoutDirection.Rtl
-
-    if (seriesToRemove != null) {
-        val target = seriesToRemove!!
-        TvConfirmDialog(
-            title = stringResource(R.string.history_remove_title),
-            message = stringResource(R.string.history_remove_msg, target.name),
-            confirmText = stringResource(R.string.generic_remove),
-            confirmColor = Color(0xFFEF5350),
-            icon = Icons.Default.Delete,
-            onConfirm = {
-                viewModel.removeFromHistory(target)
-                seriesToRemove = null
-            },
-            onDismiss = { seriesToRemove = null }
-        )
+    val currentFeaturedItem = remember(eligibleBannerItems, currentFeaturedIndex) {
+        eligibleBannerItems.getOrNull(currentFeaturedIndex)
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        val tier = LocalRenderTier.current
-        val isReducedTier = tier == RenderTier.REDUCED
-        val isLite = DeviceRenderProfile.isLiteMode()
-        val currentBackdropSeries = focusedSeries ?: uiState.filteredSeries.firstOrNull()
+    val isTopScrolled = remember {
+        derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
+    }
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (isReducedTier || isLite) {
-                AsyncImage(model = currentBackdropSeries?.backdropUrl ?: currentBackdropSeries?.cover,
-                    contentDescription = null, modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop, alpha = 0.45f)
-            } else {
-                Crossfade(targetState = currentBackdropSeries, animationSpec = tween(600), label = "seriesBg") { series ->
-                    AsyncImage(model = series?.backdropUrl ?: series?.cover,
-                        contentDescription = null, modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop, alpha = 0.45f)
-                }
-            }
-            Box(modifier = Modifier.fillMaxSize().background(remember {
-                Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)), startY = 400f)
-            }))
-        }
-
-        Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Start) {
-            // PANE 1: CATEGORIES + SEARCH
-            Column(
-                modifier = Modifier.weight(sidebarWeight + 0.001f).fillMaxHeight()
-                    .background(Color.Black.copy(alpha = 0.7f))
-                    .padding(top = 16.dp, bottom = 16.dp)
-                    .alpha(if (isSidebarHidden) 0f else 1f)
+    // LAYOUT ARCHITECTURE (CINEMATIC LTR SPOTLIGHT)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SeriesTheme.Background)
+    ) {
+        // --- LAYER 1: BACKDROP IMAGE (Positioned on the RIGHT in LTR) ---
+        currentFeaturedItem?.let { hero ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.65f)
+                    .fillMaxHeight(0.46f) // Compact Height (46%)
+                    .align(Alignment.TopEnd) // RIGHT SIDE POSITIONING
             ) {
-                // Search bar — keyboard only opens on OK (login-screen pattern)
-                var isSearchFocused by remember { mutableStateOf(false) }
-                var isSearchEditing by remember { mutableStateOf(false) }
-                val keyboardController = LocalSoftwareKeyboardController.current
-
-                LaunchedEffect(isSearchEditing) {
-                    if (isSearchEditing) { delay(100); keyboardController?.show() }
+                Crossfade(
+                    targetState = hero.backdropUrl ?: hero.posterUrl,
+                    animationSpec = tween(1000),
+                    label = "seriesSpotlightFade"
+                ) { imageUrl ->
+                    SubcomposeAsyncImage(
+                        model = imageUrl,
+                        contentDescription = hero.cleanTitle,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                        error = { ShimmerBox(Modifier.fillMaxSize()) }
+                    )
                 }
 
-                BasicTextField(
-                    value = searchText,
-                    onValueChange = { searchText = it },
-                    textStyle = TextStyle(color = Color.White, fontSize = 11.sp),
+                // Gradient Left: Fades smoothly from right-image into the left-text dark background
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 24.dp, end = 20.dp, bottom = 8.dp)
-                        .height(40.dp)
-                        .onFocusChanged {
-                            isSearchFocused = it.isFocused
-                            if (!it.isFocused) isSearchEditing = false
-                        }
-                        .onKeyEvent { keyEvent ->
-                            if (isSearchFocused && !isSearchEditing) {
-                                if (keyEvent.type == KeyEventType.KeyUp &&
-                                    (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter)) {
-                                    isSearchEditing = true
-                                    return@onKeyEvent true
-                                }
-                            }
-                            false
-                        }
-                        .border(
-                            1.dp,
-                            if (isSearchFocused) AppColors.ArenaOrange else Color.White.copy(alpha = 0.15f),
-                            RoundedCornerShape(8.dp)
-                        ),
-                    decorationBox = { innerTextField ->
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchText.isEmpty()) {
-                                    Text(
-                                        text = "Search series...",
-                                        color = Color.White.copy(alpha = 0.35f),
-                                        fontSize = 10.sp
-                                    )
-                                }
-                                innerTextField()
-                            }
-                            Icon(
-                                Icons.Default.Search,
-                                null,
-                                tint = AppColors.ArenaOrange,
-                                modifier = Modifier.size(16.dp)
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    SeriesTheme.Background, // Solid dark under left text area
+                                    Color(0x990B0E14),
+                                    Color.Transparent
+                                ),
+                                startX = 0f
                             )
-                        }
-                    },
-                    readOnly = !isSearchEditing,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        hintLocales = LocaleList(Locale("ar"), Locale("en"))
-                    )
+                        )
                 )
 
-                LazyColumn(state = sidebarListState, modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp)
-                ) {
-                    itemsIndexed(uiState.categories) { index, category ->
-                        val requester = categoryFocusRequesters.getOrPut(category.id) { FocusRequester() }
-
-                        LaunchedEffect(category.id) { viewModel.loadCategoryCount(category) }
-                        
-                        if (index > 0) {
-                            val prev = uiState.categories[index - 1]
-                            if (prev.isVirtual && !category.isVirtual) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 12.dp),
-                                    color = Color.White.copy(alpha = 0.15f))
-                            }
-                        }
-
-                        val icon = when (category.id) {
-                            SeriesViewModel.CAT_ID_RECENTLY_ADDED -> Icons.Default.FiberNew
-                            SeriesViewModel.CAT_ID_FAVORITES -> Icons.Default.Star
-                            SeriesViewModel.CAT_ID_CONTINUE -> Icons.Default.History
-                            else -> null
-                        }
-
-                        TvCategoryItem(
-                            label = category.categoryName.replace("\uD83D\uDD52 ", ""),
-                            count = uiState.categoryCounts[category.id],
-                            isSelected = category.id == uiState.selectedCategory?.id,
-                            icon = icon,
-                            modifier = Modifier
-                                .focusRequester(requester)
-                                .onFocusChanged {
-                                    if (it.isFocused && !isGridFocused) {
-                                        lastSidebarFocusKey = category.id
-                                        viewModel.recordFocusedCategory(category.id)
-                                    }
-                                }
-                                .onPreviewKeyEvent {
-                                    if (it.type == KeyEventType.KeyDown) {
-                                        val isEnterGrid = if (isRtl) it.key == Key.DirectionLeft else it.key == Key.DirectionRight
-                                        if (isEnterGrid) {
-                                            if (searchText.isNotEmpty()) { searchText = "" }
-                                            enterGridFullScreen(category)
-                                            return@onPreviewKeyEvent true
-                                        }
-                                    }
-                                    false
-                                },
-                            onClick = {
-                                if (searchText.isNotEmpty()) { searchText = "" }
-                                viewModel.selectCategory(category)
-                                viewModel.recordFocusedCategory(category.id)
-                                lastSidebarFocusKey = category.id
-                                viewModel.showSidebar()
-                                scope.launch { gridState.scrollToItem(0) }
-                            }
+                // Gradient Bottom: Fades smoothly into the content rows below
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0x990B0E14),
+                                    SeriesTheme.Background
+                                ),
+                                startY = 80f
+                            )
                         )
+                )
+
+                // Gradient Top: Subtle darkening for TopBar legibility
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xCC0B0E14),
+                                    Color.Transparent
+                                ),
+                                endY = 80f
+                            )
+                        )
+                )
+            }
+        }
+
+        // --- LAYER 2: SCROLLABLE MAIN CONTENT (LazyColumn) ---
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // ITEM 1: TOP BAR (With "المسلسلات" active tab highlighted in Neon Cyan)
+            item {
+                ArenaTopBar(
+                    activeTab = TvNavTab.SERIES,
+                    isScrolled = !isTopScrolled.value,
+                    onTabSelected = { tab ->
+                        when (tab) {
+                            TvNavTab.HOME -> onBack()
+                            TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.MOVIES -> onNavigateToMovies()
+                            TvNavTab.SERIES -> {}
+                            TvNavTab.FAVORITES -> onNavigateToFavorites()
+                            TvNavTab.SEARCH -> onNavigateToSearch()
+                        }
+                    },
+                    onNavigateToSettings = onNavigateToSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp, vertical = 10.dp)
+                )
+            }
+
+            // ITEM 2: HERO METADATA (LEFT ALIGNED IN LTR, COMPACT METRICS)
+            item {
+                currentFeaturedItem?.let { hero ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.52f) // Takes left half of viewport
+                            .padding(start = 48.dp, top = 8.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.Start // Strict LEFT alignment
+                    ) {
+                        // Title (headlineMedium: ~25.sp, Bold)
+                        Text(
+                            text = hero.cleanTitle,
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 25.sp,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.85f),
+                                    offset = Offset(2f, 2f),
+                                    blurRadius = 6f
+                                )
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Compact Badges row (Rating, FHD, +16, Year, Genre)
+                        SeriesHeroMetadataBadges(hero = hero)
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Synopsis/Plot (max 2 lines, 12.sp)
+                        if (!hero.overview.isNullOrBlank()) {
+                            Text(
+                                text = hero.overview,
+                                style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFC0C4CC)),
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 16.sp
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Action Buttons (Neon Glassmorphism Style)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            NeonPrimaryTvButton(
+                                text = "عرض المسلسل",
+                                icon = Icons.Default.PlayArrow,
+                                onClick = { onSeriesClick(hero.series) }
+                            )
+
+                            NeonSecondaryTvButton(
+                                text = "المزيد من التفاصيل",
+                                icon = Icons.Default.Info,
+                                onClick = { onSeriesClick(hero.series) }
+                            )
+                        }
+                    }
+                } ?: Spacer(modifier = Modifier.height(160.dp))
+            }
+
+            // ITEM 3: SERIES CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" POPUP BUTTON)
+            if (seriesCategories.isNotEmpty()) {
+                item {
+                    Top10SeriesCategoriesRow(
+                        categories = seriesCategories,
+                        viewModel = viewModel,
+                        onCategoryClick = onCategoryClick,
+                        onShowAllClick = { showCategoriesPopup = true }
+                    )
+                }
+            }
+
+            // ITEM 4: ROW 1 - "أضيف حديثاً (مسلسلات)"
+            if (recentlyAdded.isNotEmpty()) {
+                item {
+                    TvContentRowSection(
+                        title = "أضيف حديثاً (مسلسلات)"
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                        ) {
+                            itemsIndexed(recentlyAdded, key = { _, s -> s.id }) { _, series ->
+                                SeriesPosterCard(
+                                    series = series,
+                                    onClick = { onSeriesClick(series) }
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // PANE 2: CONTENT GRID
-            val columns = if (isSidebarHidden) 6 else 4
-            Column(modifier = Modifier.weight(gridWeight + 0.001f).fillMaxHeight()
-                .padding(top = 24.dp, bottom = 24.dp, start = if (isSidebarHidden) 16.dp else 12.dp, end = 16.dp)
-            ) {
-                LazyVerticalGrid(state = gridState, columns = GridCells.Fixed(columns),
-                    modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(uiState.filteredSeries.distinctBy { it.id }, key = { _, s -> s.id }) { index, series ->
-                        val requester = seriesFocusRequesters.getOrPut(series.id) {
-                            if (index == 0) firstSeriesRequester else FocusRequester()
+            // ITEM 5: ROW 2 - "المسلسلات الأكثر تقييماً"
+            if (topRated.isNotEmpty()) {
+                item {
+                    TvContentRowSection(
+                        title = "المسلسلات الأكثر تقييماً"
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                        ) {
+                            itemsIndexed(topRated, key = { _, s -> s.id }) { _, series ->
+                                SeriesPosterCard(
+                                    series = series,
+                                    onClick = { onSeriesClick(series) }
+                                )
+                            }
                         }
-                        val isStartColumn = index % columns == 0
-                        val totalSeries = uiState.filteredSeries.size
-                        val isLastRow = index >= (totalSeries - (totalSeries % columns).let { if (it == 0) columns else it })
+                    }
+                }
+            }
 
-                        SeriesPosterCard(series = series,
-                            modifier = Modifier
-                                .focusRequester(requester)
-                                .onFocusChanged {
-                                    if (it.isFocused) { focusedSeries = series; viewModel.enterFullScreen(); viewModel.recordFocusedItem(series.id) }
-                                }
-                                .onPreviewKeyEvent {
-                                    if (it.type == KeyEventType.KeyDown) {
-                                        if (isStartColumn) {
-                                            val isExitGrid = if (isRtl) it.key == Key.DirectionRight else it.key == Key.DirectionLeft
-                                            if (isExitGrid) { returnFocusToSidebar(); return@onPreviewKeyEvent true }
-                                        }
-                                        if (isLastRow && it.key == Key.DirectionDown) return@onPreviewKeyEvent true
-                                    }
-                                    false
-                                },
-                            onClick = { onSeriesClick(series) },
-                            onLongClick = {
-                                when (uiState.selectedCategory?.id) {
-                                    SeriesViewModel.CAT_ID_CONTINUE -> seriesToRemove = series
-                                    else -> seriesToToggleFav = series
-                                }
+            // ITEM 6+: DYNAMIC XTREAM SERIES CATEGORIES
+            itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+                if (categoryRow.items.isNotEmpty()) {
+                    TvContentRowSection(
+                        title = categoryRow.categoryName
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                        ) {
+                            itemsIndexed(categoryRow.items, key = { _, s -> s.id }) { _, series ->
+                                SeriesPosterCard(
+                                    series = series,
+                                    onClick = { onSeriesClick(series) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- D. ALL SERIES CATEGORIES POPUP DIALOG (MODAL OVERLAY) ---
+        if (showCategoriesPopup) {
+            SeriesCategoriesPopupDialog(
+                categories = seriesCategories,
+                viewModel = viewModel,
+                onDismiss = { showCategoriesPopup = false },
+                onCategoryClick = onCategoryClick
+            )
+        }
+    }
+}
+
+// ============================================================================
+// SERIES CATEGORIES POPUP DIALOG (1 CATEGORY PER LINE WITH SERIES COUNT)
+// ============================================================================
+
+@Composable
+private fun SeriesCategoriesPopupDialog(
+    categories: List<Category>,
+    viewModel: SeriesViewModel,
+    onDismiss: () -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit
+) {
+    val initialRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(200)
+        try { initialRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(480.dp)
+                .heightIn(max = 520.dp)
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF141820),
+            border = BorderStroke(1.dp, SeriesTheme.AccentCyan.copy(alpha = 0.5f)),
+            tonalElevation = 24.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Dialog Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "جميع باقات المسلسلات",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${categories.size} باقة متاحة",
+                            color = SeriesTheme.TextMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    // Close Button
+                    var isCloseFocused by remember { mutableStateOf(false) }
+                    TvSurfaceCard(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .onFocusChanged { isCloseFocused = it.isFocused }
+                            .size(36.dp),
+                        shape = ClickableSurfaceDefaults.shape(CircleShape),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = if (isCloseFocused) SeriesTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
+                            focusedContainerColor = SeriesTheme.PrimaryTeal
+                        )
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = if (isCloseFocused) Color.Black else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                // Vertical List: Each Category in One Line
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
+                        val count = remember(category.categoryId) {
+                            viewModel.getCategoryCount(category.categoryId)
+                        }
+                        val modifier = if (index == 0) Modifier.focusRequester(initialRequester) else Modifier
+
+                        SeriesCategoryLineItem(
+                            categoryName = category.categoryName,
+                            seriesCount = count,
+                            modifier = modifier,
+                            onClick = {
+                                onDismiss()
+                                onCategoryClick(category.categoryId, category.categoryName)
                             }
                         )
                     }
@@ -441,37 +574,377 @@ fun TvSeriesScreen(
 }
 
 @Composable
-private fun TvCategoryItem(label: String, count: Int?, isSelected: Boolean,
-    icon: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit
+private fun SeriesCategoryLineItem(
+    categoryName: String,
+    seriesCount: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    TvSurface(onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(40.dp).onFocusChanged { isFocused = it.isFocused },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+
+    TvSurfaceCard(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .onFocusChanged { isFocused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent, focusedContainerColor = Color.Transparent,
-            pressedContainerColor = Color.White.copy(alpha = 0.1f)),
+            containerColor = if (isFocused) SeriesTheme.PrimaryTeal else Color.White.copy(alpha = 0.06f),
+            focusedContainerColor = SeriesTheme.PrimaryTeal
+        ),
         border = ClickableSurfaceDefaults.border(
-            border = Border.None, focusedBorder = Border(BorderStroke(1.5.dp, AppColors.ArenaOrange)))
+            focusedBorder = Border(BorderStroke(2.dp, SeriesTheme.AccentCyan)),
+            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)))
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f)
     ) {
-        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.fillMaxHeight(0.6f).width(3.dp)
-                .background(if (isSelected) AppColors.ArenaOrange else Color.Transparent, RoundedCornerShape(2.dp)))
-            Spacer(Modifier.width(12.dp))
-            if (icon != null) {
-                Icon(icon, contentDescription = null,
-                    tint = if (isFocused) Color.White else Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = if (isFocused) Color.Black else SeriesTheme.PrimaryTeal,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = categoryName,
+                    color = if (isFocused) Color.Black else Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text(label, color = Color.White, fontSize = 15.sp,
-                fontWeight = if (isFocused) FontWeight.Black else FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (count != null) {
-                Text(count.toString(), color = Color.White.copy(alpha = 0.45f),
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 12.dp))
+
+            if (seriesCount > 0) {
+                Surface(
+                    color = if (isFocused) Color.Black.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "$seriesCount مسلسل",
+                        color = if (isFocused) Color.Black else SeriesTheme.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// SERIES CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" BUTTON)
+// ============================================================================
+
+@Composable
+private fun Top10SeriesCategoriesRow(
+    categories: List<Category>,
+    viewModel: SeriesViewModel,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
+    onShowAllClick: () -> Unit
+) {
+    val top10Categories = remember(categories) { categories.take(10) }
+
+    TvContentRowSection(
+        title = "باقات المسلسلات"
+    ) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 54.dp, end = 54.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
+                val count = remember(category.categoryId) {
+                    viewModel.getCategoryCount(category.categoryId)
+                }
+
+                NeonCategoryChip(
+                    categoryName = category.categoryName,
+                    streamCount = count,
+                    isSelected = false,
+                    onClick = {
+                        onCategoryClick(category.categoryId, category.categoryName)
+                    }
+                )
+            }
+
+            // "عرض الكل ▶" (Show All) Action Button
+            item {
+                ShowAllCategoriesButton(onClick = onShowAllClick)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShowAllCategoriesButton(onClick: () -> Unit) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(250),
+        label = "showAllSeriesScale"
+    )
+
+    TvSurfaceCard(
+        onClick = onClick,
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .height(42.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isFocused) SeriesTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
+            focusedContainerColor = SeriesTheme.PrimaryTeal
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, Color.White)),
+            border = Border(BorderStroke(1.dp, SeriesTheme.PrimaryTeal.copy(alpha = 0.6f)))
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "عرض الكل",
+                color = if (isFocused) Color.Black else Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = if (isFocused) Color.Black else SeriesTheme.PrimaryTeal,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+// ============================================================================
+// HERO METADATA BADGES & STREAMLINED BUTTONS
+// ============================================================================
+
+@Composable
+private fun SeriesHeroMetadataBadges(hero: SeriesHeroDetails) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // Rating Badge (Star + Value)
+        hero.voteAverage?.let { rating ->
+            RatingBadge(rating = String.format("%.1f", rating))
+        }
+
+        // Quality Badge ("FHD")
+        CompactTagBadge(text = hero.qualityTag)
+
+        // Age Rating Badge ("+16")
+        CompactTagBadge(text = hero.ratingTag)
+
+        // Year
+        hero.year?.let { yr ->
+            Text(
+                text = yr,
+                color = SeriesTheme.TextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        // Genre
+        hero.genre?.let { g ->
+            Text(
+                text = "•  $g",
+                color = SeriesTheme.TextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactTagBadge(text: String) {
+    Surface(
+        color = Color.White.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+        modifier = Modifier.height(20.dp)
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun RatingBadge(rating: String) {
+    Surface(
+        color = SeriesTheme.PrimaryTeal.copy(alpha = 0.2f),
+        shape = RoundedCornerShape(5.dp),
+        border = BorderStroke(1.dp, SeriesTheme.PrimaryTeal),
+        modifier = Modifier.height(20.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = "Rating",
+                tint = SeriesTheme.PrimaryTeal,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = rating,
+                color = SeriesTheme.PrimaryTeal,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+// ============================================================================
+// CONTENT ROW CONTAINERS & POSTER CARDS WITH GPU GRAPHICS LAYER ANIMATION
+// ============================================================================
+
+@Composable
+private fun TvContentRowSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .padding(vertical = 8.dp)
+            .suppressParentVerticalScroll()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 54.dp, bottom = 10.dp) // TV Safe Zone (54.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(16.dp)
+                    .background(SeriesTheme.PrimaryTeal, RoundedCornerShape(2.dp))
+            )
+            Text(
+                text = title.uppercase(),
+                color = SeriesTheme.TextWhite,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+        content()
+    }
+}
+
+@Composable
+private fun SeriesPosterCard(
+    series: Series,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val posterUrl = series.cover ?: series.backdropUrl
+    val cleanTitle = remember(series.name) { cleanStreamName(series.name) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(250),
+        label = "seriesPosterScale"
+    )
+
+    Box(
+        modifier = Modifier
+            .width(138.dp)
+            .aspectRatio(2f / 3f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = RoundedCornerShape(10.dp),
+                            ambientColor = SeriesTheme.PrimaryTeal,
+                            spotColor = SeriesTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = SeriesTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .onFocusChanged {
+                isFocused = it.isFocused
+            }
+            .clickable { onClick() }
+    ) {
+        SubcomposeAsyncImage(
+            model = posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+
+        if (isFocused) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                        )
+                    ),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(8.dp)
+                )
             }
         }
     }
