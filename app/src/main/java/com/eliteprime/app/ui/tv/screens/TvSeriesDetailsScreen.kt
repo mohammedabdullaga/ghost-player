@@ -35,7 +35,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import com.eliteprime.app.util.isTelevisionDevice
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +61,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.AppBackground
+import com.eliteprime.app.ui.components.MobileSeriesDetailStackedScreen
 import com.eliteprime.app.ui.screens.details.SeriesDetailsViewModel
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.core.*
@@ -121,11 +125,26 @@ fun TvSeriesDetailsScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0B0E14))
-    ) {
+    val isTv = context.isTelevisionDevice()
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    if (!isTv && isPortrait && series != null) {
+        MobileSeriesDetailStackedScreen(
+            series = series!!,
+            resumeEpisode = resumeEpisode,
+            relatedSeries = relatedSeries,
+            onBack = onBack,
+            onPlayEpisode = onPlayEpisode,
+            onSeriesClick = onSeriesClick,
+            onToggleFavorite = { viewModel.toggleFavorite(favAddedMsg, favRemovedMsg) }
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0B0E14))
+        ) {
         if (series == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = TvColors.Primary)
@@ -407,6 +426,7 @@ fun TvSeriesDetailsScreen(
         }
     }
 }
+}
 
 @Composable
 private fun TvMoreLikeThisButton(
@@ -469,11 +489,7 @@ private fun TvRelatedSeriesCard(
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
         ) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(series.cover ?: series.backdropUrl)
-                    .size(Size(300, 450))
-                    .precision(Precision.INEXACT)
-                    .build(),
+                model = series.cover ?: series.backdropUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop

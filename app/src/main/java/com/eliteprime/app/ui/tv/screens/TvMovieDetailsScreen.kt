@@ -40,7 +40,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.platform.LocalContext
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
-import com.eliteprime.app.ui.components.AppBackground
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import com.eliteprime.app.ui.components.MobileMovieDetailStackedScreen
+import com.eliteprime.app.util.isTelevisionDevice
 import com.eliteprime.app.ui.screens.details.MovieDetailViewModel
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.core.*
@@ -48,6 +51,7 @@ import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.util.formatPositionMs
 import androidx.tv.material3.Border
 import androidx.compose.foundation.BorderStroke
+import com.eliteprime.app.ui.components.MobileMovieDetailStackedScreen
 import kotlinx.coroutines.delay
 
 @Composable
@@ -63,6 +67,11 @@ fun TvMovieDetailsScreen(
 
     BackHandler { onBack() }
 
+    val context = LocalContext.current
+    val isTv = context.isTelevisionDevice()
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
     LaunchedEffect(movie) {
         if (movie != null) {
             delay(300)
@@ -70,11 +79,21 @@ fun TvMovieDetailsScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0B0E14))
-    ) {
+    if (!isTv && isPortrait && movie != null) {
+        MobileMovieDetailStackedScreen(
+            movie = movie!!,
+            relatedMovies = relatedMovies,
+            onBack = onBack,
+            onPlay = onPlay,
+            onMovieClick = onMovieClick,
+            onToggleFavorite = { viewModel.toggleFavorite() }
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0B0E14))
+        ) {
         if (movie == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = TvColors.Primary)
@@ -295,6 +314,7 @@ fun TvMovieDetailsScreen(
             }
         }
     }
+}
 }
 
 @Composable
