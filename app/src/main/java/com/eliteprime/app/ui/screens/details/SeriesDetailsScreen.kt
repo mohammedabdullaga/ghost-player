@@ -1,5 +1,6 @@
 package com.eliteprime.app.ui.screens.details
 
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
@@ -33,6 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +78,23 @@ fun SeriesDetailsScreen(
     val relatedSeries by viewModel.relatedSeries.collectAsState()
     val isTv = LocalContext.current.isTelevisionDevice()
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val favAddedMsg = stringResource(R.string.fav_added)
+    val favRemovedMsg = stringResource(R.string.fav_removed)
+
+    if (!isTv && isPortrait && series != null) {
+        MobilePortraitSeriesDetailScreen(
+            series = series!!,
+            resumeEpisode = resumeEpisode,
+            relatedSeries = relatedSeries,
+            onBack = onBack,
+            onPlayEpisode = onPlayEpisode,
+            onSeriesClick = onSeriesClick,
+            onToggleFavorite = { viewModel.toggleFavorite(favAddedMsg, favRemovedMsg) }
+        )
+        return
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {

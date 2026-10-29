@@ -29,7 +29,7 @@ import androidx.navigation.navArgument
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
-import com.eliteprime.app.ui.components.ArenaBottomNavigationBar
+import com.eliteprime.app.ui.components.ArenaMobileBottomBar
 import com.eliteprime.app.ui.screens.home.HomeScreen
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.live.MobileLiveTvScreen
@@ -298,18 +298,13 @@ fun AppNavigation(
             topBar = {
                 if (currentRoute != "live") {
                     ArenaCleanMobileTopBar(
-                        onToggleOrientation = {
-                            activity?.requestedOrientation = if (isPortrait) {
-                                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            }
-                        }
+                        onSearchClick = { stopPlayerAndNavigate("search") },
+                        onSettingsClick = { stopPlayerAndNavigate("settings") }
                     )
                 }
             },
             bottomBar = {
-                ArenaBottomNavigationBar(
+                ArenaMobileBottomBar(
                     currentTab = currentRoute ?: "home",
                     onTabSelected = { route ->
                         if (currentRoute != route) {

@@ -1,5 +1,6 @@
 package com.eliteprime.app.ui.screens.details
 
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +63,20 @@ fun MovieDetailsScreen(
     val downloadItem by viewModel.downloadItem.collectAsState()
     val isTv = LocalContext.current.isTelevisionDevice()
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    if (!isTv && isPortrait && movie != null) {
+        MobilePortraitMovieDetailScreen(
+            movie = movie!!,
+            relatedMovies = relatedMovies,
+            onBack = onBack,
+            onPlay = onPlay,
+            onMovieClick = onMovieClick,
+            onToggleFavorite = { viewModel.toggleFavorite() }
+        )
+        return
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->

@@ -51,7 +51,7 @@ fun ArenaBottomNavigation(
     NavigationBar(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(54.dp)
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .background(Color(0xDD0B0E14))
             .windowInsetsPadding(WindowInsets.navigationBars),
@@ -66,18 +66,18 @@ fun ArenaBottomNavigation(
                 icon = {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
                             imageVector = screen.icon,
                             contentDescription = screen.title,
                             tint = if (isSelected) Color(0xFF00E5FF) else Color(0x8AFFFFFF),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         if (isSelected) {
                             Box(
                                 modifier = Modifier
-                                    .size(4.dp)
+                                    .size(3.5.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF00E5FF))
                             )
@@ -88,7 +88,7 @@ fun ArenaBottomNavigation(
                     Text(
                         text = screen.title,
                         color = if (isSelected) Color.White else Color(0x8AFFFFFF),
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
                 },
@@ -109,24 +109,41 @@ fun ArenaBottomNavigationBar(
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {}
 ) {
+    ArenaMobileBottomBar(
+        currentTab = currentTab,
+        onTabSelected = onTabSelected,
+        onToggleOrientation = onToggleOrientation,
+        onSearchClick = onSearchClick,
+        onSettingsClick = onSettingsClick
+    )
+}
+
+@Composable
+fun ArenaMobileBottomBar(
+    currentTab: String,
+    onTabSelected: (String) -> Unit,
+    onToggleOrientation: () -> Unit = {},
+    onSearchClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {}
+) {
     var showMoreMenu by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars),
-        color = Color(0xF20B0E14), // Frosted dark backdrop
-        tonalElevation = 8.dp
+        color = Color(0xF20B0E14),
+        tonalElevation = 6.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp) // Standard ergonomic mobile height
+                .height(54.dp)
                 .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val navItems = listOf(
+            val tabs = listOf(
                 Triple("home", Icons.Rounded.Home, "الرئيسية"),
                 Triple("live", Icons.Rounded.LiveTv, "مباشر"),
                 Triple("movies", Icons.Rounded.Movie, "أفلام"),
@@ -134,11 +151,11 @@ fun ArenaBottomNavigationBar(
                 Triple("favorites", Icons.Rounded.Favorite, "المفضلة")
             )
 
-            navItems.forEach { (route, icon, label) ->
+            tabs.forEach { (route, icon, label) ->
                 val isSelected = currentTab == route
                 IconButton(
                     onClick = { onTabSelected(route) },
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -148,13 +165,13 @@ fun ArenaBottomNavigationBar(
                             imageVector = icon,
                             contentDescription = label,
                             tint = if (isSelected) Color(0xFF00E5FF) else Color(0x66FFFFFF),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         if (isSelected) {
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(4.dp)
+                                    .size(3.5.dp)
                                     .background(Color(0xFF00E5FF), CircleShape)
                             )
                         }
@@ -162,25 +179,25 @@ fun ArenaBottomNavigationBar(
                 }
             }
 
-            // Dedicated Orientation Toggle Button (Embedded inside the bar)
+            // Orientation toggle action icon in bottom bar
             IconButton(
                 onClick = onToggleOrientation,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
                     .background(Color(0x1A00E5FF), RoundedCornerShape(8.dp))
             ) {
                 Icon(
                     imageVector = Icons.Default.ScreenRotation,
-                    contentDescription = "تبديل العرض (Orientation)",
+                    contentDescription = "تبديل العرض",
                     tint = Color(0xFF00E5FF),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
             // 3-Dots More Menu Button
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
                     .clickable { showMoreMenu = true },
                 contentAlignment = Alignment.Center
             ) {
@@ -188,7 +205,7 @@ fun ArenaBottomNavigationBar(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More",
                     tint = Color(0x66FFFFFF),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
 
                 DropdownMenu(
