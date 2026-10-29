@@ -222,19 +222,19 @@ private fun MobileSeriesScreenContent(
             )
         }
 
-        // 2. HERO COMPACT SECTION (Strict 190dp Height - Mobile Landscape Fitted)
+        // 2. HERO COMPACT SECTION (Strict 165dp Height - Mobile Landscape Fitted)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(165.dp)
                     .background(Color(0xFF0B0E14))
             ) {
                 currentHero?.let { hero ->
-                    // 1. BACKDROP IMAGE (Positioned to the Right/End, borderless)
+                    // 1. BACKDROP IMAGE (Positioned to the Right/End, TopCenter alignment to preserve faces)
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.70f)
+                            .fillMaxWidth(0.68f)
                             .fillMaxHeight()
                             .align(Alignment.CenterEnd)
                     ) {
@@ -242,6 +242,7 @@ private fun MobileSeriesScreenContent(
                             model = hero.backdropUrl ?: hero.posterUrl,
                             contentDescription = hero.cleanTitle,
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter, // Prioritizes faces/heads
                             modifier = Modifier.fillMaxSize(),
                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
                             error = { ShimmerBox(Modifier.fillMaxSize()) }
@@ -273,10 +274,9 @@ private fun MobileSeriesScreenContent(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color(0x990B0E14),
+                                            Color(0x880B0E14),
                                             Color(0xFF0B0E14)
-                                        ),
-                                        startY = 100f
+                                        )
                                     )
                                 )
                         )
@@ -297,19 +297,19 @@ private fun MobileSeriesScreenContent(
                         )
                     }
 
-                    // 2. HERO CONTENT COLUMN
+                    // 2. HERO CONTENT COLUMN (Tight vertical stack)
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.50f)
+                            .fillMaxWidth(0.52f)
                             .align(Alignment.CenterStart)
-                            .padding(start = 20.dp, top = 8.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(start = 20.dp, top = 4.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = hero.cleanTitle,
                             style = TextStyle(
                                 color = Color.White,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 shadow = Shadow(
                                     color = Color.Black.copy(alpha = 0.85f),
@@ -329,14 +329,14 @@ private fun MobileSeriesScreenContent(
                                 style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
                             )
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 2.dp)
                         ) {
                             MobilePrimaryButton(
                                 text = "عرض المسلسل",

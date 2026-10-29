@@ -287,19 +287,19 @@ private fun MobileHomeScreenContent(
             )
         }
 
-        // 2. HERO COMPACT SECTION (Strict 190dp Height - Mobile Landscape Fitted)
+        // 2. HERO COMPACT SECTION (Strict 165dp Height - Mobile Landscape Fitted)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(165.dp)
                     .background(Color(0xFF0B0E14))
             ) {
                 currentHero?.let { hero ->
-                    // 1. BACKDROP IMAGE (Positioned to the Right/End, borderless)
+                    // 1. BACKDROP IMAGE (Positioned to the Right/End, TopCenter alignment to preserve faces)
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.70f)
+                            .fillMaxWidth(0.68f)
                             .fillMaxHeight()
                             .align(Alignment.CenterEnd)
                     ) {
@@ -307,6 +307,7 @@ private fun MobileHomeScreenContent(
                             model = hero.backdropUrl ?: hero.posterUrl,
                             contentDescription = hero.cleanTitle,
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter, // Prioritizes faces/heads
                             modifier = Modifier.fillMaxSize(),
                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
                             error = { ShimmerBox(Modifier.fillMaxSize()) }
@@ -321,7 +322,7 @@ private fun MobileHomeScreenContent(
                                         colors = listOf(
                                             Color(0xFF0B0E14),
                                             Color(0xEE0B0E14),
-                                            Color(0x880B0E14),
+                                            Color(0x660B0E14),
                                             Color.Transparent
                                         ),
                                         startX = 0f,
@@ -338,10 +339,9 @@ private fun MobileHomeScreenContent(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color(0x990B0E14),
+                                            Color(0x880B0E14),
                                             Color(0xFF0B0E14)
-                                        ),
-                                        startY = 100f
+                                        )
                                     )
                                 )
                         )
@@ -362,10 +362,10 @@ private fun MobileHomeScreenContent(
                         )
                     }
 
-                    // 2. HERO CONTENT COLUMN
+                    // 2. HERO CONTENT COLUMN (Tight vertical stack)
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.50f)
+                            .fillMaxWidth(0.52f)
                             .align(Alignment.CenterStart)
                             .padding(start = 20.dp, top = 4.dp, bottom = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -374,7 +374,7 @@ private fun MobileHomeScreenContent(
                             text = hero.cleanTitle,
                             style = TextStyle(
                                 color = Color.White,
-                                fontSize = 18.sp,
+                                fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 shadow = Shadow(
                                     color = Color.Black.copy(alpha = 0.85f),
@@ -394,8 +394,8 @@ private fun MobileHomeScreenContent(
                                 style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
                             )
                         }
 
@@ -684,15 +684,15 @@ fun MobilePosterCardWithTag(
 ) {
     Column(
         modifier = modifier
-            .width(108.dp) // Proportional touch target
+            .width(96.dp) // Proportional width for landscape mobile
             .clickable { onClick() }
     ) {
-        // Poster Box (Standard 2:3 ratio, clean rounded corners)
+        // Pure 2:3 Aspect Ratio Poster
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(6.dp))
                 .background(Color(0xFF141923))
         ) {
             SubcomposeAsyncImage(
@@ -704,46 +704,42 @@ fun MobilePosterCardWithTag(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
-            // Rating chip in top-right corner (Discrete glass badge)
-            if (!rating.isNullOrBlank()) {
+            // Rating Badge (Subtle top-right corner only, if valid)
+            if (!rating.isNullOrBlank() && rating != "0.0") {
                 Box(
                     modifier = Modifier
-                        .padding(5.dp)
+                        .padding(4.dp)
                         .align(Alignment.TopEnd)
-                        .background(Color(0xCC0B0E14), RoundedCornerShape(4.dp))
+                        .background(Color(0xCC000000), RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = "★ $rating",
                         color = Color(0xFF00E5FF),
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-        // Title Tag Placed Cleanly Below Poster (Max 1 line with Ellipsis)
+        // Clean Text Placed strictly UNDER the poster (No overlays on image!)
         Text(
             text = cleanStreamName(title),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            ),
-            fontSize = 11.sp,
+            color = Color.White,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
-        // Metadata Subtitle
         Text(
             text = year ?: "VOD",
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = Color(0xFF8E95A5)
-            ),
-            fontSize = 10.sp,
+            color = Color(0xFF8E95A5),
+            fontSize = 9.sp,
             maxLines = 1
         )
     }
