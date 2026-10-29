@@ -326,12 +326,22 @@ fun AppNavigation(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding(), top = innerPadding.calculateTopPadding())
+                    .padding(innerPadding)
             ) {
-                NavHost(navController = navController, startDestination = startDestination, modifier = modifier, builder = navGraphBuilder)
+                NavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    modifier = Modifier.fillMaxSize(),
+                    builder = navGraphBuilder
+                )
             }
         }
     } else {
-        NavHost(navController = navController, startDestination = startDestination, modifier = modifier, builder = navGraphBuilder)
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = modifier,
+            builder = navGraphBuilder
+        )
     }
 }
