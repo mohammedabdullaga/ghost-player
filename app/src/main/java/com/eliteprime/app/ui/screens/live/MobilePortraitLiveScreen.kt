@@ -88,56 +88,29 @@ fun MobilePortraitLiveScreen(
         ChannelItem(it.id.toString(), "1", it.name)
     } ?: allLiveCategories.firstOrNull()?.channels?.firstOrNull()
 
-    Scaffold(
-        containerColor = Color(0xFF0B0E14),
-        topBar = {
-            ArenaCleanMobileTopBar(
-                onToggleOrientation = {
-                    activity?.requestedOrientation = if (isPortrait) {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    } else {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            ArenaBottomNavigationBar(
-                currentTab = "live",
-                onTabSelected = { route ->
-                    when (route) {
-                        "home" -> onNavigate("home")
-                        "live" -> {}
-                        "movies" -> onNavigate("movies")
-                        "series" -> onNavigate("series")
-                        "favorites" -> onNavigate("favorites")
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0E14))
+            .padding(bottom = 80.dp)
+    ) {
+        // A. TOP LIVE PLAYER (16:9 RATIO) - REAL EXOPLAYER
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(Color.Black)
         ) {
-            // A. TOP LIVE PLAYER (16:9 RATIO) - REAL EXOPLAYER
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Color.Black)
-            ) {
-                PlayerRenderView(
-                    playerEngine = viewModel.playerEngine,
-                    modifier = Modifier.fillMaxSize()
-                )
+            PlayerRenderView(
+                playerEngine = viewModel.playerEngine,
+                modifier = Modifier.fillMaxSize()
+            )
 
-                // Fullscreen overlay icon (Bottom End)
-                IconButton(
-                    onClick = {
-                        previewChannel?.let { ch ->
-                            onPlayChannelInternal(ch, onNavigate)
+            // Fullscreen overlay icon (Bottom End)
+            IconButton(
+                onClick = {
+                    previewChannel?.let { ch ->
+                        onPlayChannelInternal(ch, onNavigate)
                         } ?: run {
                             activeChannel?.let { ch ->
                                 viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L)?.let { stream ->
@@ -265,7 +238,6 @@ fun MobilePortraitLiveScreen(
             }
         }
     }
-}
 
 private fun onPlayChannelInternal(channel: LiveStream, onNavigate: (String) -> Unit) {
     onNavigate("player/${channel.id}/live/${URLEncoder.encode(channel.name, "UTF-8")}")

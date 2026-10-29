@@ -211,29 +211,6 @@ private fun MobileMovieScreenContent(
         contentPadding = PaddingValues(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. MOBILE TOP NAVIGATION BAR
-        item {
-            MobileTopBar(
-                activeTab = MobileNavTab.MOVIES,
-                isScrolled = !isTopScrolled.value,
-                onTabSelected = { tab ->
-                    when (tab) {
-                        MobileNavTab.HOME -> onBack()
-                        MobileNavTab.LIVE -> onNavigateToLiveTv()
-                        MobileNavTab.MOVIES -> {}
-                        MobileNavTab.SERIES -> onNavigateToSeries()
-                        MobileNavTab.FAVORITES -> onNavigateToSearch()
-                        MobileNavTab.SEARCH -> onNavigateToSearch()
-                    }
-                },
-                onNavigateToSearch = onNavigateToSearch,
-                onNavigateToSettings = onNavigateToSearch,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp)
-            )
-        }
-
         // 2. HERO COMPACT SECTION (210dp Height preserves 16:9 backdrop depth)
         item {
             Box(
