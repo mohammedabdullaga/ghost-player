@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.rounded.Favorite
@@ -50,9 +51,9 @@ fun ArenaBottomNavigation(
     NavigationBar(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(56.dp)
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .background(Color(0xDD0B0E14)) // Frosted Dark Glass
+            .background(Color(0xDD0B0E14))
             .windowInsetsPadding(WindowInsets.navigationBars),
         containerColor = Color.Transparent,
         tonalElevation = 8.dp
@@ -104,103 +105,114 @@ fun ArenaBottomNavigation(
 fun ArenaBottomNavigationBar(
     currentTab: String,
     onTabSelected: (String) -> Unit,
+    onToggleOrientation: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {}
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
 
-    NavigationBar(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            .background(Color(0xE60B0E14)) // Frosted translucent background
             .windowInsetsPadding(WindowInsets.navigationBars),
-        containerColor = Color.Transparent,
-        tonalElevation = 0.dp
+        color = Color(0xF20B0E14), // Frosted dark backdrop
+        tonalElevation = 8.dp
     ) {
-        val navItems = listOf(
-            Triple("home", Icons.Rounded.Home, "الرئيسية"),
-            Triple("live", Icons.Rounded.LiveTv, "مباشر"),
-            Triple("movies", Icons.Rounded.Movie, "أفلام"),
-            Triple("series", Icons.Rounded.Tv, "مسلسلات"),
-            Triple("favorites", Icons.Rounded.Favorite, "المفضلة")
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp) // Standard ergonomic mobile height
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val navItems = listOf(
+                Triple("home", Icons.Rounded.Home, "الرئيسية"),
+                Triple("live", Icons.Rounded.LiveTv, "مباشر"),
+                Triple("movies", Icons.Rounded.Movie, "أفلام"),
+                Triple("series", Icons.Rounded.Tv, "مسلسلات"),
+                Triple("favorites", Icons.Rounded.Favorite, "المفضلة")
+            )
 
-        navItems.forEach { (route, icon, label) ->
-            val isSelected = currentTab == route
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onTabSelected(route) },
-                icon = {
+            navItems.forEach { (route, icon, label) ->
+                val isSelected = currentTab == route
+                IconButton(
+                    onClick = { onTabSelected(route) },
+                    modifier = Modifier.size(44.dp)
+                ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
                             tint = if (isSelected) Color(0xFF00E5FF) else Color(0x66FFFFFF),
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                         if (isSelected) {
+                            Spacer(modifier = Modifier.height(3.dp))
                             Box(
                                 modifier = Modifier
                                     .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF00E5FF))
+                                    .background(Color(0xFF00E5FF), CircleShape)
                             )
                         }
                     }
-                },
-                alwaysShowLabel = false,
-                colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = Color.Transparent
-                )
-            )
-        }
+                }
+            }
 
-        // 6. 3-Dots More Menu Button
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clickable { showMoreMenu = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+            // Dedicated Orientation Toggle Button (Embedded inside the bar)
+            IconButton(
+                onClick = onToggleOrientation,
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(Color(0x1A00E5FF), RoundedCornerShape(8.dp))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ScreenRotation,
+                    contentDescription = "تبديل العرض (Orientation)",
+                    tint = Color(0xFF00E5FF),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            // 3-Dots More Menu Button
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clickable { showMoreMenu = true },
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More",
                     tint = Color(0x66FFFFFF),
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
-            }
 
-            DropdownMenu(
-                expanded = showMoreMenu,
-                onDismissRequest = { showMoreMenu = false },
-                modifier = Modifier.background(Color(0xFF141923))
-            ) {
-                DropdownMenuItem(
-                    text = { Text("بحث (Search)", color = Color.White) },
-                    onClick = {
-                        showMoreMenu = false
-                        onSearchClick()
-                    },
-                    leadingIcon = { Icon(Icons.Default.Search, null, tint = Color(0xFF00E5FF)) }
-                )
-                DropdownMenuItem(
-                    text = { Text("الإعدادات (Settings)", color = Color.White) },
-                    onClick = {
-                        showMoreMenu = false
-                        onSettingsClick()
-                    },
-                    leadingIcon = { Icon(Icons.Default.Settings, null, tint = Color(0xFF00E5FF)) }
-                )
+                DropdownMenu(
+                    expanded = showMoreMenu,
+                    onDismissRequest = { showMoreMenu = false },
+                    modifier = Modifier.background(Color(0xFF141923))
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("بحث (Search)", color = Color.White) },
+                        onClick = {
+                            showMoreMenu = false
+                            onSearchClick()
+                        },
+                        leadingIcon = { Icon(Icons.Default.Search, null, tint = Color(0xFF00E5FF)) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("الإعدادات (Settings)", color = Color.White) },
+                        onClick = {
+                            showMoreMenu = false
+                            onSettingsClick()
+                        },
+                        leadingIcon = { Icon(Icons.Default.Settings, null, tint = Color(0xFF00E5FF)) }
+                    )
+                }
             }
         }
     }

@@ -296,15 +296,17 @@ fun AppNavigation(
         Scaffold(
             containerColor = Color(0xFF0B0E14),
             topBar = {
-                ArenaCleanMobileTopBar(
-                    onToggleOrientation = {
-                        activity?.requestedOrientation = if (isPortrait) {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        } else {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                if (currentRoute != "live") {
+                    ArenaCleanMobileTopBar(
+                        onToggleOrientation = {
+                            activity?.requestedOrientation = if (isPortrait) {
+                                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            }
                         }
-                    }
-                )
+                    )
+                }
             },
             bottomBar = {
                 ArenaBottomNavigationBar(
@@ -316,6 +318,13 @@ fun AppNavigation(
                                 launchSingleTop = true
                                 restoreState = true
                             }
+                        }
+                    },
+                    onToggleOrientation = {
+                        activity?.requestedOrientation = if (isPortrait) {
+                            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                         }
                     },
                     onSearchClick = { stopPlayerAndNavigate("search") },
