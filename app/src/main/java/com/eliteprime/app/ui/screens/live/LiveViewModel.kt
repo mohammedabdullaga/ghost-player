@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Collections
 import javax.inject.Inject
 
@@ -320,6 +321,31 @@ class LiveViewModel @Inject constructor(
     fun loadMore() {
         _page.value++
     }
+
+    suspend fun getLiveCategoriesWithChannels(): List<LiveCategory> = withContext(Dispatchers.IO) {
+        val cats = categoryBox.query().equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE).build().use { it.find() }
+        val allStreams = liveBox.query().equal(LiveStream_.isHidden, false).build().use { it.find() }
+        cats.map { cat ->
+            val catStreams = allStreams.filter { it.remoteCategoryId.equals(cat.categoryId, ignoreCase = true) }
+            LiveCategory(
+                id = cat.categoryId,
+                name = cat.categoryName,
+                channelCount = catStreams.size,
+                channels = catStreams.mapIndexed { idx, ch ->
+                    ChannelItem(
+                        id = ch.id.toString(),
+                        channelNumber = (idx + 1).toString(),
+                        name = ch.name,
+                        streamUrl = "",
+                        quality = if (ch.name.contains("4K", ignoreCase = true)) "4K UHD" else "FHD",
+                        logoUrl = ch.streamIcon
+                    )
+                }
+            )
+        }.filter { it.channels.isNotEmpty() }
+    }
+
+    fun getLiveStream(streamId: Long): LiveStream? = liveBox.get(streamId)
 
     private var lastStableChannel: LiveStream? = null
     private var zapRevertJob: Job? = null
