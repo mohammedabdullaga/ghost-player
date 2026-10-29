@@ -293,23 +293,13 @@ class MovieViewModel @Inject constructor(
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
 
-            // 4. INSTANT DISTINCT INDEX LOOKUP (Takes ~3ms on ObjectBox instead of 20 seconds!)
-            val activeCatIds = runCatching {
-                movieBox.query().build().property(Movie_.remoteCategoryId).distinct().findStrings().toSet()
-            }.getOrDefault(emptySet())
+            // Emit ALL provider categories to باقات الأفلام INSTANTLY (< 5ms total!)
+            _movieCategories.value = providerCats
+            Log.d("MovieVM", "Emitted ${providerCats.size} categories to باقات الأفلام in ${System.currentTimeMillis() - startTime}ms")
 
-            val nonEmptyCats = providerCats.filter { cat ->
-                activeCatIds.contains(cat.categoryId)
-            }
-
-            // Emit ALL non-empty categories to باقات الأفلام INSTANTLY (< 10ms total!)
-            val targetCategories = if (nonEmptyCats.isNotEmpty()) nonEmptyCats else providerCats
-            _movieCategories.value = targetCategories
-            Log.d("MovieVM", "Emitted ${targetCategories.size} categories to باقات الأفلام in ${System.currentTimeMillis() - startTime}ms")
-
-            // 5. Fast query for category rows
+            // 4. Fast query for category rows
             val rows = mutableListOf<MovieCategoryRow>()
-            for (cat in targetCategories) {
+            for (cat in providerCats) {
                 val moviesInCat = runCatching {
                     val qb = movieBox.query()
                     qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
