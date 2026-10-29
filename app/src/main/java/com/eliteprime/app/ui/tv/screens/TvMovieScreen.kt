@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -131,6 +132,7 @@ fun TvMovieScreen(
     onBack: () -> Unit,
     onMovieClick: (Movie) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
+    onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -369,12 +371,14 @@ fun TvMovieScreen(
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
-            // ITEM 3: MOVIE CATEGORIES ROW (باقات الأفلام - SMOOTH SCROLLABLE LAZYROW)
+            // ITEM 3: MOVIE CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" BUTTON)
             if (movieCategories.isNotEmpty()) {
                 item {
-                    SmoothScrollableMovieCategoriesRow(
+                    Top10MovieCategoriesRow(
                         categories = movieCategories,
-                        onCategoryClick = onCategoryClick
+                        viewModel = viewModel,
+                        onCategoryClick = onCategoryClick,
+                        onShowAllClick = onShowAllCategoriesClick
                     )
                 }
             }
@@ -446,30 +450,96 @@ fun TvMovieScreen(
 }
 
 // ============================================================================
-// MOVIE CATEGORIES ROW (باقات الأفلام - SMOOTH HORIZONTAL LAZYROW)
+// MOVIE CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" BUTTON)
 // ============================================================================
 
 @Composable
-private fun SmoothScrollableMovieCategoriesRow(
+private fun Top10MovieCategoriesRow(
     categories: List<Category>,
-    onCategoryClick: (categoryId: String, categoryName: String) -> Unit
+    viewModel: MovieViewModel,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
+    onShowAllClick: () -> Unit
 ) {
+    val top10Categories = remember(categories) { categories.take(10) }
+
     TvContentRowSection(
-        title = "باقات الأفلام (${categories.size})"
+        title = "باقات الأفلام"
     ) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 54.dp, end = 54.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            itemsIndexed(categories, key = { _, cat -> cat.id }) { _, category ->
+            itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
+                val count = remember(category.categoryId) {
+                    viewModel.getCategoryCount(category.categoryId)
+                }
+                val labelWithCount = if (count > 0) "${category.categoryName} ($count)" else category.categoryName
+
                 MovieCategoryChipCard(
-                    categoryName = category.categoryName,
+                    categoryName = labelWithCount,
                     onClick = {
                         onCategoryClick(category.categoryId, category.categoryName)
                     }
                 )
             }
+
+            // "عرض الكل ▶" (Show All) Action Button
+            item {
+                ShowAllCategoriesButton(onClick = onShowAllClick)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShowAllCategoriesButton(onClick: () -> Unit) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(250),
+        label = "showAllScale"
+    )
+
+    TvSurfaceCard(
+        onClick = onClick,
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .height(42.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
+            focusedContainerColor = MovieTheme.PrimaryTeal
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, Color.White)),
+            border = Border(BorderStroke(1.dp, MovieTheme.PrimaryTeal.copy(alpha = 0.6f)))
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "عرض الكل",
+                color = if (isFocused) Color.Black else Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = if (isFocused) Color.Black else MovieTheme.PrimaryTeal,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

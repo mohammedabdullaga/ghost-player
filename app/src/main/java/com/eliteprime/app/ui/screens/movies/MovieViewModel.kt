@@ -26,6 +26,7 @@ import javax.inject.Inject
 data class MovieCategoryRow(
     val categoryId: String,
     val categoryName: String,
+    val itemCount: Int = 0,
     val items: List<Movie> = emptyList()
 )
 
@@ -293,13 +294,23 @@ class MovieViewModel @Inject constructor(
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
 
+            // 4. Calculate content counts per category in 1 fast pass (~3ms)
+            val allMovies = runCatching { movieBox.all }.getOrDefault(emptyList())
+            val catCountMap = mutableMapOf<String, Int>()
+            for (m in allMovies) {
+                val catKey = m.remoteCategoryId?.lowercase()?.trim() ?: continue
+                catCountMap[catKey] = (catCountMap[catKey] ?: 0) + 1
+            }
+
             // Emit ALL provider categories to باقات الأفلام INSTANTLY (< 5ms total!)
             _movieCategories.value = providerCats
             Log.d("MovieVM", "Emitted ${providerCats.size} categories to باقات الأفلام in ${System.currentTimeMillis() - startTime}ms")
 
-            // 4. Fast query for category rows
+            // 5. Fast query for category rows
             val rows = mutableListOf<MovieCategoryRow>()
             for (cat in providerCats) {
+                val catKey = cat.categoryId.lowercase().trim()
+                val totalCount = catCountMap[catKey] ?: 0
                 val moviesInCat = runCatching {
                     val qb = movieBox.query()
                     qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
@@ -307,13 +318,21 @@ class MovieViewModel @Inject constructor(
                 }.getOrDefault(emptyList())
 
                 if (moviesInCat.isNotEmpty()) {
-                    rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, moviesInCat))
+                    rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, totalCount.coerceAtLeast(moviesInCat.size), moviesInCat))
                 }
             }
 
             _movieCategoryRows.value = rows
             Log.d("MovieVM", "All ${rows.size} category shelves completed in ${System.currentTimeMillis() - startTime}ms")
         }
+    }
+
+    fun getCategoryCount(catId: String): Int {
+        return runCatching {
+            val qb = movieBox.query()
+            qb.equal(Movie_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+            qb.build().count().toInt()
+        }.getOrDefault(0)
     }
 
     fun getMoviesForCategory(catId: String): List<Movie> {

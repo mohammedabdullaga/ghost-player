@@ -145,6 +145,18 @@ fun TvAppNavigation(
                 },
                 onCategoryClick = { catId, catName ->
                     navController.navigate("movie_category_detail/$catId/${Uri.encode(catName)}")
+                },
+                onShowAllCategoriesClick = {
+                    navController.navigate("all_movie_categories")
+                }
+            )
+        }
+
+        composable("all_movie_categories") {
+            AllMovieCategoriesScreen(
+                onBack = { navController.popBackStack() },
+                onCategoryClick = { catId, catName ->
+                    navController.navigate("movie_category_detail/$catId/${Uri.encode(catName)}")
                 }
             )
         }
