@@ -191,6 +191,15 @@ fun TvAppNavigation(
                 },
                 onShowAllCategoriesClick = {
                     navController.navigate("all_series_categories")
+                },
+                onNavigateToLive = { navController.navigate("live") },
+                onNavigateToMovies = { navController.navigate("movies") },
+                onNavigateToFavorites = { navController.navigate("favorites") },
+                onNavigateToSearch = { navController.navigate("search") },
+                onNavigateToSettings = { navController.navigate("settings") },
+                onResumeHistoryItem = { history ->
+                    val seriesId = history.seriesId ?: history.streamId
+                    navController.navigate("series_details/$seriesId")
                 }
             )
         }

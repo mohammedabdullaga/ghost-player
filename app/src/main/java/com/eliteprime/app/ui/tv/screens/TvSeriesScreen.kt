@@ -56,6 +56,7 @@ import androidx.tv.material3.Surface as TvSurface
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Category
+import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.ArenaLiveLogo
 import com.eliteprime.app.ui.components.TvExitDialog
@@ -130,6 +131,7 @@ fun TvSeriesScreen(
     onNavigateToFavorites: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: SeriesViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -154,6 +156,7 @@ fun TvSeriesScreen(
     val topRated by viewModel.topRatedSeries.collectAsState()
     val categoryRows by viewModel.seriesCategoryRows.collectAsState()
     val seriesCategories by viewModel.seriesCategories.collectAsState()
+    val continueWatching by viewModel.continueWatchingSeries.collectAsState()
 
     // --- TMDB-ENRICHED BANNER POOL (Zero Empty Metadata Safeguard) ---
     val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
@@ -397,6 +400,27 @@ fun TvSeriesScreen(
                                 SeriesPosterCard(
                                     series = series,
                                     onClick = { onSeriesClick(series) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ITEM 5: "متابعة المشاهدة" (CONTINUE WATCHING SERIES)
+            if (continueWatching.isNotEmpty()) {
+                item {
+                    TvContentRowSection(
+                        title = "متابعة المشاهدة"
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                        ) {
+                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                                ContinueWatchingCard(
+                                    history = history,
+                                    onClick = { onResumeHistoryItem(history) }
                                 )
                             }
                         }
@@ -947,5 +971,99 @@ private fun SeriesPosterCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ContinueWatchingCard(
+    history: PlaybackHistory,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(250),
+        label = "cwSeriesScale"
+    )
+
+    Box(
+        modifier = Modifier
+            .width(220.dp)
+            .aspectRatio(16f / 9f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = RoundedCornerShape(10.dp),
+                            ambientColor = SeriesTheme.PrimaryTeal,
+                            spotColor = SeriesTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = SeriesTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .onFocusChanged {
+                isFocused = it.isFocused
+            }
+            .clickable { onClick() }
+    ) {
+        SubcomposeAsyncImage(
+            model = history.backdropUrl ?: history.posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.88f),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                    )
+                ),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            Text(
+                text = cleanTitle,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(8.dp)
+            )
+        }
+
+        // Linear Progress Bar in Teal indicating watched percentage
+        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(3.5.dp),
+            color = SeriesTheme.PrimaryTeal,
+            trackColor = Color.White.copy(alpha = 0.2f)
+        )
     }
 }

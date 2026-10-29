@@ -80,8 +80,24 @@ class SeriesViewModel @Inject constructor(
     private val _seriesCategoryRows = MutableStateFlow<List<SeriesCategoryRow>>(emptyList())
     val seriesCategoryRows: StateFlow<List<SeriesCategoryRow>> = _seriesCategoryRows.asStateFlow()
 
+    private val _continueWatchingSeries = MutableStateFlow<List<PlaybackHistory>>(emptyList())
+    val continueWatchingSeries: StateFlow<List<PlaybackHistory>> = _continueWatchingSeries.asStateFlow()
+
     init {
         loadSeriesShelves()
+        observeSeriesHistory()
+    }
+
+    private fun observeSeriesHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            playbackHistoryRepository.getRecentlyWatched(50)
+                .map { historyList ->
+                    historyList.filter { it.type == "series" || it.type == "series_episode" }
+                }
+                .collect { seriesHistory ->
+                    _continueWatchingSeries.value = seriesHistory
+                }
+        }
     }
 
     private var browsingTrace: Trace? = null
