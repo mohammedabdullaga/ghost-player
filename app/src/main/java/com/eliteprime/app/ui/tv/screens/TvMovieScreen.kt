@@ -455,6 +455,7 @@ private fun PaginatedMovieCategoryChips(
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit
 ) {
     var currentCategoryPage by remember { mutableIntStateOf(0) }
+    var targetFocusIndex by remember { mutableIntStateOf(0) } // 0 for first chip, PAGE_SIZE - 1 for last chip
     val PAGE_SIZE = 7
 
     val totalPages = (categories.size + PAGE_SIZE - 1) / PAGE_SIZE
@@ -472,6 +473,15 @@ private fun PaginatedMovieCategoryChips(
         List(currentPageCategories.size) { FocusRequester() }
     }
 
+    // Explicitly request focus when safePage changes to prevent focus loss!
+    LaunchedEffect(safePage, targetFocusIndex) {
+        delay(120)
+        try {
+            val requester = chipFocusRequesters.getOrNull(targetFocusIndex) ?: chipFocusRequesters.firstOrNull()
+            requester?.requestFocus()
+        } catch (_: Exception) {}
+    }
+
     val layoutDirection = LocalLayoutDirection.current
     val isRtl = layoutDirection == LayoutDirection.Rtl
 
@@ -482,9 +492,33 @@ private fun PaginatedMovieCategoryChips(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 54.dp, end = 54.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Previous Page Button (if page > 0)
+            if (safePage > 0) {
+                var isPrevFocused by remember { mutableStateOf(false) }
+                TvSurfaceCard(
+                    onClick = {
+                        targetFocusIndex = 0
+                        currentCategoryPage--
+                    },
+                    modifier = Modifier
+                        .onFocusChanged { isPrevFocused = it.isFocused }
+                        .height(42.dp),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (isPrevFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
+                        focusedContainerColor = MovieTheme.PrimaryTeal
+                    )
+                ) {
+                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Text("◀", color = if (isPrevFocused) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // 7 Category Chips for current page
             currentPageCategories.forEachIndexed { index, category ->
                 val isFirstChip = index == 0
                 val isLastChip = index == currentPageCategories.size - 1
@@ -502,11 +536,13 @@ private fun PaginatedMovieCategoryChips(
                             val isPrevTrigger = if (isRtl) isRightKey else isLeftKey
 
                             if (isLastChip && isNextTrigger && safePage < totalPages - 1) {
+                                targetFocusIndex = 0 // Land on 1st chip of next page
                                 currentCategoryPage++
                                 return@MovieCategoryChipCard true
                             }
 
                             if (isFirstChip && isPrevTrigger && safePage > 0) {
+                                targetFocusIndex = (PAGE_SIZE - 1).coerceAtMost(currentPageCategories.size - 1) // Land on last chip of prev page
                                 currentCategoryPage--
                                 return@MovieCategoryChipCard true
                             }
@@ -517,6 +553,29 @@ private fun PaginatedMovieCategoryChips(
                         onCategoryClick(category.categoryId, category.categoryName)
                     }
                 )
+            }
+
+            // Next Page Button (if page < totalPages - 1)
+            if (safePage < totalPages - 1) {
+                var isNextFocused by remember { mutableStateOf(false) }
+                TvSurfaceCard(
+                    onClick = {
+                        targetFocusIndex = 0
+                        currentCategoryPage++
+                    },
+                    modifier = Modifier
+                        .onFocusChanged { isNextFocused = it.isFocused }
+                        .height(42.dp),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (isNextFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
+                        focusedContainerColor = MovieTheme.PrimaryTeal
+                    )
+                ) {
+                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Text("▶", color = if (isNextFocused) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
