@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,14 +29,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.eliteprime.app.data.local.entity.Category
-import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.ui.components.AlphabetIndexBar
 import com.eliteprime.app.ui.components.ArenaBottomNavigationBar
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
+import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
 data class LiveCategory(
@@ -56,6 +55,11 @@ data class ChannelItem(
     val epgData: String? = null
 )
 
+fun extractResolutionBadge(channelName: String): String? {
+    val regex = Regex("""\b(4K|UHD|FHD|HD|SD|RAW)\b""", RegexOption.IGNORE_CASE)
+    return regex.find(channelName)?.value?.uppercase()
+}
+
 @Composable
 fun MobilePortraitLiveScreen(
     viewModel: LiveViewModel = hiltViewModel(),
@@ -64,12 +68,17 @@ fun MobilePortraitLiveScreen(
 ) {
     val previewChannel by viewModel.previewChannel.collectAsState()
     val expandedCategoryIds = remember { mutableStateMapOf<String, Boolean>() }
+    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+
     val context = LocalContext.current
     val activity = context as? Activity
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     var allLiveCategories by remember { mutableStateOf<List<LiveCategory>>(emptyList()) }
+
+    val lazyListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         val mapped = viewModel.getLiveCategoriesWithChannels()
@@ -115,30 +124,17 @@ fun MobilePortraitLiveScreen(
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            // A. TOP LIVE PLAYER (16:9 RATIO)
+            // A. TOP LIVE PLAYER (16:9 RATIO) - REAL EXOPLAYER
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .background(Color.Black)
             ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Live Video Player Surface", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
-                }
-
-                // Live Badge
-                Row(
-                    modifier = Modifier
-                        .padding(12.dp)
-                        .align(Alignment.TopEnd)
-                        .background(Color(0xFFFF334B), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box(modifier = Modifier.size(6.dp).background(Color.White, CircleShape))
-                    Text("مباشر • LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
+                PlayerRenderView(
+                    playerEngine = viewModel.playerEngine,
+                    modifier = Modifier.fillMaxSize()
+                )
 
                 // Fullscreen overlay icon (Bottom End)
                 IconButton(
@@ -189,7 +185,12 @@ fun MobilePortraitLiveScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = { expandedCategoryIds.clear() },
+                    onClick = {
+                        expandedCategoryIds.clear()
+                        coroutineScope.launch {
+                            lazyListState.animateScrollToItem(0)
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -214,6 +215,7 @@ fun MobilePortraitLiveScreen(
             // D. EXPANDABLE ACCORDION LIST + SIDE ALPHABET INDEX BAR
             Row(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
+                    state = lazyListState,
                     modifier = Modifier
                         .weight(1f)
                         .padding(start = 12.dp, end = 4.dp),
@@ -221,12 +223,15 @@ fun MobilePortraitLiveScreen(
                 ) {
                     allLiveCategories.forEach { category ->
                         val isExpanded = expandedCategoryIds[category.id] == true
+                        val isSelected = selectedCategoryId == category.id
 
                         item(key = "cat_${category.id}") {
                             CategoryAccordionHeader(
                                 category = category,
                                 isExpanded = isExpanded,
+                                isSelected = isSelected,
                                 onToggle = {
+                                    selectedCategoryId = category.id
                                     expandedCategoryIds[category.id] = !isExpanded
                                 }
                             )
@@ -263,15 +268,16 @@ fun MobilePortraitLiveScreen(
 fun CategoryAccordionHeader(
     category: LiveCategory,
     isExpanded: Boolean,
+    isSelected: Boolean,
     onToggle: () -> Unit
 ) {
     Surface(
         onClick = onToggle,
         shape = RoundedCornerShape(10.dp),
-        color = if (isExpanded) Color(0xFF16222F) else Color(0xFF141923),
+        color = if (isSelected) Color(0x1F00E5FF) else (if (isExpanded) Color(0xFF16222F) else Color(0xFF141923)),
         border = BorderStroke(
-            width = if (isExpanded) 1.5.dp else 1.dp,
-            color = if (isExpanded) Color(0xFF00E5FF) else Color(0x1AFFFFFF)
+            width = if (isSelected || isExpanded) 1.5.dp else 1.dp,
+            color = if (isSelected || isExpanded) Color(0xFF00E5FF) else Color(0x1AFFFFFF)
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -289,7 +295,7 @@ fun CategoryAccordionHeader(
                 Icon(
                     imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowLeft,
                     contentDescription = null,
-                    tint = if (isExpanded) Color(0xFF00E5FF) else Color(0x8AFFFFFF),
+                    tint = if (isSelected || isExpanded) Color(0xFF00E5FF) else Color(0x8AFFFFFF),
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -305,7 +311,7 @@ fun CategoryAccordionHeader(
             ) {
                 Text(
                     text = category.name,
-                    color = Color.White,
+                    color = if (isSelected) Color(0xFF00E5FF) else Color.White,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -323,6 +329,8 @@ fun ChannelAccordionRow(
     isPlaying: Boolean,
     onClick: () -> Unit
 ) {
+    val resolutionBadge = remember(channel.name) { extractResolutionBadge(channel.name) }
+
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
@@ -367,12 +375,19 @@ fun ChannelAccordionRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .background(Color(0xFF202736), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                ) {
-                    Text(channel.quality, color = Color(0xFFFFD54F), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                if (resolutionBadge != null) {
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF202736), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = resolutionBadge,
+                            color = if (resolutionBadge == "4K" || resolutionBadge == "UHD") Color(0xFFFFD54F) else Color(0xFF00E5FF),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Text(
                     text = channel.channelNumber,
