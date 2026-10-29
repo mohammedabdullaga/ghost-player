@@ -1,73 +1,157 @@
 package com.eliteprime.app.ui.screens.home
 
 import android.app.Activity
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface as TvSurface
-import com.google.firebase.crashlytics.FirebaseCrashlytics
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
+import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
+import com.eliteprime.app.data.local.entity.Movie
+import com.eliteprime.app.data.local.entity.PlaybackHistory
+import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
-import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.tv.screens.ShimmerBox
+import com.eliteprime.app.ui.tv.screens.TvHomeScreen
+import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.*
+import kotlinx.coroutines.isActive
 
-private val HomeCardRadius = 20.dp
-private val HomeCardBaseGradient = Brush.linearGradient(
-    listOf(Color(0xFF1E2E40), Color(0xFF101B28), Color(0xFF080D14))
-)
-private val TrendingRotationInterval = 6000L
-
-private object HomeSpacing {
-    val xl = 24.dp
+private object MobileTheme {
+    val Background = Color(0xFF0B0E14)          // Deep Dark
+    val PrimaryTeal = Color(0xFF00D2C4)         // Primary Teal
+    val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan
+    val TextWhite = Color(0xFFFFFFFF)           // High Contrast White
+    val TextMuted = Color(0xFFA0A5B5)           // Muted Gray
+    val TextSynopsis = Color(0xFFC0C4CC)        // Synopsis Light Gray
 }
 
-private enum class HomeFocusIndex { NAV, TRENDING, CONTINUE, DOWNLOADS }
+private data class MobileHeroDetails(
+    val id: Long,
+    val rawTitle: String,
+    val cleanTitle: String,
+    val overview: String?,
+    val backdropUrl: String?,
+    val posterUrl: String?,
+    val voteAverage: Double?,
+    val year: String?,
+    val genre: String?,
+    val qualityTag: String,
+    val ratingTag: String,
+    val type: String,
+    val originalItem: Any
+)
+
+private fun Any.toMobileHeroDetails(): MobileHeroDetails? {
+    return when (this) {
+        is Movie -> {
+            val cleaned = cleanStreamName(name)
+            MobileHeroDetails(
+                id = id,
+                rawTitle = name,
+                cleanTitle = cleaned,
+                overview = plot,
+                backdropUrl = backdropUrl ?: streamIcon,
+                posterUrl = streamIcon ?: backdropUrl,
+                voteAverage = rating.takeIf { it > 0 },
+                year = releaseDate?.take(4),
+                genre = genre,
+                qualityTag = if (name.contains("4K", ignoreCase = true)) "4K" else "FHD",
+                ratingTag = "+16",
+                type = "movie",
+                originalItem = this
+            )
+        }
+        is Series -> {
+            val cleaned = cleanStreamName(name)
+            MobileHeroDetails(
+                id = id,
+                rawTitle = name,
+                cleanTitle = cleaned,
+                overview = plot,
+                backdropUrl = backdropUrl ?: cover,
+                posterUrl = cover ?: backdropUrl,
+                voteAverage = rating.takeIf { it > 0 },
+                year = releaseDate?.take(4),
+                genre = genre,
+                qualityTag = "FHD",
+                ratingTag = "+16",
+                type = "series",
+                originalItem = this
+            )
+        }
+        is PlaybackHistory -> {
+            val cleaned = cleanStreamName(name)
+            MobileHeroDetails(
+                id = streamId,
+                rawTitle = name,
+                cleanTitle = cleaned,
+                overview = null,
+                backdropUrl = backdropUrl ?: posterUrl,
+                posterUrl = posterUrl ?: backdropUrl,
+                voteAverage = null,
+                year = null,
+                genre = null,
+                qualityTag = "HD",
+                ratingTag = "+16",
+                type = if (type.contains("series")) "series" else "movie",
+                originalItem = this
+            )
+        }
+        is TrendingItem<*> -> {
+            val cleaned = cleanStreamName(title)
+            MobileHeroDetails(
+                id = tmdbId.toLong(),
+                rawTitle = title,
+                cleanTitle = cleaned,
+                overview = overview,
+                backdropUrl = backdropUrl ?: posterUrl,
+                posterUrl = posterUrl ?: backdropUrl,
+                voteAverage = voteAverage,
+                year = releaseDate?.take(4),
+                genre = genres.firstOrNull(),
+                qualityTag = "4K",
+                ratingTag = "+16",
+                type = if (localMatch is Series) "series" else "movie",
+                originalItem = localMatch ?: this
+            )
+        }
+        else -> null
+    }
+}
 
 @Composable
 fun HomeScreen(
@@ -82,646 +166,550 @@ fun HomeScreen(
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val activity = context as? Activity
-    val uiState by viewModel.uiState.collectAsState()
-    val currentTime = remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
-    var showExitDialog by remember { mutableStateOf(false) }
-
     val isTv = context.isTelevisionDevice()
-    val trendingFocusRequester = remember { FocusRequester() }
-    val continueFocusRequester = remember { FocusRequester() }
-    val downloadsFocusRequester = remember { FocusRequester() }
-    val homeNavFocusRequester = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
 
-    var lastFocusedIndex by rememberSaveable { mutableStateOf(HomeFocusIndex.NAV) }
-
-    // Restore focus on initial load AND when returning from other screens
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (isTv) {
-            scope.launch {
-                // Intense focus "grabber" to prevent jumping to navbar
-                repeat(15) {
-                    try {
-                        when (lastFocusedIndex) {
-                            HomeFocusIndex.NAV -> homeNavFocusRequester.requestFocus()
-                            HomeFocusIndex.TRENDING -> trendingFocusRequester.requestFocus()
-                            HomeFocusIndex.CONTINUE -> continueFocusRequester.requestFocus()
-                            HomeFocusIndex.DOWNLOADS -> downloadsFocusRequester.requestFocus()
-                        }
-                    } catch (e: Exception) {}
-                    delay(30)
-                }
-            }
-        }
+    if (isTv) {
+        TvHomeScreen(
+            onNavigateToLive = onNavigateToLiveTv,
+            onNavigateToMovies = onNavigateToMovies,
+            onNavigateToSeries = onNavigateToSeries,
+            onNavigateToFavorites = { onNavigateToSearch() },
+            onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings,
+            onNavigateToTrending = onNavigateToTrending,
+            onNavigateToContinueWatching = onNavigateToContinueWatching,
+            viewModel = viewModel
+        )
+    } else {
+        MobileHomeScreenContent(
+            onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings,
+            onNavigateToLiveTv = onNavigateToLiveTv,
+            onNavigateToMovies = onNavigateToMovies,
+            onNavigateToSeries = onNavigateToSeries,
+            onNavigateToTrending = onNavigateToTrending,
+            onNavigateToDownloads = onNavigateToDownloads,
+            onNavigateToContinueWatching = onNavigateToContinueWatching,
+            viewModel = viewModel
+        )
     }
+}
 
-    LaunchedEffect(Unit) {
-        FirebaseCrashlytics.getInstance().log("Entering Full Home Screen (isTv=$isTv)")
-        while (true) {
-            currentTime.value = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            delay(60000)
-        }
-    }
+@Composable
+private fun MobileHomeScreenContent(
+    onNavigateToSearch: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToLiveTv: () -> Unit,
+    onNavigateToMovies: () -> Unit,
+    onNavigateToSeries: () -> Unit,
+    onNavigateToTrending: () -> Unit,
+    onNavigateToDownloads: () -> Unit,
+    onNavigateToContinueWatching: () -> Unit,
+    viewModel: DashboardViewModel
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var showExitDialog by remember { mutableStateOf(false) }
 
     BackHandler {
         showExitDialog = true
     }
 
     if (showExitDialog) {
-        ExitConfirmationDialog(
+        TvExitDialog(
             onConfirm = { activity?.finish() },
             onDismiss = { showExitDialog = false }
         )
     }
 
-    AppBackground {
-        Column(modifier = Modifier.fillMaxSize()) {
-            HomeTopNavBar(
-                currentTime = currentTime.value,
-                onNavigateToSearch = onNavigateToSearch,
-                onNavigateToSettings = onNavigateToSettings,
-                onNavigateToLiveTv = onNavigateToLiveTv,
-                onNavigateToMovies = onNavigateToMovies,
-                onNavigateToSeries = onNavigateToSeries,
-                homeNavFocusRequester = homeNavFocusRequester,
-                onHomeNavFocused = { lastFocusedIndex = HomeFocusIndex.NAV }
-            )
+    val uiState by viewModel.uiState.collectAsState()
+    val scrollState = rememberLazyListState()
 
-            val lastWatched = uiState.continueWatching.firstOrNull()
-            val continueDesc = if (lastWatched != null) {
-                if (lastWatched.type == "series" || lastWatched.type == "series_episode") {
-                    " — S${lastWatched.seasonNumber} · E${lastWatched.episodeNumber}, ${lastWatched.name}"
-                } else lastWatched.name
-            } else stringResource(R.string.home_history_empty)
-            val continueProgress = lastWatched?.let { if (it.durationMs > 0) it.lastPositionMs.toFloat() / it.durationMs.toFloat() else 0f }
+    // --- MOBILE HERO POOL SELECTION & AUTO-SHUFFLE ---
+    val eligibleHeroItems = remember(uiState.recentlyAdded, uiState.trendingMovies, uiState.continueWatching) {
+        val candidates = (uiState.recentlyAdded + uiState.trendingMovies + uiState.continueWatching)
+            .mapNotNull { it.toMobileHeroDetails() }
 
-            val trendingItems = uiState.trendingMovies.ifEmpty { uiState.trendingSeries }
+        val enriched = candidates.filter { item ->
+            val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
+            val hasPlot = !item.overview.isNullOrBlank() && item.overview.length > 15
+            hasBackdrop && hasPlot
+        }.distinctBy { it.cleanTitle }
 
-            val trendingCardHeightFraction = if (isTv) 0.85f else 0.97f
+        if (enriched.isNotEmpty()) enriched.shuffled() else candidates.distinctBy { it.cleanTitle }.shuffled()
+    }
 
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TrendingHeroCard(
-                    items = trendingItems,
-                    onClick = onNavigateToTrending,
-                    modifier = Modifier
-                        .weight(0.65f)
-                        .fillMaxHeight(trendingCardHeightFraction)
-                        .focusRequester(trendingFocusRequester)
-                        .onFocusChanged { if (it.isFocused) lastFocusedIndex = HomeFocusIndex.TRENDING }
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(0.35f)
-                        .fillMaxHeight(0.85f),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    HomeHeroCard(
-                        title = stringResource(R.string.home_continue_watching),
-                        description = continueDesc,
-                        backgroundUrl = lastWatched?.backdropUrl ?: lastWatched?.posterUrl,
-                        accentColor = Color(0xFFFF4500),
-                        onClick = onNavigateToContinueWatching,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .focusRequester(continueFocusRequester)
-                            .onFocusChanged { if (it.isFocused) lastFocusedIndex = HomeFocusIndex.CONTINUE },
-                        progress = continueProgress
-                    )
-                    HomeHeroCard(
-                        title = stringResource(R.string.home_downloads),
-                        description = stringResource(R.string.home_downloads_desc),
-                        backgroundUrl = uiState.latestDownloadPoster,
-                        accentColor = Color(0xFF00BFFF),
-                        onClick = onNavigateToDownloads,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .alpha(if (uiState.downloadsCount == 0) 0.7f else 1f)
-                            .focusRequester(downloadsFocusRequester)
-                            .onFocusChanged { if (it.isFocused) lastFocusedIndex = HomeFocusIndex.DOWNLOADS },
-                        badgeLabel = if (uiState.completedDownloadsCount > 0) "${uiState.completedDownloadsCount} ${stringResource(R.string.home_downloads_ready)}" else null
-                    )
-                }
-            }
-        }
+    var currentHeroIndex by remember { mutableIntStateOf(0) }
 
-        uiState.providerHealth.expirationDate?.let { expiryMs ->
-            val date = remember(expiryMs) { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(expiryMs)) }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(HomeSpacing.xl)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.home_plan_ends), color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = date, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
+    LaunchedEffect(eligibleHeroItems) {
+        if (eligibleHeroItems.isNotEmpty()) {
+            while (isActive) {
+                delay(10000) // 10 seconds auto-shuffle on mobile
+                currentHeroIndex = (currentHeroIndex + 1) % eligibleHeroItems.size
             }
         }
     }
-}
 
-@Composable
-private fun HomeTopNavBar(
-    currentTime: String,
-    onNavigateToSearch: () -> Unit,
-    onNavigateToSettings: () -> Unit,
-    onNavigateToLiveTv: () -> Unit,
-    onNavigateToMovies: () -> Unit,
-    onNavigateToSeries: () -> Unit,
-    homeNavFocusRequester: FocusRequester,
-    onHomeNavFocused: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 24.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ArenaLiveLogo(textSize = 22.sp)
-
-        Spacer(modifier = Modifier.width(48.dp))
-
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NavTabButton(
-                label = stringResource(R.string.nav_home), 
-                isActive = true, 
-                onClick = {},
-                modifier = Modifier.focusRequester(homeNavFocusRequester).onFocusChanged { if (it.isFocused) onHomeNavFocused() }
-            )
-            NavTabButton(label = stringResource(R.string.nav_live_tv), isActive = false, onClick = onNavigateToLiveTv)
-            NavTabButton(label = stringResource(R.string.nav_movies), isActive = false, onClick = onNavigateToMovies)
-            NavTabButton(label = stringResource(R.string.nav_series), isActive = false, onClick = onNavigateToSeries)
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HomeRoundIconButton(icon = Icons.Default.Search, contentDescription = "Search", onClick = onNavigateToSearch)
-            HomeRoundIconButton(icon = Icons.Default.Tune, contentDescription = "Settings", onClick = onNavigateToSettings)
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Text(
-                text = currentTime,
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-        }
+    val currentHero = remember(eligibleHeroItems, currentHeroIndex) {
+        eligibleHeroItems.getOrNull(currentHeroIndex)
     }
-}
 
-@Composable
-private fun HomeRoundIconButton(
-    icon: ImageVector,
-    contentDescription: String?,
-    onClick: () -> Unit,
-    isActive: Boolean = false
-) {
-    val isTv = LocalContext.current.isTelevisionDevice()
-    var isFocused by remember { mutableStateOf(false) }
-
-    if (isTv) {
-        TvSurface(
-            onClick = onClick,
-            modifier = Modifier
-                .size(40.dp)
-                .onFocusChanged { isFocused = it.isFocused },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
-                focusedContainerColor = Color.White,
-                pressedContainerColor = Color.White
-            ),
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            border = ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent)),
-                focusedBorder = Border(BorderStroke(2.dp, Color.White))
-            )
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    icon,
-                    contentDescription = contentDescription,
-                    tint = if (isFocused) Color.Black else Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    } else {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.size(40.dp).background(if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f), CircleShape)
-        ) {
-            Icon(
-                icon,
-                contentDescription = contentDescription,
-                tint = if (isActive) AppColors.ArenaOrange else Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+    val isTopScrolled = remember {
+        derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
-}
 
-@Composable
-fun HomeHeroCard(
-    title: String,
-    description: String,
-    accentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    backgroundUrl: String? = null,
-    progress: Float? = null,
-    badgeLabel: String? = null
-) {
-    val isTv = LocalContext.current.isTelevisionDevice()
-    val focusRequester = remember { FocusRequester() }
-    var isFocused by remember { mutableStateOf(false) }
-    val shape = remember { RoundedCornerShape(HomeCardRadius) }
-
-    if (isTv) {
-        TvSurface(
-            onClick = onClick,
-            modifier = modifier
-                .focusRequester(focusRequester)
-                .onFocusChanged { isFocused = it.isFocused },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-            shape = ClickableSurfaceDefaults.shape(shape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent
-            ),
-            border = ClickableSurfaceDefaults.border(
-                border = Border.None,
-                focusedBorder = Border.None
-            )
-        ) {
-            HomeHeroCardContent(title, description, backgroundUrl, accentColor, isFocused, progress, badgeLabel, shape)
-        }
-    } else {
-        val interactionSource = remember { MutableInteractionSource() }
-        val isPressed by interactionSource.collectIsPressedAsState()
-        Surface(
-            onClick = onClick,
-            interactionSource = interactionSource,
-            modifier = modifier,
-            color = Color.Transparent,
-            shape = shape
-        ) {
-            HomeHeroCardContent(title, description, backgroundUrl, accentColor, isPressed, progress, badgeLabel, shape)
-        }
-    }
-}
-
-@Composable
-private fun HomeHeroCardContent(
-    title: String,
-    description: String,
-    backgroundUrl: String?,
-    accentColor: Color,
-    isActive: Boolean,
-    progress: Float?,
-    badgeLabel: String?,
-    shape: RoundedCornerShape
-) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(shape)
-            .background(HomeCardBaseGradient)
-            .border(
-                width = 1.dp,
-                color = if (isActive) accentColor else Color.White.copy(alpha = 0.08f),
-                shape = shape
-            )
+            .background(MobileTheme.Background)
     ) {
-        if (backgroundUrl != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(backgroundUrl)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                alpha = if (isActive) 0.8f else 0.5f
-            )
-        }
-
+        // --- 1. HERO SPOTLIGHT BACKDROP CONTAINER (Upper ~38% viewport height) ---
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accentColor.copy(alpha = if (isActive) 0.38f else 0.22f), Color.Transparent),
-                            center = Offset(size.width, size.height),
-                            radius = size.width * 1.15f
-                        )
-                    )
-                }
-        )
-
-        if (badgeLabel != null) {
-            Surface(
-                color = accentColor,
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.align(Alignment.TopStart).padding(14.dp)
-            ) {
-                Text(
-                    text = badgeLabel,
-                    color = Color(0xFF14100A),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.Bottom
+                .fillMaxWidth()
+                .fillMaxHeight(0.38f)
+                .background(MobileTheme.Background)
         ) {
-            Text(
-                text = title.uppercase(),
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                lineHeight = 17.sp,
-                letterSpacing = (-0.1).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = description,
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (progress != null) {
-                Spacer(modifier = Modifier.height(10.dp))
+            currentHero?.let { hero ->
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
+                        .fillMaxWidth(0.62f)
+                        .fillMaxHeight()
+                        .align(Alignment.TopEnd)
                 ) {
+                    Crossfade(
+                        targetState = hero.backdropUrl ?: hero.posterUrl,
+                        animationSpec = tween(800),
+                        label = "mobileHeroFade"
+                    ) { imageUrl ->
+                        SubcomposeAsyncImage(
+                            model = imageUrl,
+                            contentDescription = hero.cleanTitle,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                            error = { ShimmerBox(Modifier.fillMaxSize()) }
+                        )
+                    }
+
+                    // Left-to-right vignette gradient
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progress.coerceIn(0f, 1f))
-                            .fillMaxHeight()
-                            .background(accentColor)
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        MobileTheme.Background,
+                                        Color(0x990B0E14),
+                                        Color.Transparent
+                                    ),
+                                    startX = 0f
+                                )
+                            )
+                    )
+
+                    // Bottom vertical fade
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color(0x990B0E14),
+                                        MobileTheme.Background
+                                    ),
+                                    startY = 60f
+                                )
+                            )
                     )
                 }
             }
-        }
-    }
-}
 
-@Composable
-fun TrendingHeroCard(
-    items: List<TrendingItem<*>>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isTv = LocalContext.current.isTelevisionDevice()
-    val focusRequester = remember { FocusRequester() }
-    var isFocused by remember { mutableStateOf(false) }
-    val shape = remember { RoundedCornerShape(HomeCardRadius) }
-
-    var index by remember(items) { mutableIntStateOf(0) }
-    LaunchedEffect(items) {
-        if (items.size <= 1) return@LaunchedEffect
-        while (true) {
-            delay(TrendingRotationInterval)
-            index = (index + 1) % items.size
-        }
-    }
-    val current = items.getOrNull(index)
-
-    if (isTv) {
-        TvSurface(
-            onClick = onClick,
-            modifier = modifier
-                .focusRequester(focusRequester)
-                .onFocusChanged { isFocused = it.isFocused },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-            shape = ClickableSurfaceDefaults.shape(shape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent
-            ),
-            border = ClickableSurfaceDefaults.border(
-                border = Border.None,
-                focusedBorder = Border.None
-            )
-        ) {
-            TrendingHeroCardContent(current, itemCount = items.size, currentIndex = index, isActive = isFocused, shape = shape)
-        }
-    } else {
-        val interactionSource = remember { MutableInteractionSource() }
-        val isPressed by interactionSource.collectIsPressedAsState()
-        Surface(
-            onClick = onClick,
-            interactionSource = interactionSource,
-            modifier = modifier,
-            color = Color.Transparent,
-            shape = shape
-        ) {
-            TrendingHeroCardContent(current, itemCount = items.size, currentIndex = index, isActive = isPressed, shape = shape)
-        }
-    }
-}
-
-@Composable
-private fun TrendingHeroCardContent(
-    item: TrendingItem<*>?,
-    itemCount: Int,
-    currentIndex: Int,
-    isActive: Boolean,
-    shape: RoundedCornerShape
-) {
-    val accentColor = Color(0xFFFF3D00)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(shape)
-            .background(HomeCardBaseGradient)
-            .border(
-                width = 1.dp,
-                color = if (isActive) accentColor else Color.White.copy(alpha = 0.08f),
-                shape = shape
-            )
-    ) {
-        Crossfade(targetState = item, animationSpec = tween(600), label = "trendingCardItem") { crossfadeItem ->
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (crossfadeItem != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(crossfadeItem.backdropUrl ?: crossfadeItem.posterUrl)
-                            .build(),
-                        contentDescription = crossfadeItem.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.88f))
-                            )
-                        )
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(accentColor.copy(alpha = 0.2f), Color.Transparent),
-                                    center = Offset(size.width, size.height),
-                                    radius = size.width * 0.75f 
-                                )
-                            )
-                        }
-                )
-
+            // Hero Left Column Text & Action Buttons
+            currentHero?.let { hero ->
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 28.dp, vertical = 26.dp),
-                    verticalArrangement = Arrangement.Bottom
+                        .fillMaxWidth(0.58f)
+                        .align(Alignment.CenterStart)
+                        .padding(start = 16.dp, top = 48.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Mobile Title
+                    Text(
+                        text = hero.cleanTitle,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.85f),
+                                offset = Offset(1f, 1f),
+                                blurRadius = 4f
+                            )
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Badges row
+                    MobileHeroBadges(hero = hero)
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Synopsis
+                    if (!hero.overview.isNullOrBlank()) {
                         Text(
-                            text = stringResource(R.string.home_trending_title),
-                            color = accentColor,
-                            fontWeight = FontWeight.Black,
+                            text = hero.overview,
+                            color = Color(0xFFC0C4CC),
                             fontSize = 11.sp,
-                            letterSpacing = 1.sp
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 15.sp
                         )
-                        if (itemCount > 1) {
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                repeat(itemCount.coerceAtMost(8)) { dotIndex ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (dotIndex == currentIndex) accentColor else Color.White.copy(alpha = 0.25f)
-                                            )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Touch Action Buttons
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MobilePrimaryButton(
+                            text = "تشغيل الآن",
+                            icon = Icons.Default.PlayArrow,
+                            onClick = {
+                                when (val item = hero.originalItem) {
+                                    is Movie -> { /* play */ }
+                                    is Series -> { /* play */ }
+                                }
+                            }
+                        )
+
+                        MobileSecondaryButton(
+                            text = "المزيد",
+                            icon = Icons.Default.Info,
+                            onClick = { onNavigateToTrending() }
+                        )
+                    }
+                }
+            }
+        }
+
+        // --- 2. MAIN SCROLLABLE CONTENT (Mobile LazyColumn) ---
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 220.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Row 1: "أضيف حديثاً" (Recently Added)
+            if (uiState.recentlyAdded.isNotEmpty()) {
+                item {
+                    MobileSectionHeader(title = "أضيف حديثاً") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(uiState.recentlyAdded, key = { _, m ->
+                                when (m) {
+                                    is Movie -> m.id
+                                    is Series -> m.id
+                                    else -> 0L
+                                }
+                            }) { _, item ->
+                                MobilePosterCard(item = item)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 2: "متابعة المشاهدة" (Continue Watching if not empty)
+            if (uiState.continueWatching.isNotEmpty()) {
+                item {
+                    MobileSectionHeader(title = "متابعة المشاهدة") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
+                                MobileContinueWatchingCard(
+                                    history = history,
+                                    onClick = onNavigateToContinueWatching
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 3: "التحميلات" (Downloads)
+            if (uiState.downloadsCount > 0) {
+                item {
+                    MobileSectionHeader(title = "التحميلات") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .height(64.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .clickable { onNavigateToDownloads() }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Download,
+                                    contentDescription = null,
+                                    tint = MobileTheme.PrimaryTeal,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "${uiState.downloadsCount} عناوين محملة",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "اضغط للفتح والتصفح",
+                                        color = MobileTheme.TextMuted,
+                                        fontSize = 11.sp
                                     )
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = crossfadeItem?.title ?: stringResource(R.string.home_trending_fallback),
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 22.sp,
-                        letterSpacing = (-0.3).sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    if (crossfadeItem != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.Star, null, tint = Color(0xFF9C27B0), modifier = Modifier.size(13.dp))
-                            Text(
-                                text = "%.1f".format(crossfadeItem.voteAverage),
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            crossfadeItem.releaseDate?.take(4)?.let { year ->
-                                Text(
-                                    text = "· $year",
-                                    color = Color.White.copy(alpha = 0.6f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+            // Row 4+: Dynamic Xtream Category Rows
+            itemsIndexed(uiState.categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+                if (categoryRow.items.isNotEmpty()) {
+                    MobileSectionHeader(title = categoryRow.categoryName) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(categoryRow.items) { _, item ->
+                                MobilePosterCard(item = item)
                             }
                         }
                     }
-
-                    if (!crossfadeItem?.overview.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(6.6.dp))
-                        Text(
-                            text = crossfadeItem!!.overview,
-                            color = Color.White.copy(alpha = 0.75f),
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
             }
+        }
+
+        // --- 3. MOBILE TOP NAVIGATION BAR ---
+        MobileTopBar(
+            activeTab = MobileNavTab.HOME,
+            isScrolled = !isTopScrolled.value,
+            onTabSelected = { tab ->
+                when (tab) {
+                    MobileNavTab.HOME -> {}
+                    MobileNavTab.LIVE -> onNavigateToLiveTv()
+                    MobileNavTab.MOVIES -> onNavigateToMovies()
+                    MobileNavTab.SERIES -> onNavigateToSeries()
+                    MobileNavTab.FAVORITES -> onNavigateToSearch()
+                    MobileNavTab.SEARCH -> onNavigateToSearch()
+                }
+            },
+            onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings
+        )
+    }
+}
+
+// ============================================================================
+// MOBILE HELPER COMPONENTS
+// ============================================================================
+
+@Composable
+private fun MobileHeroBadges(hero: MobileHeroDetails) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        hero.voteAverage?.let { rating ->
+            Surface(
+                color = MobileTheme.PrimaryTeal.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, MobileTheme.PrimaryTeal)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = MobileTheme.PrimaryTeal,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Text(
+                        text = String.format("%.1f", rating),
+                        color = MobileTheme.PrimaryTeal,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Surface(
+            color = Color.White.copy(alpha = 0.08f),
+            shape = RoundedCornerShape(3.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+        ) {
+            Text(
+                text = hero.qualityTag,
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+
+        hero.year?.let { yr ->
+            Text(
+                text = yr,
+                color = MobileTheme.TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
 
 @Composable
-fun ExitConfirmationDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+private fun MobileSectionHeader(
+    title: String,
+    content: @Composable () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_logout_confirm_title), fontWeight = FontWeight.Bold) },
-        text = { Text(stringResource(R.string.exit_confirm_msg)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.generic_yes), color = Color(0xFFEF5350), fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.generic_no), color = Color.White.copy(alpha = 0.6f))
-            }
-        },
-        shape = RoundedCornerShape(20.dp),
-        containerColor = Color(0xFF12151B),
-        titleContentColor = Color.White,
-        textContentColor = Color.White.copy(alpha = 0.7f)
-    )
+    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(14.dp)
+                    .background(MobileTheme.PrimaryTeal, RoundedCornerShape(2.dp))
+            )
+            Text(
+                text = title.uppercase(),
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            )
+        }
+        content()
+    }
+}
+
+@Composable
+private fun MobilePosterCard(item: Any) {
+    val posterUrl = when (item) {
+        is Movie -> item.streamIcon ?: item.backdropUrl
+        is Series -> item.cover ?: item.backdropUrl
+        is TrendingItem<*> -> item.posterUrl
+        else -> null
+    }
+
+    val rawTitle = when (item) {
+        is Movie -> item.name
+        is Series -> item.name
+        is TrendingItem<*> -> item.title
+        else -> ""
+    }
+
+    val cleanTitle = remember(rawTitle) { cleanStreamName(rawTitle) }
+
+    Box(
+        modifier = Modifier
+            .width(105.dp)
+            .aspectRatio(2f / 3f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { }
+    ) {
+        SubcomposeAsyncImage(
+            model = posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+    }
+}
+
+@Composable
+private fun MobileContinueWatchingCard(
+    history: PlaybackHistory,
+    onClick: () -> Unit
+) {
+    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+
+    Box(
+        modifier = Modifier
+            .width(180.dp)
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+    ) {
+        SubcomposeAsyncImage(
+            model = history.backdropUrl ?: history.posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.88f),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                    )
+                ),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            Text(
+                text = cleanTitle,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(6.dp)
+            )
+        }
+
+        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(3.dp),
+            color = MobileTheme.PrimaryTeal,
+            trackColor = Color.White.copy(alpha = 0.2f)
+        )
+    }
 }

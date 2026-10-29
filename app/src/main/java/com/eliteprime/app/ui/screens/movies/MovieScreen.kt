@@ -1,59 +1,96 @@
 package com.eliteprime.app.ui.screens.movies
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.eliteprime.app.R
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
+import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.Movie
-import com.eliteprime.app.player.PlayerViewMode
+import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.ui.components.*
-import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.util.FocusRestoration
+import com.eliteprime.app.ui.tv.screens.ShimmerBox
+import com.eliteprime.app.ui.components.TvExitDialog
+import com.eliteprime.app.ui.tv.screens.TvMovieScreen
+import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.*
+import kotlinx.coroutines.isActive
 
-private object VodSpacing {
-    val lg = 20.dp
-    val xs = 8.dp
-    val md = 8.dp
+private object MobileMovieTheme {
+    val Background = Color(0xFF0B0E14)
+    val PrimaryTeal = Color(0xFF00D2C4)
+    val AccentCyan = Color(0xFF00E5FF)
+    val TextWhite = Color(0xFFFFFFFF)
+    val TextMuted = Color(0xFFA0A5B5)
+    val CategoryChipBg = Color(0xFF1E2430)
 }
 
-private object VodPalette {
-    val paneFill = Color.Black.copy(alpha = 0.65f)
-    val paneBorder = AppColors.ArenaOrange.copy(alpha = 0.18f)
-    val hairline = Color.White.copy(alpha = 0.1f)
-    val textSecondary = Color.White.copy(alpha = 0.6f)
+private data class MobileMovieHeroDetails(
+    val id: Long,
+    val rawTitle: String,
+    val cleanTitle: String,
+    val overview: String?,
+    val backdropUrl: String?,
+    val posterUrl: String?,
+    val voteAverage: Double?,
+    val year: String?,
+    val genre: String?,
+    val qualityTag: String,
+    val ratingTag: String,
+    val movie: Movie
+)
+
+private fun Movie.toMobileHeroDetails(): MobileMovieHeroDetails {
+    val cleaned = cleanStreamName(name)
+    return MobileMovieHeroDetails(
+        id = id,
+        rawTitle = name,
+        cleanTitle = cleaned,
+        overview = plot,
+        backdropUrl = backdropUrl ?: streamIcon,
+        posterUrl = streamIcon ?: backdropUrl,
+        voteAverage = rating.takeIf { it > 0 },
+        year = releaseDate?.take(4),
+        genre = genre,
+        qualityTag = if (name.contains("4K", ignoreCase = true)) "4K" else "FHD",
+        ratingTag = "+16",
+        movie = this
+    )
 }
 
 @Composable
@@ -65,304 +102,710 @@ fun MovieScreen(
     onMovieClick: (Movie) -> Unit,
     viewModel: MovieViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val lastFocusedCategoryId by viewModel.lastFocusedCategoryId.collectAsState()
-    val lastFocusedItemId by viewModel.lastFocusedItemId.collectAsState()
-    val globalMode by viewModel.globalPlayerState.mode.collectAsState()
-    val currentTime = remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
-
-    val movieGridState = rememberLazyGridState()
     val context = LocalContext.current
     val isTv = context.isTelevisionDevice()
-    val movieFocusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
-    val topBarHomeFocusRequester = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
 
-    // Restore focus on resume — uses ViewModel-backed state via shared utility
-    FocusRestoration(
-        targetCategoryId = lastFocusedCategoryId,
-        targetItemId = lastFocusedItemId,
-        selectedCategory = uiState.selectedCategory,
-        onSelectCategory = { catId ->
-            uiState.categories.find { it.id == catId }?.let { viewModel.selectCategoryForRestore(it) }
-        },
-        categoryListState = null,
-        gridState = movieGridState,
-        categoryFocusRequesters = emptyMap<Long, FocusRequester>(),
-        itemFocusRequesters = movieFocusRequesters,
-        findItemIndex = { id -> uiState.filteredMovies.indexOfFirst { it.id == id } },
-        trigger = globalMode != PlayerViewMode.FULLSCREEN
-    )
-
-
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTime.value = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            delay(60000)
-        }
-    }
-
-    // Favorite add/remove confirm dialog
-    var movieToToggleFav by remember { mutableStateOf<Movie?>(null) }
-    if (movieToToggleFav != null) {
-        val target = movieToToggleFav!!
-        val isFav = target.isFavorite
-        AlertDialog(
-            onDismissRequest = { movieToToggleFav = null },
-            title = { Text(if (isFav) stringResource(R.string.fav_remove) else stringResource(R.string.fav_add), fontWeight = FontWeight.Bold) },
-            text = { Text(target.name) },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.toggleFavorite(target)
-                    movieToToggleFav = null
-                }) {
-                    Text(
-                        if (isFav) stringResource(R.string.generic_remove) else stringResource(R.string.fav_add),
-                        color = if (isFav) Color(0xFFEF5350) else AppColors.ArenaOrange,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { movieToToggleFav = null }) {
-                    Text(stringResource(R.string.generic_no), color = Color.White.copy(alpha = 0.6f))
-                }
-            },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = Color(0xFF12151B),
-            titleContentColor = Color.White,
-            textContentColor = Color.White.copy(alpha = 0.7f)
+    if (isTv) {
+        TvMovieScreen(
+            onBack = onBack,
+            onMovieClick = onMovieClick,
+            onNavigateToLive = onNavigateToLiveTv,
+            onNavigateToSeries = onNavigateToSeries,
+            onNavigateToFavorites = onNavigateToSearch,
+            onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSearch,
+            viewModel = viewModel
         )
-    }
-
-    // Continue Watching remove confirm dialog
-    var movieToRemove by remember { mutableStateOf<Movie?>(null) }
-    if (movieToRemove != null) {
-        val target = movieToRemove!!
-        AlertDialog(
-            onDismissRequest = { movieToRemove = null },
-            title = { Text(stringResource(R.string.history_remove_title), fontWeight = FontWeight.Bold) },
-            text = { Text(target.name) },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.removeFromHistory(target)
-                    movieToRemove = null
-                }) {
-                    Text(stringResource(R.string.generic_remove), color = Color(0xFFEF5350), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { movieToRemove = null }) {
-                    Text(stringResource(R.string.generic_no), color = Color.White.copy(alpha = 0.6f))
-                }
-            },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = Color(0xFF12151B),
-            titleContentColor = Color.White,
-            textContentColor = Color.White.copy(alpha = 0.7f)
+    } else {
+        MobileMovieScreenContent(
+            onBack = onBack,
+            onNavigateToSearch = onNavigateToSearch,
+            onNavigateToLiveTv = onNavigateToLiveTv,
+            onNavigateToSeries = onNavigateToSeries,
+            onMovieClick = onMovieClick,
+            viewModel = viewModel
         )
-    }
-
-    AppBackground {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top Nav Bar (Optional on TV if Sidebar is used, but kept for Mobile/Tablet)
-            VodTopNavBar(
-                currentTime = currentTime.value,
-                title = stringResource(R.string.nav_movies).uppercase(),
-                onBack = onBack,
-                onNavigateToSearch = onNavigateToSearch,
-                onNavigateToLiveTv = onNavigateToLiveTv,
-                onNavigateToSeries = onNavigateToSeries
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = VodSpacing.lg, vertical = VodSpacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(VodSpacing.lg)
-            ) {
-                // --- Pane 1: Categories ---
-                VodPaneSurface(modifier = Modifier.weight(0.3f)) {
-                    Column {
-                        VodPaneHeader(title = stringResource(R.string.generic_groups))
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                        ) {
-                            items(uiState.categories) { category ->
-                                LaunchedEffect(category.id) { viewModel.loadCategoryCount(category) }
-                                CategoryTab(
-                                    category = category,
-                                    count = uiState.categoryCounts[category.id],
-                                    isSelected = category.id == uiState.selectedCategory?.id,
-                                    onClick = { viewModel.selectCategory(category); viewModel.recordFocusedCategory(category.id); scope.launch { movieGridState.scrollToItem(0) } }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // --- Pane 2: Content Grid ---
-                VodPaneSurface(modifier = Modifier.weight(0.7f)) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        VodPaneHeader(title = uiState.selectedCategory?.categoryName ?: stringResource(R.string.nav_movies).uppercase())
-                        LazyVerticalGrid(
-                            state = movieGridState,
-                            columns = GridCells.Fixed(5),
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(VodSpacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(VodSpacing.md),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            itemsIndexed(uiState.filteredMovies.distinctBy { it.id }, key = { _, m -> m.id }) { index, movie ->
-                                if (index >= uiState.filteredMovies.size - 12) {
-                                    SideEffect {
-                                        viewModel.loadMore()
-                                    }
-                                }
-                                val focusRequester = movieFocusRequesters.getOrPut(movie.id) { FocusRequester() }
-                                VodPosterCard(
-                                    movie = movie,
-                                    modifier = Modifier
-                                        .focusRequester(focusRequester)
-                                        .onFocusChanged { 
-                                            if (it.isFocused) {
-                                                viewModel.recordFocusedItem(movie.id)
-                                            }
-                                        },
-                                    onClick = { onMovieClick(movie) },
-                                    onLongClick = {
-                                        when (uiState.selectedCategory?.id) {
-                                            MovieViewModel.CAT_ID_CONTINUE -> movieToRemove = movie
-                                            else -> movieToToggleFav = movie
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
 @Composable
-private fun VodTopNavBar(
-    currentTime: String,
-    title: String,
+private fun MobileMovieScreenContent(
     onBack: () -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
-    onNavigateToSeries: () -> Unit
+    onNavigateToSeries: () -> Unit,
+    onMovieClick: (Movie) -> Unit,
+    viewModel: MovieViewModel
 ) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val context = LocalContext.current
+    val activity = context as? Activity
+    var showExitDialog by remember { mutableStateOf(false) }
+
+    BackHandler {
+        showExitDialog = true
+    }
+
+    if (showExitDialog) {
+        TvExitDialog(
+            onConfirm = { activity?.finish() },
+            onDismiss = { showExitDialog = false }
+        )
+    }
+
+    val scrollState = rememberLazyListState()
+    var showCategoriesPopup by remember { mutableStateOf(false) }
+
+    val recentlyAdded by viewModel.recentlyAddedMovies.collectAsState()
+    val topRated by viewModel.topRatedMovies.collectAsState()
+    val categoryRows by viewModel.movieCategoryRows.collectAsState()
+    val movieCategories by viewModel.movieCategories.collectAsState()
+    val continueWatching by viewModel.continueWatchingMovies.collectAsState()
+
+    // --- MOBILE HERO POOL ---
+    val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
+        val candidates = (recentlyAdded + topRated + categoryRows.flatMap { it.items })
+            .map { it.toMobileHeroDetails() }
+
+        val enriched = candidates.filter { item ->
+            val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
+            val hasPlot = !item.overview.isNullOrBlank() && item.overview.length > 15
+            hasBackdrop && hasPlot
+        }.distinctBy { it.cleanTitle }
+
+        if (enriched.isNotEmpty()) enriched.shuffled() else candidates.distinctBy { it.cleanTitle }.shuffled()
+    }
+
+    var currentHeroIndex by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(eligibleBannerItems) {
+        if (eligibleBannerItems.isNotEmpty()) {
+            while (isActive) {
+                delay(10000)
+                currentHeroIndex = (currentHeroIndex + 1) % eligibleBannerItems.size
+            }
+        }
+    }
+
+    val currentHero = remember(eligibleBannerItems, currentHeroIndex) {
+        eligibleBannerItems.getOrNull(currentHeroIndex)
+    }
+
+    val isTopScrolled = remember {
+        derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MobileMovieTheme.Background)
+    ) {
+        // --- 1. HERO SPOTLIGHT BACKDROP CONTAINER ---
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.38f)
+                .background(MobileMovieTheme.Background)
         ) {
-            ArenaLiveLogo(textSize = 20.sp)
+            currentHero?.let { hero ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.62f)
+                        .fillMaxHeight()
+                        .align(Alignment.TopEnd)
+                ) {
+                    Crossfade(
+                        targetState = hero.backdropUrl ?: hero.posterUrl,
+                        animationSpec = tween(800),
+                        label = "mobileMovieHeroFade"
+                    ) { imageUrl ->
+                        SubcomposeAsyncImage(
+                            model = imageUrl,
+                            contentDescription = hero.cleanTitle,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                            error = { ShimmerBox(Modifier.fillMaxSize()) }
+                        )
+                    }
 
-            Spacer(modifier = Modifier.width(32.dp))
+                    // Left-to-right vignette gradient
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        MobileMovieTheme.Background,
+                                        Color(0x990B0E14),
+                                        Color.Transparent
+                                    ),
+                                    startX = 0f
+                                )
+                            )
+                    )
 
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NavTabButton(label = stringResource(R.string.nav_home), isActive = false, onClick = onBack)
-                NavTabButton(label = stringResource(R.string.nav_live_tv), isActive = false, onClick = onNavigateToLiveTv)
-                NavTabButton(label = stringResource(R.string.nav_movies), isActive = true, onClick = {})
-                NavTabButton(label = stringResource(R.string.nav_series), isActive = false, onClick = onNavigateToSeries)
+                    // Bottom vertical fade
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color(0x990B0E14),
+                                        MobileMovieTheme.Background
+                                    ),
+                                    startY = 60f
+                                )
+                            )
+                    )
+                }
             }
 
-            VodRoundIconButton(
-                icon = Icons.Default.Search, 
-                contentDescription = stringResource(R.string.nav_search), 
-                onClick = onNavigateToSearch
-            )
+            // Hero Left Column Text & Action Buttons
+            currentHero?.let { hero ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.58f)
+                        .align(Alignment.CenterStart)
+                        .padding(start = 16.dp, top = 48.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.Start
+                ) {
+                    Text(
+                        text = hero.cleanTitle,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.85f),
+                                offset = Offset(1f, 1f),
+                                blurRadius = 4f
+                            )
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
 
-            Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-            Text(text = currentTime, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    MobileMovieHeroBadges(hero = hero)
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    if (!hero.overview.isNullOrBlank()) {
+                        Text(
+                            text = hero.overview,
+                            color = Color(0xFFC0C4CC),
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 15.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MobilePrimaryButton(
+                            text = "تشغيل الآن",
+                            icon = Icons.Default.PlayArrow,
+                            onClick = { onMovieClick(hero.movie) }
+                        )
+
+                        MobileSecondaryButton(
+                            text = "التفاصيل",
+                            icon = Icons.Default.Info,
+                            onClick = { onMovieClick(hero.movie) }
+                        )
+                    }
+                }
+            }
         }
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(VodPalette.hairline))
+
+        // --- 2. MAIN SCROLLABLE CONTENT (Mobile LazyColumn) ---
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 220.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Row 1: "باقات الأفلام"
+            if (movieCategories.isNotEmpty()) {
+                item {
+                    MobileTop10MovieCategoriesRow(
+                        categories = movieCategories,
+                        viewModel = viewModel,
+                        onCategoryClick = { catId, catName -> },
+                        onShowAllClick = { showCategoriesPopup = true }
+                    )
+                }
+            }
+
+            // Row 2: "أضيف حديثاً (أفلام)"
+            if (recentlyAdded.isNotEmpty()) {
+                item {
+                    MobileMovieSectionHeader(title = "أضيف حديثاً (أفلام)") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(recentlyAdded, key = { _, m -> m.id }) { _, movie ->
+                                MobileMoviePosterCard(movie = movie, onClick = { onMovieClick(movie) })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 3: "الأفلام الأكثر تقييماً"
+            if (topRated.isNotEmpty()) {
+                item {
+                    MobileMovieSectionHeader(title = "الأفلام الأكثر تقييماً") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(topRated, key = { _, m -> m.id }) { _, movie ->
+                                MobileMoviePosterCard(movie = movie, onClick = { onMovieClick(movie) })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 4: "متابعة المشاهدة"
+            if (continueWatching.isNotEmpty()) {
+                item {
+                    MobileMovieSectionHeader(title = "متابعة المشاهدة") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                                MobileMovieContinueCard(history = history, onClick = { })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 5+: Dynamic Xtream Movie Categories
+            itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+                if (categoryRow.items.isNotEmpty()) {
+                    MobileMovieSectionHeader(title = categoryRow.categoryName) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(categoryRow.items, key = { _, m -> m.id }) { _, movie ->
+                                MobileMoviePosterCard(movie = movie, onClick = { onMovieClick(movie) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- 3. MOBILE TOP BAR ---
+        MobileTopBar(
+            activeTab = MobileNavTab.MOVIES,
+            isScrolled = !isTopScrolled.value,
+            onTabSelected = { tab ->
+                when (tab) {
+                    MobileNavTab.HOME -> onBack()
+                    MobileNavTab.LIVE -> onNavigateToLiveTv()
+                    MobileNavTab.MOVIES -> {}
+                    MobileNavTab.SERIES -> onNavigateToSeries()
+                    MobileNavTab.FAVORITES -> onNavigateToSearch()
+                    MobileNavTab.SEARCH -> onNavigateToSearch()
+                }
+            },
+            onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSearch
+        )
+
+        // --- 4. POPUP CATEGORIES DIALOG ---
+        if (showCategoriesPopup) {
+            MobileCategoriesPopupDialog(
+                categories = movieCategories,
+                viewModel = viewModel,
+                onDismiss = { showCategoriesPopup = false },
+                onCategoryClick = { catId, catName -> }
+            )
+        }
+    }
+}
+
+// ============================================================================
+// MOBILE HELPER COMPONENTS FOR MOVIES
+// ============================================================================
+
+@Composable
+private fun MobileMovieHeroBadges(hero: MobileMovieHeroDetails) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        hero.voteAverage?.let { rating ->
+            Surface(
+                color = MobileMovieTheme.PrimaryTeal.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, MobileMovieTheme.PrimaryTeal)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = MobileMovieTheme.PrimaryTeal,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Text(
+                        text = String.format("%.1f", rating),
+                        color = MobileMovieTheme.PrimaryTeal,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Surface(
+            color = Color.White.copy(alpha = 0.08f),
+            shape = RoundedCornerShape(3.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+        ) {
+            Text(
+                text = hero.qualityTag,
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+
+        hero.year?.let { yr ->
+            Text(
+                text = yr,
+                color = MobileMovieTheme.TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
 @Composable
-private fun VodPaneSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(
-        modifier = modifier.fillMaxHeight(),
-        color = VodPalette.paneFill,
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, VodPalette.paneBorder)
-    ) {
+private fun MobileMovieSectionHeader(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(14.dp)
+                    .background(MobileMovieTheme.PrimaryTeal, RoundedCornerShape(2.dp))
+            )
+            Text(
+                text = title.uppercase(),
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            )
+        }
         content()
     }
 }
 
 @Composable
-private fun VodPaneHeader(title: String) {
-    Box(modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-        Text(text = title.uppercase(), color = VodPalette.textSecondary, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.2.sp)
+private fun MobileTop10MovieCategoriesRow(
+    categories: List<Category>,
+    viewModel: MovieViewModel,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
+    onShowAllClick: () -> Unit
+) {
+    val top10Categories = remember(categories) { categories.take(10) }
+
+    MobileMovieSectionHeader(title = "باقات الأفلام") {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
+                val count = remember(category.categoryId) {
+                    viewModel.getCategoryCount(category.categoryId)
+                }
+                val labelWithCount = if (count > 0) "${category.categoryName} ($count)" else category.categoryName
+
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable { onCategoryClick(category.categoryId, category.categoryName) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = labelWithCount,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            item {
+                Surface(
+                    onClick = onShowAllClick,
+                    modifier = Modifier.height(34.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MobileMovieTheme.PrimaryTeal.copy(alpha = 0.2f),
+                    border = BorderStroke(1.dp, MobileMovieTheme.PrimaryTeal)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "عرض الكل",
+                            color = MobileMovieTheme.PrimaryTeal,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = MobileMovieTheme.PrimaryTeal,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(VodPalette.hairline))
 }
 
 @Composable
-private fun VodRoundIconButton(
-    icon: ImageVector, 
-    contentDescription: String?, 
-    onClick: () -> Unit,
-    isActive: Boolean = false
-) {
-    val isTv = LocalContext.current.isTelevisionDevice()
-    var isFocused by remember { mutableStateOf(false) }
+private fun MobileMoviePosterCard(movie: Movie, onClick: () -> Unit) {
+    val cleanTitle = remember(movie.name) { cleanStreamName(movie.name) }
 
-    if (isTv) {
-        Surface(
-            onClick = onClick,
-            modifier = Modifier
-                .size(40.dp)
-                .onFocusChanged { isFocused = it.isFocused },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
-                focusedContainerColor = Color.White
-            ),
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            border = ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent)),
-                focusedBorder = Border(BorderStroke(2.dp, Color.White))
-            )
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    icon, 
-                    contentDescription = contentDescription, 
-                    tint = if (isFocused) Color.Black else if (isActive) Color.White else Color.White.copy(alpha = 0.8f), 
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    } else {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.size(40.dp).background(if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.35f),
-                CircleShape
-            )
-        ) {
-            Icon(
-                icon, 
-                contentDescription = contentDescription, 
-                tint = if (isActive) AppColors.ArenaOrange else Color.White, 
-                modifier = Modifier.size(20.dp)
-            )
-        }
+    Box(
+        modifier = Modifier
+            .width(105.dp)
+            .aspectRatio(2f / 3f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+    ) {
+        SubcomposeAsyncImage(
+            model = movie.streamIcon ?: movie.backdropUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
     }
 }
 
+@Composable
+private fun MobileMovieContinueCard(
+    history: PlaybackHistory,
+    onClick: () -> Unit
+) {
+    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
 
+    Box(
+        modifier = Modifier
+            .width(180.dp)
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+    ) {
+        SubcomposeAsyncImage(
+            model = history.backdropUrl ?: history.posterUrl,
+            contentDescription = cleanTitle,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.88f),
+            contentScale = ContentScale.Crop,
+            loading = { ShimmerBox(Modifier.fillMaxSize()) },
+            error = { ShimmerBox(Modifier.fillMaxSize()) }
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                    )
+                ),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            Text(
+                text = cleanTitle,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(6.dp)
+            )
+        }
+
+        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(3.dp),
+            color = MobileMovieTheme.PrimaryTeal,
+            trackColor = Color.White.copy(alpha = 0.2f)
+        )
+    }
+}
+
+@Composable
+private fun MobileCategoriesPopupDialog(
+    categories: List<Category>,
+    viewModel: MovieViewModel,
+    onDismiss: () -> Unit,
+    onCategoryClick: (categoryId: String, categoryName: String) -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF141820),
+            border = BorderStroke(1.dp, MobileMovieTheme.AccentCyan.copy(alpha = 0.5f)),
+            tonalElevation = 16.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "جميع باقات الأفلام",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${categories.size} باقة متاحة",
+                            color = MobileMovieTheme.TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(categories, key = { _, cat -> cat.id }) { _, category ->
+                        val count = remember(category.categoryId) {
+                            viewModel.getCategoryCount(category.categoryId)
+                        }
+
+                        Surface(
+                            onClick = {
+                                onDismiss()
+                                onCategoryClick(category.categoryId, category.categoryName)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.White.copy(alpha = 0.06f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = MobileMovieTheme.PrimaryTeal,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = category.categoryName,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (count > 0) {
+                                    Text(
+                                        text = "$count فيلم",
+                                        color = MobileMovieTheme.TextMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

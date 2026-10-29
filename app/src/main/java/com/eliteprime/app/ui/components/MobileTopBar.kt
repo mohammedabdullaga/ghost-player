@@ -1,0 +1,199 @@
+package com.eliteprime.app.ui.components
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+enum class MobileNavTab {
+    HOME,
+    LIVE,
+    MOVIES,
+    SERIES,
+    FAVORITES,
+    SEARCH
+}
+
+private object MobileNavTheme {
+    val TopBarFrosted = Color(0xF00B0E14)
+    val NeonCyan = Color(0xFF00E5FF)
+    val TextUnselected = Color(0xFF8E95A5)
+    val TextSelected = Color(0xFFFFFFFF)
+}
+
+@Composable
+fun MobileTopBar(
+    activeTab: MobileNavTab,
+    isScrolled: Boolean,
+    onTabSelected: (MobileNavTab) -> Unit,
+    onNavigateToSearch: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val backgroundColor = if (isScrolled) MobileNavTheme.TopBarFrosted else Color.Transparent
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp),
+        color = backgroundColor,
+        tonalElevation = if (isScrolled) 4.dp else 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Left: Logo
+            ArenaLiveLogo(modifier = Modifier.height(26.dp))
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Center: Scrollable Horizontal Navigation Tabs
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item {
+                    MobileNavTabItem(
+                        title = "الرئيسية",
+                        isSelected = activeTab == MobileNavTab.HOME,
+                        onSelect = { onTabSelected(MobileNavTab.HOME) }
+                    )
+                }
+                item {
+                    MobileNavTabItem(
+                        title = "البث المباشر",
+                        isSelected = activeTab == MobileNavTab.LIVE,
+                        onSelect = { onTabSelected(MobileNavTab.LIVE) }
+                    )
+                }
+                item {
+                    MobileNavTabItem(
+                        title = "الأفلام",
+                        isSelected = activeTab == MobileNavTab.MOVIES,
+                        onSelect = { onTabSelected(MobileNavTab.MOVIES) }
+                    )
+                }
+                item {
+                    MobileNavTabItem(
+                        title = "المسلسلات",
+                        isSelected = activeTab == MobileNavTab.SERIES,
+                        onSelect = { onTabSelected(MobileNavTab.SERIES) }
+                    )
+                }
+                item {
+                    MobileNavTabItem(
+                        title = "المفضلة",
+                        isSelected = activeTab == MobileNavTab.FAVORITES,
+                        onSelect = { onTabSelected(MobileNavTab.FAVORITES) }
+                    )
+                }
+            }
+
+            // Right: Actions (Search & Settings)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(
+                    onClick = onNavigateToSearch,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = MobileNavTheme.TextSelected,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onNavigateToSettings,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        tint = MobileNavTheme.TextSelected,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileNavTabItem(
+    title: String,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (isSelected) 28.dp else 0.dp,
+        animationSpec = tween(200),
+        label = "mobileUnderlineAnim"
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clickable { onSelect() }
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = title,
+            color = if (isSelected) MobileNavTheme.NeonCyan else MobileNavTheme.TextUnselected,
+            fontSize = 13.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+        )
+
+        Spacer(modifier = Modifier.height(3.dp))
+
+        // Neon Underline Indicator
+        Box(
+            modifier = Modifier
+                .height(2.5.dp)
+                .width(indicatorWidth)
+                .drawBehind {
+                    if (isSelected) {
+                        drawRoundRect(
+                            color = Color(0x6600E5FF),
+                            size = Size(size.width + 8.dp.toPx(), size.height + 4.dp.toPx()),
+                            topLeft = Offset(-4.dp.toPx(), -2.dp.toPx()),
+                            cornerRadius = CornerRadius(4.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF00E5FF),
+                            cornerRadius = CornerRadius(2.dp.toPx())
+                        )
+                    }
+                }
+        )
+    }
+}
