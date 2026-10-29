@@ -62,6 +62,8 @@ import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.tv.core.ArenaTopBar
+import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
+import com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton
 import com.eliteprime.app.ui.tv.core.TvNavTab
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.Job
@@ -439,17 +441,16 @@ fun TvHomeScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Streamlined Action Buttons Row
+                        // Streamlined Action Buttons Row (Neon Glassmorphism Style)
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
                             // Primary "تشغيل الآن" Button
-                            TvCompactButton(
+                            NeonPrimaryTvButton(
                                 text = "تشغيل الآن",
                                 icon = Icons.Default.PlayArrow,
-                                isPrimary = true,
                                 onClick = {
                                     when (val item = hero.originalItem) {
                                         is Movie -> onMovieClick(item)
@@ -464,10 +465,9 @@ fun TvHomeScreen(
                             )
 
                             // Secondary "المزيد من التفاصيل" Button
-                            TvCompactButton(
+                            NeonSecondaryTvButton(
                                 text = "المزيد من التفاصيل",
                                 icon = Icons.Default.Info,
-                                isPrimary = false,
                                 onClick = {
                                     when (val item = hero.originalItem) {
                                         is Movie -> onMovieClick(item)

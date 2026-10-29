@@ -73,6 +73,7 @@ import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.screens.movies.MovieCategoryRow
 import com.eliteprime.app.ui.screens.movies.MovieViewModel
 import com.eliteprime.app.ui.tv.core.ArenaTopBar
+import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
 import com.eliteprime.app.ui.tv.core.TvNavTab
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.Job
@@ -364,19 +365,19 @@ fun TvMovieScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Action Buttons
+                        // Action Buttons (Neon Glassmorphism Style)
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
-                            PrimaryTvButton(
+                            NeonPrimaryTvButton(
                                 text = "تشغيل الآن",
                                 icon = Icons.Default.PlayArrow,
                                 onClick = { onMovieClick(hero.movie) }
                             )
 
-                            SecondaryTvButton(
+                            com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton(
                                 text = "المزيد من التفاصيل",
                                 icon = Icons.Default.Info,
                                 onClick = { onMovieClick(hero.movie) }
