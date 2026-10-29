@@ -194,14 +194,14 @@ private fun MobileMovieScreenContent(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    // SINGLE SEQUENTIAL LAZYCOLUMN (No vertical absolute overlap)
+    // SINGLE SEQUENTIAL LAZYCOLUMN (Tight list spacing, no vertical overlap)
     LazyColumn(
         state = scrollState,
         modifier = Modifier
             .fillMaxSize()
             .background(MobileMovieTheme.Background),
         contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // 1. MOBILE TOP NAVIGATION BAR
         item {
@@ -226,19 +226,19 @@ private fun MobileMovieScreenContent(
             )
         }
 
-        // 2. HERO COMPACT SECTION (Strict 165dp Height - Mobile Landscape Fitted)
+        // 2. HERO COMPACT SECTION (210dp Height preserves 16:9 backdrop depth)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(165.dp)
+                    .height(210.dp)
                     .background(Color(0xFF0B0E14))
             ) {
                 currentHero?.let { hero ->
-                    // 1. BACKDROP IMAGE (Positioned to the Right/End, TopCenter alignment to preserve faces)
+                    // BACKDROP IMAGE LAYER (Right-aligned 75% width, expands cleanly)
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.68f)
+                            .fillMaxWidth(0.75f)
                             .fillMaxHeight()
                             .align(Alignment.CenterEnd)
                     ) {
@@ -246,13 +246,13 @@ private fun MobileMovieScreenContent(
                             model = hero.backdropUrl ?: hero.posterUrl,
                             contentDescription = hero.cleanTitle,
                             contentScale = ContentScale.Crop,
-                            alignment = Alignment.TopCenter, // Prioritizes faces/heads
+                            alignment = Alignment.Center,
                             modifier = Modifier.fillMaxSize(),
                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
                             error = { ShimmerBox(Modifier.fillMaxSize()) }
                         )
 
-                        // Mandatory Gradient 1: Smooth Left Fade
+                        // Horizontal Vignette: Deep black on left, fading to clear over the right
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -260,17 +260,17 @@ private fun MobileMovieScreenContent(
                                     Brush.horizontalGradient(
                                         colors = listOf(
                                             Color(0xFF0B0E14),
-                                            Color(0xEE0B0E14),
-                                            Color(0x880B0E14),
+                                            Color(0xF00B0E14),
+                                            Color(0x660B0E14),
                                             Color.Transparent
                                         ),
                                         startX = 0f,
-                                        endX = 400f
+                                        endX = 350f
                                     )
                                 )
                         )
 
-                        // Mandatory Gradient 2: Bottom Fade
+                        // Bottom Fade: Melts seamlessly into "أضيف حديثاً" shelf
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -278,42 +278,28 @@ private fun MobileMovieScreenContent(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color(0x880B0E14),
+                                            Color(0x990B0E14),
                                             Color(0xFF0B0E14)
-                                        )
-                                    )
-                                )
-                        )
-
-                        // Mandatory Gradient 3: Top Fade
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xCC0B0E14),
-                                            Color.Transparent
                                         ),
-                                        endY = 70f
+                                        startY = 90f
                                     )
                                 )
                         )
                     }
 
-                    // 2. HERO CONTENT COLUMN (Tight vertical stack)
+                    // FOREGROUND METADATA (Left-aligned, zero vertical gap)
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.52f)
+                            .fillMaxWidth(0.50f)
                             .align(Alignment.CenterStart)
-                            .padding(start = 20.dp, top = 4.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(start = 20.dp, top = 8.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = hero.cleanTitle,
                             style = TextStyle(
                                 color = Color.White,
-                                fontSize = 17.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 shadow = Shadow(
                                     color = Color.Black.copy(alpha = 0.85f),
@@ -333,14 +319,14 @@ private fun MobileMovieScreenContent(
                                 style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
                             )
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(top = 2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 4.dp)
                         ) {
                             MobilePrimaryButton(
                                 text = "تشغيل الآن",
@@ -359,24 +345,7 @@ private fun MobileMovieScreenContent(
             }
         }
 
-        // 3. ROW SPACER
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        // 4. "باقات الأفلام"
-        if (movieCategories.isNotEmpty()) {
-            item {
-                MobileTop10MovieCategoriesRow(
-                    categories = movieCategories,
-                    viewModel = viewModel,
-                    onCategoryClick = { catId, catName -> },
-                    onShowAllClick = { showCategoriesPopup = true }
-                )
-            }
-        }
-
-        // 5. "أضيف حديثاً (أفلام)" WITH TITLE TAGS
+        // 3. ROW 1 (IMMEDIATE FIRST SHELF BELOW HERO): "أضيف حديثاً (أفلام)"
         if (recentlyAdded.isNotEmpty()) {
             item {
                 MobileMovieSectionHeader(title = "أضيف حديثاً (أفلام)") {
@@ -396,6 +365,18 @@ private fun MobileMovieScreenContent(
                         }
                     }
                 }
+            }
+        }
+
+        // 4. ROW 2: "باقات الأفلام" (CATEGORY CHIPS ROW)
+        if (movieCategories.isNotEmpty()) {
+            item {
+                MobileTop10MovieCategoriesRow(
+                    categories = movieCategories,
+                    viewModel = viewModel,
+                    onCategoryClick = { catId, catName -> },
+                    onShowAllClick = { showCategoriesPopup = true }
+                )
             }
         }
 
