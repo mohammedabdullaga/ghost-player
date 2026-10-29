@@ -369,10 +369,10 @@ fun TvMovieScreen(
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
-            // ITEM 3: MOVIE CATEGORIES ROW (باقات الأفلام - FIXED 7 SLOTS PAGINATED ROW)
+            // ITEM 3: MOVIE CATEGORIES ROW (باقات الأفلام - SMOOTH SCROLLABLE LAZYROW)
             if (movieCategories.isNotEmpty()) {
                 item {
-                    Fixed7SlotCategoryRow(
+                    SmoothScrollableMovieCategoriesRow(
                         categories = movieCategories,
                         onCategoryClick = onCategoryClick
                     )
@@ -446,131 +446,29 @@ fun TvMovieScreen(
 }
 
 // ============================================================================
-// FIXED 7-SLOT PAGINATED MOVIE CATEGORIES ROW (STATIC DISPLAY)
+// MOVIE CATEGORIES ROW (باقات الأفلام - SMOOTH HORIZONTAL LAZYROW)
 // ============================================================================
 
 @Composable
-private fun Fixed7SlotCategoryRow(
+private fun SmoothScrollableMovieCategoriesRow(
     categories: List<Category>,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit
 ) {
-    var currentPage by remember { mutableIntStateOf(0) }
-    val PAGE_SIZE = 7
-
-    val totalPages = (categories.size + PAGE_SIZE - 1) / PAGE_SIZE
-    val safePage = currentPage.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
-
-    // 7 Permanent FocusRequesters that persist across page changes
-    val slotFocusRequesters = remember { List(PAGE_SIZE) { FocusRequester() } }
-
-    val pageCategories = remember(categories, safePage) {
-        val start = safePage * PAGE_SIZE
-        val end = (start + PAGE_SIZE).coerceAtMost(categories.size)
-        if (start in categories.indices) categories.subList(start, end) else emptyList()
-    }
-
-    val layoutDirection = LocalLayoutDirection.current
-    val isRtl = layoutDirection == LayoutDirection.Rtl
-
     TvContentRowSection(
-        title = if (totalPages > 1) "باقات الأفلام (${safePage + 1}/$totalPages)" else "باقات الأفلام"
+        title = "باقات الأفلام (${categories.size})"
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 54.dp, end = 54.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 54.dp, end = 54.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Previous Page Button (if page > 0)
-            if (safePage > 0) {
-                var isPrevFocused by remember { mutableStateOf(false) }
-                TvSurfaceCard(
+            itemsIndexed(categories, key = { _, cat -> cat.id }) { _, category ->
+                MovieCategoryChipCard(
+                    categoryName = category.categoryName,
                     onClick = {
-                        if (safePage > 0) {
-                            currentPage--
-                            try { slotFocusRequesters[0].requestFocus() } catch (_: Exception) {}
-                        }
-                    },
-                    modifier = Modifier
-                        .onFocusChanged { isPrevFocused = it.isFocused }
-                        .height(42.dp),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (isPrevFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
-                        focusedContainerColor = MovieTheme.PrimaryTeal
-                    )
-                ) {
-                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Text("◀", color = if (isPrevFocused) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        onCategoryClick(category.categoryId, category.categoryName)
                     }
-                }
-            }
-
-            // Fixed 7 Slots
-            for (slotIndex in 0 until PAGE_SIZE) {
-                val category = pageCategories.getOrNull(slotIndex)
-                val focusRequester = slotFocusRequesters[slotIndex]
-
-                if (category != null) {
-                    val isFirstSlot = slotIndex == 0
-                    val isLastSlot = slotIndex == pageCategories.size - 1
-
-                    MovieCategoryChipCard(
-                        categoryName = category.categoryName,
-                        focusRequester = focusRequester,
-                        onPreviewKeyEvent = { keyEvent ->
-                            if (keyEvent.type == KeyEventType.KeyDown) {
-                                val isRightKey = keyEvent.key == Key.DirectionRight
-                                val isLeftKey = keyEvent.key == Key.DirectionLeft
-
-                                val isNextTrigger = if (isRtl) isLeftKey else isRightKey
-                                val isPrevTrigger = if (isRtl) isRightKey else isLeftKey
-
-                                if (isLastSlot && isNextTrigger && safePage < totalPages - 1) {
-                                    currentPage++
-                                    try { slotFocusRequesters[0].requestFocus() } catch (_: Exception) {}
-                                    return@MovieCategoryChipCard true
-                                }
-
-                                if (isFirstSlot && isPrevTrigger && safePage > 0) {
-                                    currentPage--
-                                    try { slotFocusRequesters[(pageCategories.size - 1).coerceAtLeast(0)].requestFocus() } catch (_: Exception) {}
-                                    return@MovieCategoryChipCard true
-                                }
-                            }
-                            false
-                        },
-                        onClick = {
-                            onCategoryClick(category.categoryId, category.categoryName)
-                        }
-                    )
-                }
-            }
-
-            // Next Page Button (if page < totalPages - 1)
-            if (safePage < totalPages - 1) {
-                var isNextFocused by remember { mutableStateOf(false) }
-                TvSurfaceCard(
-                    onClick = {
-                        if (safePage < totalPages - 1) {
-                            currentPage++
-                            try { slotFocusRequesters[0].requestFocus() } catch (_: Exception) {}
-                        }
-                    },
-                    modifier = Modifier
-                        .onFocusChanged { isNextFocused = it.isFocused }
-                        .height(42.dp),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (isNextFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
-                        focusedContainerColor = MovieTheme.PrimaryTeal
-                    )
-                ) {
-                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Text("▶", color = if (isNextFocused) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                )
             }
         }
     }
