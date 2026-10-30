@@ -79,9 +79,8 @@ fun MobileLiveTvScreen(
 ) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-    val isTelevision = LocalContext.current.isTelevisionDevice()
 
-    if (!isTelevision && isPortrait) {
+    if (isPortrait) {
         MobilePortraitLiveScreen(
             viewModel = viewModel,
             onNavigate = { route ->

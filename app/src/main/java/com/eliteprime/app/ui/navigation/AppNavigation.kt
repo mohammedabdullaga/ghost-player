@@ -103,9 +103,14 @@ fun AppNavigation(
         }
     }
 
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showMobileShell = !isTv && currentRoute != null && currentRoute != "login" && currentRoute != "hub"
+    val showMobileShell = isPortrait && currentRoute != null && currentRoute != "login" && currentRoute != "hub"
 
     val navGraphBuilder: NavGraphBuilder.() -> Unit = {
         composable("login") {
@@ -287,11 +292,6 @@ fun AppNavigation(
             )
         }
     }
-
-    val context = LocalContext.current
-    val activity = context as? Activity
-    val configuration = LocalConfiguration.current
-    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     val hideTopBar = currentRoute == "live" || currentRoute?.startsWith("movie_details") == true || currentRoute?.startsWith("series_details") == true
 

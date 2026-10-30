@@ -83,7 +83,7 @@ fun SeriesDetailsScreen(
     val favAddedMsg = stringResource(R.string.fav_added)
     val favRemovedMsg = stringResource(R.string.fav_removed)
 
-    if (!isTv && isPortrait && series != null) {
+    if (isPortrait && series != null) {
         MobilePortraitSeriesDetailScreen(
             series = series!!,
             resumeEpisode = resumeEpisode,

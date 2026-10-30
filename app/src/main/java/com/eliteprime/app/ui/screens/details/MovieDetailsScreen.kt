@@ -66,7 +66,7 @@ fun MovieDetailsScreen(
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-    if (!isTv && isPortrait && movie != null) {
+    if (isPortrait && movie != null) {
         MobilePortraitMovieDetailScreen(
             movie = movie!!,
             relatedMovies = relatedMovies,
