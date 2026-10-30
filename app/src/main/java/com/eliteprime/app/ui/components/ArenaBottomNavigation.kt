@@ -1,12 +1,19 @@
 package com.eliteprime.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -23,8 +30,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import com.eliteprime.app.data.local.entity.XtreamAccount
+import com.eliteprime.app.data.local.entity.XtreamAccount_
+import dagger.hilt.android.lifecycle.HiltViewModel
+import io.objectbox.BoxStore
+import io.objectbox.kotlin.flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
 
 sealed class BottomNavScreen(val route: String, val title: String, val icon: ImageVector) {
     object Home : BottomNavScreen("home", "الرئيسية", Icons.Rounded.Home)
@@ -100,24 +124,53 @@ fun ArenaBottomNavigation(
     }
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class BottomNavViewModel @Inject constructor(
+    boxStore: BoxStore
+) : ViewModel() {
+    val activeAccount = boxStore.boxFor(XtreamAccount::class.java)
+        .query()
+        .equal(XtreamAccount_.isActive, true)
+        .build()
+        .flow()
+        .map { it.firstOrNull() }
+        .flowOn(Dispatchers.IO)
+}
+
 @Composable
 fun ArenaBottomNavigationBar(
     currentRoute: String,
     onNavigate: (String) -> Unit,
     onToggleOrientation: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewModel: BottomNavViewModel = hiltViewModel()
 ) {
+    val activeAccount by viewModel.activeAccount.collectAsState(initial = null)
+    var showMoreDialog by remember { mutableStateOf(false) }
+
+    if (showMoreDialog) {
+        ArenaSideMenuDialog(
+            account = activeAccount,
+            onDismiss = { showMoreDialog = false },
+            onNavigate = onNavigate,
+            onToggleOrientation = onToggleOrientation
+        )
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp), // Strictly locked height
-        color = Color(0xF20B0E14),
-        tonalElevation = 4.dp
+            .height(66.dp)
+            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
+        color = Color(0xF70E121A),
+        border = BorderStroke(1.dp, Color(0x1AFFFFFF)),
+        tonalElevation = 8.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -125,50 +178,366 @@ fun ArenaBottomNavigationBar(
                 Triple("home", Icons.Rounded.Home, "الرئيسية"),
                 Triple("live", Icons.Rounded.LiveTv, "مباشر"),
                 Triple("movies", Icons.Rounded.Movie, "أفلام"),
-                Triple("series", Icons.Rounded.Tv, "مسلسلات"),
-                Triple("favorites", Icons.Rounded.Favorite, "المفضلة")
+                Triple("series", Icons.Rounded.Tv, "مسلسلات")
             )
 
             tabs.forEach { (route, icon, label) ->
                 val isSelected = currentRoute == route
-                IconButton(
-                    onClick = { onNavigate(route) },
-                    modifier = Modifier.size(40.dp)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onNavigate(route) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) Color(0x2600E5FF) else Color.Transparent)
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (isSelected) Color(0xFF00E5FF) else Color(0x66FFFFFF),
-                            modifier = Modifier.size(20.dp)
+                            tint = if (isSelected) Color(0xFF00E5FF) else Color(0xFF8E95A5),
+                            modifier = Modifier.size(22.dp)
                         )
-                        if (isSelected) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(3.5.dp)
-                                    .background(Color(0xFF00E5FF), CircleShape)
-                            )
-                        }
                     }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) Color(0xFF00E5FF) else Color(0xFF8E95A5),
+                        maxLines = 1
+                    )
                 }
             }
 
-            // Orientation toggle action
-            IconButton(
-                onClick = onToggleOrientation,
+            // 5th Tab: 3-dots "المزيد" (More) button opening side popup
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showMoreDialog = true },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (showMoreDialog) Color(0x2600E5FF) else Color.Transparent)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "المزيد",
+                        tint = if (showMoreDialog) Color(0xFF00E5FF) else Color(0xFF8E95A5),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "المزيد",
+                    fontSize = 10.sp,
+                    fontWeight = if (showMoreDialog) FontWeight.Bold else FontWeight.Medium,
+                    color = if (showMoreDialog) Color(0xFF00E5FF) else Color(0xFF8E95A5),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ArenaSideMenuDialog(
+    account: XtreamAccount?,
+    onDismiss: () -> Unit,
+    onNavigate: (String) -> Unit,
+    onToggleOrientation: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() },
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(310.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { /* absorb clicks */ },
+                shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
+                color = Color(0xFF0F141E),
+                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+                tonalElevation = 12.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 18.dp, vertical = 24.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    // Header: Title & Close Button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "المزيد",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "إغلاق",
+                                tint = Color(0xFFA0A5B5),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // 1. User Xtream Info Card
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF141C29),
+                        border = BorderStroke(1.dp, Color(0x3300E5FF)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            // User row & active badge
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .background(Color(0x2600E5FF), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = Color(0xFF00E5FF),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = account?.username?.ifBlank { account.name } ?: "حساب Xtream",
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "معلومات الاشتراك",
+                                            color = Color(0xFFA0A5B5),
+                                            fontSize = 10.5.sp
+                                        )
+                                    }
+                                }
+
+                                val isActive = account?.status.equals("Active", ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .background(if (isActive) Color(0x2200E676) else Color(0x22FFA726), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (isActive) "نشط" else (account?.status ?: "نشط"),
+                                        color = if (isActive) Color(0xFF00E676) else Color(0xFFFFA726),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = Color(0x1AFFFFFF), thickness = 0.8.dp)
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Expiration date
+                            val expiryText = account?.expiryDate?.let {
+                                SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(it))
+                            } ?: "غير محدد"
+                            SideInfoRow(label = "تاريخ الانتهاء", value = expiryText)
+
+                            // Connections
+                            val connectionsText = "${account?.maxConnections ?: 1} جهاز متزامن"
+                            SideInfoRow(label = "عدد الاتصالات", value = connectionsText)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    Text(
+                        text = "الوصول السريع",
+                        color = Color(0xFFA0A5B5),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 2. Action Items
+                    SideMenuItem(
+                        icon = Icons.Rounded.Favorite,
+                        iconTint = Color(0xFFFF5252),
+                        title = "المفضلة",
+                        subtitle = "قنواتك وأفلامك المفضلة",
+                        onClick = {
+                            onDismiss()
+                            onNavigate("favorites")
+                        }
+                    )
+
+                    SideMenuItem(
+                        icon = Icons.Default.Download,
+                        iconTint = Color(0xFF00E5FF),
+                        title = "التنزيلات",
+                        subtitle = "المحتوى المحفوظ بدون إنترنت",
+                        onClick = {
+                            onDismiss()
+                            onNavigate("downloads")
+                        }
+                    )
+
+                    SideMenuItem(
+                        icon = Icons.Default.Settings,
+                        iconTint = Color(0xFF00E5FF),
+                        title = "الإعدادات",
+                        subtitle = "تخصيص المشغل وتفضيلات العرض",
+                        onClick = {
+                            onDismiss()
+                            onNavigate("settings")
+                        }
+                    )
+
+                    SideMenuItem(
+                        icon = Icons.Default.ScreenRotation,
+                        iconTint = Color(0xFF00E5FF),
+                        title = "تدوير الشاشة",
+                        subtitle = "تبديل بين الوضع العمودي والأفقي",
+                        onClick = {
+                            onDismiss()
+                            onToggleOrientation()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFFA0A5B5),
+            fontSize = 11.sp
+        )
+        Text(
+            text = value,
+            color = Color.White,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun SideMenuItem(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF141923),
+        border = BorderStroke(1.dp, Color(0x14FFFFFF)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .background(Color(0x1A00E5FF), RoundedCornerShape(8.dp))
+                    .background(iconTint.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.ScreenRotation,
-                    contentDescription = "تبديل العرض",
-                    tint = Color(0xFF00E5FF),
-                    modifier = Modifier.size(18.dp)
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = subtitle,
+                    color = Color(0xFFA0A5B5),
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

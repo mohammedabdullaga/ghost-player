@@ -150,17 +150,9 @@ private fun MobileMovieScreenContent(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
-    var showExitDialog by remember { mutableStateOf(false) }
 
     BackHandler {
-        showExitDialog = true
-    }
-
-    if (showExitDialog) {
-        TvExitDialog(
-            onConfirm = { activity?.finish() },
-            onDismiss = { showExitDialog = false }
-        )
+        onBack()
     }
 
     val scrollState = rememberLazyListState()

@@ -32,6 +32,7 @@ import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
 import com.eliteprime.app.ui.components.ArenaMobileBottomBar
+import com.eliteprime.app.ui.components.edgeSwipeToBack
 import com.eliteprime.app.ui.screens.home.HomeScreen
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.live.MobileLiveTvScreen
@@ -53,6 +54,7 @@ import com.eliteprime.app.ui.screens.details.MovieDetailViewModel
 import com.eliteprime.app.ui.screens.details.SeriesDetailsScreen
 import com.eliteprime.app.ui.screens.details.SeriesDetailsViewModel
 import com.eliteprime.app.ui.screens.downloads.DownloadsScreen
+import com.eliteprime.app.ui.screens.favorites.FavoritesScreen
 import com.eliteprime.app.ui.screens.downloads.DownloadViewModel
 import com.eliteprime.app.domain.model.DownloadContentType
 import com.eliteprime.app.ui.screens.dashboard.ContinueWatchingGridScreen
@@ -197,7 +199,7 @@ fun AppNavigation(
             )
         }
         composable("favorites") {
-            SearchScreen(
+            FavoritesScreen(
                 onBack = { navController.popBackStack() },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
@@ -298,12 +300,21 @@ fun AppNavigation(
     }
 
     val hideTopBar = currentRoute == "live" || currentRoute?.startsWith("movie_details") == true || currentRoute?.startsWith("series_details") == true
+    val isHomeRoute = currentRoute == "home" || currentRoute == defaultLanding
 
     Scaffold(
         containerColor = if (isGlobalPlayerVisible) Color.Transparent else Color(0xFF0B0E14),
         topBar = {
             if (showMobileShell && !hideTopBar) {
-                ArenaCleanMobileTopBar()
+                ArenaCleanMobileTopBar(
+                    onBack = if (!isHomeRoute) {
+                        {
+                            if (!navController.popBackStack()) {
+                                navigateToHome()
+                            }
+                        }
+                    } else null
+                )
             }
         },
         bottomBar = {
@@ -332,12 +343,22 @@ fun AppNavigation(
             }
         }
     ) { innerPadding ->
+        val canSwipeBack = isPortrait && !isHomeRoute && currentRoute != "login" && currentRoute != "hub" && currentRoute != null
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
                     bottom = if (showMobileShell) innerPadding.calculateBottomPadding() else 0.dp,
                     top = if (showMobileShell && !hideTopBar) innerPadding.calculateTopPadding() else 0.dp
+                )
+                .edgeSwipeToBack(
+                    enabled = canSwipeBack,
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navigateToHome()
+                        }
+                    }
                 )
         ) {
             NavHost(
