@@ -141,11 +141,16 @@ fun MobileTopBar(
 
                 IconButton(
                     onClick = {
+                        val targetOrientation = if (isPortrait) "LANDSCAPE" else "PORTRAIT"
                         activity?.requestedOrientation = if (isPortrait) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                         }
+                        context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .putString("preferred_orientation", targetOrientation)
+                            .apply()
                     },
                     modifier = Modifier.size(36.dp)
                 ) {

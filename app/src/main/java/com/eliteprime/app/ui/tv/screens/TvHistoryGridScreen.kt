@@ -63,8 +63,12 @@ fun TvHistoryGridScreen(
                             ContinueWatchingCard(
                                 history = history,
                                 onClick = {
-                                    if (history.type == "movie") onNavigateToMovieDetails(history.streamId)
-                                    else onNavigateToSeriesDetails(history.streamId)
+                                    if (history.type == "movie") {
+                                        onNavigateToMovieDetails(history.streamId)
+                                    } else {
+                                        val seriesId = history.seriesId ?: history.streamId
+                                        onNavigateToSeriesDetails(seriesId)
+                                    }
                                 }
                             )
                         }

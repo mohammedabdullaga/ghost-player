@@ -83,6 +83,12 @@ fun SeriesDetailsScreen(
     val favAddedMsg = stringResource(R.string.fav_added)
     val favRemovedMsg = stringResource(R.string.fav_removed)
 
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     if (isPortrait && series != null) {
         MobilePortraitSeriesDetailScreen(
             series = series!!,
@@ -96,12 +102,6 @@ fun SeriesDetailsScreen(
         return
     }
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        viewModel.userMessage.collect { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        }
-    }
     
     val listState = rememberLazyListState()
     var currentTab by remember { mutableStateOf(SeriesDetailTab.EPISODES) }

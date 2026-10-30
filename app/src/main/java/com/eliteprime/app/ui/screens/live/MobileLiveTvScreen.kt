@@ -92,7 +92,10 @@ fun MobileLiveTvScreen(
                     "live" -> {}
                     else -> {
                         if (route.startsWith("player/")) {
-                            onPlayChannel(LiveStream(id = route.substringAfter("player/").substringBefore("/").toLongOrNull() ?: 0L))
+                            val streamId = route.substringAfter("player/").substringBefore("/").toLongOrNull() ?: 0L
+                            // Resolve the full entity so the player route gets the real channel name
+                            val stream = viewModel.getLiveStream(streamId) ?: LiveStream(id = streamId)
+                            onPlayChannel(stream)
                         }
                     }
                 }

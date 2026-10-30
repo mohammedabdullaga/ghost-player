@@ -172,18 +172,19 @@ private fun MobileMovieScreenContent(
     val movieCategories by viewModel.movieCategories.collectAsState()
     val continueWatching by viewModel.continueWatchingMovies.collectAsState()
 
-    // --- MOBILE HERO POOL (STRICT: ONLY MOVIES WITH PLOT INFO) ---
+    // --- MOBILE HERO POOL ---
     val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
-        (recentlyAdded + topRated + categoryRows.flatMap { it.items })
+        val candidates = (recentlyAdded + topRated + categoryRows.flatMap { it.items })
             .map { it.toMobileHeroDetails() }
             .filter { item ->
                 val hasArtwork = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
                 val hasTitle = item.cleanTitle.isNotBlank()
-                val hasPlotInfo = !item.overview.isNullOrBlank() && item.overview.trim().length > 10
-                hasArtwork && hasTitle && hasPlotInfo
+                hasArtwork && hasTitle
             }
             .distinctBy { it.cleanTitle }
-            .shuffled()
+
+        val withOverview = candidates.filter { !it.overview.isNullOrBlank() && it.overview.trim().length > 5 }
+        if (withOverview.isNotEmpty()) withOverview.shuffled() else candidates.shuffled()
     }
 
     var currentHeroIndex by remember { mutableIntStateOf(0) }
@@ -216,138 +217,23 @@ private fun MobileMovieScreenContent(
     ) {
         // 2. HERO COMPACT SECTION (320dp in Portrait matches Home, 210dp in Landscape)
         item {
-            val configuration = LocalConfiguration.current
-            val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            if (currentHero != null) {
+                val configuration = LocalConfiguration.current
+                val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-            if (isPortrait) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp)
-                        .background(Color(0xFF0B0E14))
-                ) {
-                    currentHero?.let { hero ->
-                        SubcomposeAsyncImage(
-                            model = hero.backdropUrl ?: hero.posterUrl,
-                            contentDescription = hero.cleanTitle,
-                            contentScale = ContentScale.Crop,
-                            alignment = Alignment.TopCenter,
-                            modifier = Modifier.fillMaxSize(),
-                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { ShimmerBox(Modifier.fillMaxSize()) }
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(80.dp)
-                                .align(Alignment.TopCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xCC0B0E14),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color(0x880B0E14),
-                                            Color(0xEE0B0E14),
-                                            Color(0xFF0B0E14)
-                                        ),
-                                        startY = 120f
-                                    )
-                                )
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = hero.cleanTitle,
-                                style = TextStyle(
-                                    color = Color.White,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
-                                    shadow = Shadow(
-                                        color = Color.Black.copy(alpha = 0.9f),
-                                        offset = Offset(1f, 1f),
-                                        blurRadius = 6f
-                                    )
-                                ),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            MobileMovieHeroBadges(hero = hero)
-
-                            if (!hero.overview.isNullOrBlank()) {
-                                Text(
-                                    text = hero.overview,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = Color(0xFFC0C4CC),
-                                        textAlign = TextAlign.Center
-                                    ),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp
-                                )
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                MobilePrimaryButton(
-                                    text = "تشغيل الآن",
-                                    icon = Icons.Default.PlayArrow,
-                                    onClick = { onMovieClick(hero.movie) }
-                                )
-
-                                MobileSecondaryButton(
-                                    text = "التفاصيل",
-                                    icon = Icons.Default.Info,
-                                    onClick = { onMovieClick(hero.movie) }
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                        .background(Color(0xFF0B0E14))
-                ) {
-                    currentHero?.let { hero ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.75f)
-                                .fillMaxHeight()
-                                .align(Alignment.CenterEnd)
-                        ) {
+                if (isPortrait) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp)
+                            .background(Color(0xFF0B0E14))
+                    ) {
+                        currentHero.let { hero ->
                             SubcomposeAsyncImage(
                                 model = hero.backdropUrl ?: hero.posterUrl,
                                 contentDescription = hero.cleanTitle,
                                 contentScale = ContentScale.Crop,
-                                alignment = Alignment.Center,
+                                alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize(),
                                 loading = { ShimmerBox(Modifier.fillMaxSize()) },
                                 error = { ShimmerBox(Modifier.fillMaxSize()) }
@@ -355,17 +241,15 @@ private fun MobileMovieScreenContent(
 
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
+                                    .fillMaxWidth()
+                                    .height(80.dp)
+                                    .align(Alignment.TopCenter)
                                     .background(
-                                        Brush.horizontalGradient(
+                                        Brush.verticalGradient(
                                             colors = listOf(
-                                                Color(0xFF0B0E14),
-                                                Color(0xF00B0E14),
-                                                Color(0x660B0E14),
+                                                Color(0xCC0B0E14),
                                                 Color.Transparent
-                                            ),
-                                            startX = 0f,
-                                            endX = 350f
+                                            )
                                         )
                                     )
                             )
@@ -377,66 +261,185 @@ private fun MobileMovieScreenContent(
                                         Brush.verticalGradient(
                                             colors = listOf(
                                                 Color.Transparent,
-                                                Color(0x990B0E14),
+                                                Color(0x880B0E14),
+                                                Color(0xEE0B0E14),
                                                 Color(0xFF0B0E14)
                                             ),
-                                            startY = 90f
+                                            startY = 120f
                                         )
                                     )
                             )
-                        }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth(0.50f)
-                                .align(Alignment.CenterStart)
-                                .padding(start = 20.dp, top = 8.dp, bottom = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = hero.cleanTitle,
-                                style = TextStyle(
-                                    color = Color.White,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = Shadow(
-                                        color = Color.Black.copy(alpha = 0.85f),
-                                        offset = Offset(1f, 1f),
-                                        blurRadius = 4f
-                                    )
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            MobileMovieHeroBadges(hero = hero)
-
-                            if (!hero.overview.isNullOrBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = hero.overview,
-                                    style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
+                                    text = hero.cleanTitle,
+                                    style = TextStyle(
+                                        color = Color.White,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.9f),
+                                            offset = Offset(1f, 1f),
+                                            blurRadius = 6f
+                                        )
+                                    ),
                                     maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                MobileMovieHeroBadges(hero = hero)
+
+                                if (!hero.overview.isNullOrBlank()) {
+                                    Text(
+                                        text = hero.overview,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = Color(0xFFC0C4CC),
+                                            textAlign = TextAlign.Center
+                                        ),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    MobilePrimaryButton(
+                                        text = "تشغيل الآن",
+                                        icon = Icons.Default.PlayArrow,
+                                        onClick = { onMovieClick(hero.movie) }
+                                    )
+
+                                    MobileSecondaryButton(
+                                        text = "التفاصيل",
+                                        icon = Icons.Default.Info,
+                                        onClick = { onMovieClick(hero.movie) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .background(Color(0xFF0B0E14))
+                    ) {
+                        currentHero.let { hero ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.75f)
+                                    .fillMaxHeight()
+                                    .align(Alignment.CenterEnd)
+                            ) {
+                                SubcomposeAsyncImage(
+                                    model = hero.backdropUrl ?: hero.posterUrl,
+                                    contentDescription = hero.cleanTitle,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize(),
+                                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                                    error = { ShimmerBox(Modifier.fillMaxSize()) }
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    Color(0xFF0B0E14),
+                                                    Color(0xF00B0E14),
+                                                    Color(0x660B0E14),
+                                                    Color.Transparent
+                                                ),
+                                                startX = 0f,
+                                                endX = 350f
+                                            )
+                                        )
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    Color(0x990B0E14),
+                                                    Color(0xFF0B0E14)
+                                                ),
+                                                startY = 90f
+                                            )
+                                        )
                                 )
                             }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(top = 4.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.50f)
+                                    .align(Alignment.CenterStart)
+                                    .padding(start = 20.dp, top = 8.dp, bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                MobilePrimaryButton(
-                                    text = "تشغيل الآن",
-                                    icon = Icons.Default.PlayArrow,
-                                    onClick = { onMovieClick(hero.movie) }
+                                Text(
+                                    text = hero.cleanTitle,
+                                    style = TextStyle(
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.85f),
+                                            offset = Offset(1f, 1f),
+                                            blurRadius = 4f
+                                        )
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
 
-                                MobileSecondaryButton(
-                                    text = "التفاصيل",
-                                    icon = Icons.Default.Info,
-                                    onClick = { onMovieClick(hero.movie) }
-                                )
+                                MobileMovieHeroBadges(hero = hero)
+
+                                if (!hero.overview.isNullOrBlank()) {
+                                    Text(
+                                        text = hero.overview,
+                                        style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    MobilePrimaryButton(
+                                        text = "تشغيل الآن",
+                                        icon = Icons.Default.PlayArrow,
+                                        onClick = { onMovieClick(hero.movie) }
+                                    )
+
+                                    MobileSecondaryButton(
+                                        text = "التفاصيل",
+                                        icon = Icons.Default.Info,
+                                        onClick = { onMovieClick(hero.movie) }
+                                    )
+                                }
                             }
                         }
                     }

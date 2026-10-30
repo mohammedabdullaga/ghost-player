@@ -302,11 +302,17 @@ fun MobilePlayerControls(
                                         contentDescription = "Toggle Landscape / Portrait",
                                         onClick = {
                                             val orientation = activity?.requestedOrientation
-                                            activity?.requestedOrientation = if (orientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE || orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
+                                            val newOrientation = if (orientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE || orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
                                                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                                             } else {
                                                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                                             }
+                                            activity?.requestedOrientation = newOrientation
+                                            val targetPref = if (newOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) "LANDSCAPE" else "PORTRAIT"
+                                            context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+                                                .edit()
+                                                .putString("preferred_orientation", targetPref)
+                                                .apply()
                                         },
                                         onInteraction = onInteraction
                                     )

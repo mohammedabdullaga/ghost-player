@@ -55,6 +55,14 @@ class PreferenceRepository @Inject constructor(
     private val _playerEngineMode = MutableStateFlow(prefs.getString("player_engine_mode", "EXO") ?: "EXO")
     val playerEngineMode: StateFlow<String> = _playerEngineMode
 
+    private val _preferredOrientation = MutableStateFlow(prefs.getString("preferred_orientation", "PORTRAIT") ?: "PORTRAIT")
+    val preferredOrientation: StateFlow<String> = _preferredOrientation
+
+    fun setPreferredOrientation(orientation: String) {
+        prefs.edit().putString("preferred_orientation", orientation).apply()
+        _preferredOrientation.value = orientation
+    }
+
     private fun loadSubtitleStyle(): PlayerSubtitleStyle {
         return PlayerSubtitleStyle(
             textScale = prefs.getFloat("subtitle_text_scale", 1.0f),

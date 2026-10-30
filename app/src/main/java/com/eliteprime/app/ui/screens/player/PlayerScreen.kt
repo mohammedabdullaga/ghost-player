@@ -1,6 +1,8 @@
 package com.eliteprime.app.ui.screens.player
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -31,8 +33,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eliteprime.app.MainActivity
 import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlaybackState
+import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
@@ -63,14 +67,43 @@ fun PlayerScreen(
     val seekAccumulator by viewModel.seekAccumulator.collectAsStateWithLifecycle()
     val preventStandby by viewModel.preventStandby.collectAsStateWithLifecycle()
     val channelLogoUrl by viewModel.channelLogoUrl.collectAsStateWithLifecycle()
+    val retryStatus by viewModel.retryStatus.collectAsStateWithLifecycle()
 
     var showAudioSyncDialog by remember { mutableStateOf(false) }
 
     val isInPip by (activity as? MainActivity)?.pictureInPictureModeFlow?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     val videoFormat by viewModel.videoFormat.collectAsStateWithLifecycle()
 
+    val preferredOrientation by viewModel.preferredOrientation.collectAsStateWithLifecycle()
+
     val isTv = LocalContext.current.isTelevisionDevice()
     val trapFocusRequester = remember { FocusRequester() }
+
+    // Phones: fullscreen playback starts in landscape. On exit, restore to the user's
+    // preferred orientation (portrait by default, or landscape if saved in preferences).
+    val restoreOrientation = remember(activity, isTv, preferredOrientation) {
+        {
+            if (!isTv && activity != null) {
+                activity.requestedOrientation = if (preferredOrientation == "LANDSCAPE") {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                }
+            }
+        }
+    }
+    DisposableEffect(activity, isTv) {
+        if (!isTv) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        onDispose { restoreOrientation() }
+    }
+    // Restore orientation as soon as the user leaves so the previous screen
+    // doesn't briefly lay out in landscape during the pop transition.
+    val exitPlayer: () -> Unit = {
+        restoreOrientation()
+        onBack()
+    }
 
     LaunchedEffect(videoFormat, isInPip) {
         if (!isInPip && !isTv) {
@@ -101,8 +134,21 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.resumeOnForeground()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.resumeOnForeground()
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    val inPip = (activity as? MainActivity)?.isInPictureInPictureMode == true
+                    if (!inPip) {
+                        try {
+                            playerEngine.pause()
+                        } catch (e: Exception) {
+                            Log.e("PlayerScreen", "Error pausing player on lifecycle event", e)
+                        }
+                    }
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -129,14 +175,14 @@ fun PlayerScreen(
         if (showControls) {
             viewModel.toggleControls()
         } else {
-            onBack()
+            exitPlayer()
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent) 
+            .background(Color.Black) 
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     viewModel.onUserAction()
@@ -156,6 +202,21 @@ fun PlayerScreen(
                 false
             }
     ) {
+        // Direct video surface on mobile
+        if (!isTv) {
+            val resizeMode = when (aspectRatio) {
+                AspectRatio.FIT.modeName -> PlayerSurfaceResizeMode.FIT
+                AspectRatio.FILL.modeName -> PlayerSurfaceResizeMode.FILL
+                AspectRatio.ZOOM.modeName -> PlayerSurfaceResizeMode.ZOOM
+                else -> PlayerSurfaceResizeMode.MATCH_PARENT
+            }
+            PlayerRenderView(
+                playerEngine = playerEngine,
+                resizeMode = resizeMode,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
         // 1. Background Key Trap (TV only, when UI is hidden)
         // D-pad Left/Right: seek, Center: show controls, Up/Down/CH+/CH-: channel switch for live
         if (isTv && !showControls && !resumePrompt.show) {
@@ -214,7 +275,7 @@ fun PlayerScreen(
                 duration = duration,
                 subtitleTrackCount = subtitleTracks.size,
                 audioTrackCount = audioTracks.size,
-                onClose = onBack,
+                onClose = exitPlayer,
                 onTogglePlayPause = { viewModel.togglePlayPause() },
                 onToggleMute = { viewModel.toggleMute() },
                 onSeekBackward = { viewModel.seekBackward() },
@@ -283,8 +344,54 @@ fun PlayerScreen(
                 )
             }
 
+            val currentRetry = retryStatus
             if (playbackState == PlaybackState.BUFFERING) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color.White)
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(color = Color.White)
+                    if (currentRetry != null) {
+                        Text(
+                            text = "جاري إعادة الاتصال... (${currentRetry.attempt}/${currentRetry.maxAttempts})",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            if (playbackState == PlaybackState.ERROR) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(Color(0xCC000000), shape = RoundedCornerShape(12.dp))
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Error",
+                        tint = Color(0xFFFF5252),
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.player_error_title),
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Button(
+                        onClick = { viewModel.retry() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(text = stringResource(R.string.player_retry), fontWeight = FontWeight.Bold)
+                    }
+                }
             }
 
             if (resumePrompt.show) {

@@ -29,6 +29,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
 import com.eliteprime.app.ui.components.ArenaMobileBottomBar
 import com.eliteprime.app.ui.screens.home.HomeScreen
@@ -57,6 +58,7 @@ import com.eliteprime.app.domain.model.DownloadContentType
 import com.eliteprime.app.ui.screens.dashboard.ContinueWatchingGridScreen
 import com.eliteprime.app.ui.screens.trending.TrendingScreen
 import com.eliteprime.app.ui.tv.screens.TvLiteHubScreen
+import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 
@@ -65,6 +67,7 @@ fun AppNavigation(
     navController: NavHostController,
     playerEngine: PlayerEngine,
     globalPlayerState: GlobalPlayerState,
+    preferenceRepository: PreferenceRepository,
     modifier: Modifier = Modifier,
     startDestination: String = "login"
 ) {
@@ -110,7 +113,14 @@ fun AppNavigation(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showMobileShell = isPortrait && currentRoute != null && currentRoute != "login" && currentRoute != "hub"
+    val isPlayerRoute = currentRoute?.startsWith("player/") == true
+    val showMobileShell = isPortrait && currentRoute != null && currentRoute != "login" && currentRoute != "hub" && !isPlayerRoute
+
+    // The video is drawn by GlobalPlayerHost which sits BEHIND this navigation layer (see MainShell).
+    // The Scaffold must be transparent whenever the global player is visible, otherwise its
+    // opaque container paints over the video surface (black screen with only controls/audio).
+    val globalPlayerMode by globalPlayerState.mode.collectAsState()
+    val isGlobalPlayerVisible = isPlayerRoute || globalPlayerMode != PlayerViewMode.HIDDEN
 
     val navGraphBuilder: NavGraphBuilder.() -> Unit = {
         composable("login") {
@@ -158,7 +168,9 @@ fun AppNavigation(
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onPlayChannel = { channel ->
-                    navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}")
+                    // Title is a required path segment; never navigate with an empty one
+                    val title = channel.name.ifBlank { "Live" }
+                    navController.navigate("player/${channel.id}/live/${Uri.encode(title)}?from=live_preview")
                 }
             )
         }
@@ -228,14 +240,6 @@ fun AppNavigation(
                 }
             )
         }
-        composable("search") {
-            SearchScreen(
-                onBack = { navController.popBackStack() },
-                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
-                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
-                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") }
-            )
-        }
         composable("downloads") {
             DownloadsScreen(
                 onBack = { navController.popBackStack() },
@@ -296,7 +300,7 @@ fun AppNavigation(
     val hideTopBar = currentRoute == "live" || currentRoute?.startsWith("movie_details") == true || currentRoute?.startsWith("series_details") == true
 
     Scaffold(
-        containerColor = Color(0xFF0B0E14),
+        containerColor = if (isGlobalPlayerVisible) Color.Transparent else Color(0xFF0B0E14),
         topBar = {
             if (showMobileShell && !hideTopBar) {
                 ArenaCleanMobileTopBar()
@@ -316,10 +320,12 @@ fun AppNavigation(
                         }
                     },
                     onToggleOrientation = {
+                        val targetOrientation = if (isPortrait) "LANDSCAPE" else "PORTRAIT"
+                        preferenceRepository.setPreferredOrientation(targetOrientation)
                         activity?.requestedOrientation = if (isPortrait) {
-                            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
-                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                         }
                     }
                 )

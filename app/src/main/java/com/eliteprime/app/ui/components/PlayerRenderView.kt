@@ -69,7 +69,9 @@ fun PlayerRenderView(
             update = { view ->
                 val useTransform = globalPlayerState?.useTransformHandoff?.value ?: false
                 
-                val shouldBind = if (isGlobalHost) {
+                val shouldBind = if (globalPlayerState == null) {
+                    true
+                } else if (isGlobalHost) {
                     // If using transform, GlobalHost handles BOTH Fullscreen and Preview
                     if (useTransform) {
                         globalMode == PlayerViewMode.FULLSCREEN || globalMode == PlayerViewMode.PREVIEW

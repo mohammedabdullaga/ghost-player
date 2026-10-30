@@ -323,10 +323,18 @@ class LiveViewModel @Inject constructor(
     }
 
     suspend fun getLiveCategoriesWithChannels(): List<LiveCategory> = withContext(Dispatchers.IO) {
-        val cats = categoryBox.query().equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE).build().use { it.find() }
-        val allStreams = liveBox.query().equal(LiveStream_.isHidden, false).build().use { it.find() }
+        val cats = categoryBox.query()
+            .equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE)
+            .order(Category_.order)
+            .build().use { it.find() }
+        val allStreams = liveBox.query()
+            .equal(LiveStream_.isHidden, false)
+            .order(LiveStream_.order)
+            .build().use { it.find() }
         cats.map { cat ->
-            val catStreams = allStreams.filter { it.remoteCategoryId.equals(cat.categoryId, ignoreCase = true) }
+            val catStreams = allStreams
+                .filter { it.remoteCategoryId.equals(cat.categoryId, ignoreCase = true) }
+                .sortedBy { it.order }
             LiveCategory(
                 id = cat.categoryId,
                 name = cat.categoryName,
@@ -350,6 +358,14 @@ class LiveViewModel @Inject constructor(
         zapRevertJob?.cancel()
         playerEngine.stop()
         _previewChannel.value = null
+    }
+
+    fun syncPlayingChannel(channel: LiveStream) {
+        _previewChannel.value = channel
+        lastStableChannel = channel
+        viewModelScope.launch {
+            xtreamRepository.fetchEpgForChannel(channel)
+        }
     }
 
     private var lastStableChannel: LiveStream? = null

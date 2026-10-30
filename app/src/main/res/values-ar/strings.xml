@@ -83,6 +83,7 @@
     <string name="player_resume_btn">استئناف</string>
     <string name="player_buffering">جاري التحميل...</string>
     <string name="player_error_title">خطأ في التشغيل</string>
+    <string name="player_retry">إعادة المحاولة</string>
 
     <!-- Generic / Shared -->
     <string name="generic_yes">نعم</string>

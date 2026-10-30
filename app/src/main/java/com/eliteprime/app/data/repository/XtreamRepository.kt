@@ -380,10 +380,33 @@ class XtreamRepository @Inject constructor(
             boxStore.runInTx {
                 val episodeBox = boxStore.boxFor(Episode::class.java)
                 val seasonBox = boxStore.boxFor(Season::class.java)
-                val orphanedEpisodes = episodeBox.query().build().use { q -> q.find().filter { it.seriesId !in seriesIds } }
-                episodeBox.remove(orphanedEpisodes)
-                val orphanedSeasons = seasonBox.query().build().use { q -> q.find().filter { it.seriesId !in seriesIds } }
-                seasonBox.remove(orphanedSeasons)
+                val pageSize = 500L
+
+                var epOffset = 0L
+                while (true) {
+                    val batch = episodeBox.query().build().use { q -> q.find(epOffset, pageSize) }
+                    if (batch.isEmpty()) break
+                    val toRemove = batch.filter { it.seriesId !in seriesIds }
+                    if (toRemove.isNotEmpty()) {
+                        episodeBox.remove(toRemove)
+                        epOffset += (batch.size - toRemove.size)
+                    } else {
+                        epOffset += batch.size
+                    }
+                }
+
+                var seasonOffset = 0L
+                while (true) {
+                    val batch = seasonBox.query().build().use { q -> q.find(seasonOffset, pageSize) }
+                    if (batch.isEmpty()) break
+                    val toRemove = batch.filter { it.seriesId !in seriesIds }
+                    if (toRemove.isNotEmpty()) {
+                        seasonBox.remove(toRemove)
+                        seasonOffset += (batch.size - toRemove.size)
+                    } else {
+                        seasonOffset += batch.size
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "VOD cleanup failed: ${e.message}")
@@ -399,20 +422,48 @@ class XtreamRepository @Inject constructor(
             boxStore.runInTx {
                 val episodeBox = boxStore.boxFor(Episode::class.java)
                 val seasonBox = boxStore.boxFor(Season::class.java)
+                val pageSize = 500L
                 
-                // Native Query removal is faster. 
-                // ObjectBox doesn't have a direct "id NOT IN (list)" for removal in a single call easily 
-                // without fetching, but we can at least minimize the data.
-                
-                val orphanedEpisodes = episodeBox.query().build().use { q -> q.find().filter { it.seriesId !in seriesIds } }
-                episodeBox.remove(orphanedEpisodes)
-                
-                val orphanedSeasons = seasonBox.query().build().use { q -> q.find().filter { it.seriesId !in seriesIds } }
-                seasonBox.remove(orphanedSeasons)
+                // Chunked removal to avoid high heap memory spikes on low-RAM TV devices
+                var epOffset = 0L
+                while (true) {
+                    val batch = episodeBox.query().build().use { q -> q.find(epOffset, pageSize) }
+                    if (batch.isEmpty()) break
+                    val toRemove = batch.filter { it.seriesId !in seriesIds }
+                    if (toRemove.isNotEmpty()) {
+                        episodeBox.remove(toRemove)
+                        epOffset += (batch.size - toRemove.size)
+                    } else {
+                        epOffset += batch.size
+                    }
+                }
+
+                var seasonOffset = 0L
+                while (true) {
+                    val batch = seasonBox.query().build().use { q -> q.find(seasonOffset, pageSize) }
+                    if (batch.isEmpty()) break
+                    val toRemove = batch.filter { it.seriesId !in seriesIds }
+                    if (toRemove.isNotEmpty()) {
+                        seasonBox.remove(toRemove)
+                        seasonOffset += (batch.size - toRemove.size)
+                    } else {
+                        seasonOffset += batch.size
+                    }
+                }
                 
                 if (!epgBox.isEmpty) {
-                    val orphanedEpg = epgBox.query().build().use { q -> q.find().filter { it.channelId !in liveIds } }
-                    epgBox.remove(orphanedEpg)
+                    var epgOffset = 0L
+                    while (true) {
+                        val batch = epgBox.query().build().use { q -> q.find(epgOffset, pageSize) }
+                        if (batch.isEmpty()) break
+                        val toRemove = batch.filter { it.channelId !in liveIds }
+                        if (toRemove.isNotEmpty()) {
+                            epgBox.remove(toRemove)
+                            epgOffset += (batch.size - toRemove.size)
+                        } else {
+                            epgOffset += batch.size
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {

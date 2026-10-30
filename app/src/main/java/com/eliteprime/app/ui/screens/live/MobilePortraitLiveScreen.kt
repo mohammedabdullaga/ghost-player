@@ -5,15 +5,16 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
@@ -32,7 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.eliteprime.app.data.local.entity.LiveStream
-import com.eliteprime.app.ui.components.AlphabetIndexBar
+import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.ArenaBottomNavigationBar
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
 import com.eliteprime.app.ui.components.PlayerRenderView
@@ -69,6 +70,8 @@ fun MobilePortraitLiveScreen(
     modifier: Modifier = Modifier
 ) {
     val previewChannel by viewModel.previewChannel.collectAsState()
+    val videoFormat by viewModel.playerEngine.videoFormat.collectAsState()
+    val playerStats by viewModel.playerEngine.playerStats.collectAsState()
     val expandedCategoryIds = remember { mutableStateMapOf<String, Boolean>() }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
 
@@ -83,16 +86,27 @@ fun MobilePortraitLiveScreen(
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val globalMode by viewModel.globalPlayerState.mode.collectAsState()
+    // Set when the user taps the fullscreen button so the lifecycle/dispose handlers below
+    // don't stop the shared PlayerEngine that the fullscreen PlayerScreen is about to use.
+    val openingFullscreen = remember { mutableStateOf(false) }
+    fun isHandingOffToFullscreen(): Boolean =
+        openingFullscreen.value || viewModel.globalPlayerState.mode.value == PlayerViewMode.FULLSCREEN
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                viewModel.stopPlayback()
+                if (!isHandingOffToFullscreen()) {
+                    viewModel.stopPlayback()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            viewModel.stopPlayback()
+            if (!isHandingOffToFullscreen()) {
+                viewModel.stopPlayback()
+            }
         }
     }
 
@@ -104,6 +118,27 @@ fun MobilePortraitLiveScreen(
     val activeChannel = previewChannel?.let {
         ChannelItem(it.id.toString(), "1", it.name)
     } ?: allLiveCategories.firstOrNull()?.channels?.firstOrNull()
+
+    // Returning from fullscreen: PlayerViewModel enters PREVIEW mode (or HIDDEN).
+    // Ensure openingFullscreen flag resets, sync current playing stream, and playback resumes if stopped.
+    LaunchedEffect(globalMode) {
+        if (globalMode == PlayerViewMode.PREVIEW || globalMode == PlayerViewMode.HIDDEN) {
+            openingFullscreen.value = false
+            val currentStreamId = viewModel.playerEngine.prepareStatus.value?.streamId
+            val channel = if (currentStreamId != null) {
+                viewModel.getLiveStream(currentStreamId)
+            } else {
+                previewChannel ?: activeChannel?.let { ch -> viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L) }
+            }
+            if (channel != null) {
+                if (!viewModel.playerEngine.isPlaying.value) {
+                    viewModel.previewChannel(channel)
+                } else if (previewChannel?.id != channel.id) {
+                    viewModel.syncPlayingChannel(channel)
+                }
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -117,27 +152,30 @@ fun MobilePortraitLiveScreen(
                 .aspectRatio(16f / 9f)
                 .background(Color.Black)
         ) {
-            PlayerRenderView(
-                playerEngine = viewModel.playerEngine,
-                modifier = Modifier.fillMaxSize()
-            )
+            // Only render the inline surface while NOT in fullscreen. In fullscreen the
+            // GlobalPlayerHost owns the video surface; keeping this view bound would steal
+            // the surface back (and release it on dispose), leaving the fullscreen player black.
+            if (globalMode != PlayerViewMode.FULLSCREEN) {
+                PlayerRenderView(
+                    playerEngine = viewModel.playerEngine,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             // Fullscreen overlay icon (Bottom End)
             IconButton(
                 onClick = {
-                    previewChannel?.let { ch ->
-                        onPlayChannelInternal(ch, onNavigate)
-                        } ?: run {
-                            activeChannel?.let { ch ->
-                                viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L)?.let { stream ->
-                                    onPlayChannelInternal(stream, onNavigate)
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
+                    val stream = previewChannel
+                        ?: activeChannel?.let { ch -> viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L) }
+                    if (stream != null) {
+                        viewModel.previewChannel(stream)
+                        openingFullscreen.value = true
+                        onPlayChannelInternal(stream, onNavigate)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
                 ) {
                     Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White)
                 }
@@ -158,14 +196,67 @@ fun MobilePortraitLiveScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = activeChannel?.epgData ?: "البرنامج التالي: لا توجد بيانات EPG متوفرة",
-                    color = Color(0xFF00E5FF),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Spacer(modifier = Modifier.height(4.dp))
+                val displayFps = if (videoFormat.frameRate > 0) videoFormat.frameRate.toInt() else 0
+                val displayBitrate = if (playerStats.videoBitrate > 100_000) playerStats.videoBitrate else videoFormat.bitrate
+                val bitrateText = if (displayBitrate > 0) {
+                    val mbps = displayBitrate / 1_000_000f
+                    if (mbps >= 1f) String.format(java.util.Locale.US, "%.1f Mbps", mbps)
+                    else "${displayBitrate / 1000} Kbps"
+                } else "LIVE"
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // FPS Badge
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0x2600E5FF), RoundedCornerShape(4.dp))
+                            .border(1.dp, Color(0x5500E5FF), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (displayFps > 0) "FPS: $displayFps" else "FPS: --",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // BITRATE Badge
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0x2600E5FF), RoundedCornerShape(4.dp))
+                            .border(1.dp, Color(0x5500E5FF), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "BITRATE: $bitrateText",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Resolution Badge
+                    if (videoFormat.width > 0 && videoFormat.height > 0) {
+                        Box(
+                            modifier = Modifier
+                                .background(Color(0x1AFFFFFF), RoundedCornerShape(4.dp))
+                                .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${videoFormat.width}x${videoFormat.height}",
+                                color = Color(0xFFA0A5B5),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
 
             // C. CATEGORY HEADER & "COLLAPSE ALL" ACTION
@@ -204,59 +295,51 @@ fun MobilePortraitLiveScreen(
                 )
             }
 
-            // D. EXPANDABLE ACCORDION LIST + SIDE ALPHABET INDEX BAR
-            Row(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = lazyListState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 12.dp, end = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    allLiveCategories.forEach { category ->
-                        val isExpanded = expandedCategoryIds[category.id] == true
-                        val isSelected = selectedCategoryId == category.id
+            // D. EXPANDABLE ACCORDION LIST
+            LazyColumn(
+                state = lazyListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                allLiveCategories.forEach { category ->
+                    val isExpanded = expandedCategoryIds[category.id] == true
+                    val isSelected = selectedCategoryId == category.id
 
-                        item(key = "cat_${category.id}") {
-                            CategoryAccordionHeader(
-                                category = category,
-                                isExpanded = isExpanded,
-                                isSelected = isSelected,
-                                onToggle = {
-                                    selectedCategoryId = category.id
-                                    expandedCategoryIds[category.id] = !isExpanded
+                    item(key = "cat_${category.id}") {
+                        CategoryAccordionHeader(
+                            category = category,
+                            isExpanded = isExpanded,
+                            isSelected = isSelected,
+                            onToggle = {
+                                selectedCategoryId = category.id
+                                expandedCategoryIds[category.id] = !isExpanded
+                            }
+                        )
+                    }
+
+                    if (isExpanded) {
+                        items(category.channels, key = { "ch_${it.id}" }) { channel ->
+                            ChannelAccordionRow(
+                                channel = channel,
+                                isPlaying = channel.id == activeChannel?.id,
+                                onClick = {
+                                    viewModel.getLiveStream(channel.id.toLongOrNull() ?: 0L)?.let { stream ->
+                                        viewModel.previewChannel(stream)
+                                        viewModel.confirmChannel(stream)
+                                    }
                                 }
                             )
                         }
-
-                        if (isExpanded) {
-                            items(category.channels, key = { "ch_${it.id}" }) { channel ->
-                                ChannelAccordionRow(
-                                    channel = channel,
-                                    isPlaying = channel.id == activeChannel?.id,
-                                    onClick = {
-                                        viewModel.getLiveStream(channel.id.toLongOrNull() ?: 0L)?.let { stream ->
-                                            viewModel.previewChannel(stream)
-                                            viewModel.confirmChannel(stream)
-                                        }
-                                    }
-                                )
-                            }
-                        }
                     }
                 }
-
-                AlphabetIndexBar(
-                    onLetterSelected = { letter ->
-                        // Quick scroll
-                    }
-                )
             }
         }
     }
 
 private fun onPlayChannelInternal(channel: LiveStream, onNavigate: (String) -> Unit) {
-    onNavigate("player/${channel.id}/live/${URLEncoder.encode(channel.name, "UTF-8")}")
+    onNavigate("player/${channel.id}/live/${URLEncoder.encode(channel.name, "UTF-8")}?from=live_guide")
 }
 
 @Composable
@@ -283,36 +366,41 @@ fun CategoryAccordionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            // Left: Category Name & Emoji
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
+                if (category.iconEmoji.isNotEmpty()) {
+                    Text(category.iconEmoji, fontSize = 14.sp)
+                }
+                Text(
+                    text = category.name,
+                    color = if (isSelected) Color(0xFF00E5FF) else Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Right: Channel Count & Expand Arrow
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowLeft,
-                    contentDescription = null,
-                    tint = if (isSelected || isExpanded) Color(0xFF00E5FF) else Color(0x8AFFFFFF),
-                    modifier = Modifier.size(18.dp)
-                )
                 Text(
                     text = "${category.channelCount} قناة",
                     color = Color(0xFFA0A5B5),
                     fontSize = 11.sp
                 )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = category.name,
-                    color = if (isSelected) Color(0xFF00E5FF) else Color.White,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (isSelected || isExpanded) Color(0xFF00E5FF) else Color(0x8AFFFFFF),
+                    modifier = Modifier.size(18.dp)
                 )
-                if (category.iconEmoji.isNotEmpty()) {
-                    Text(category.iconEmoji, fontSize = 14.sp)
-                }
             }
         }
     }

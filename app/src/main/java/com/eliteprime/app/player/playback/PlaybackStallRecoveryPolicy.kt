@@ -16,7 +16,7 @@ internal fun shouldReconnectLiveStall(
     resolvedStreamType: ResolvedStreamType,
     recoveryAttempt: Int
 ): Boolean =
-    recoveryAttempt <= 1 &&
+    recoveryAttempt <= 3 &&
         (
             playbackState == PlaybackState.BUFFERING && resolvedStreamType.isLive ||
                 playbackState == PlaybackState.READY && resolvedStreamType.isLive

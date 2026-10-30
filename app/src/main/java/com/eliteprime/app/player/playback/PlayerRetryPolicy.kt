@@ -38,8 +38,8 @@ class PlayerRetryPolicy(
             streamContext.isLive && dataType == C.DATA_TYPE_MANIFEST -> LIVE_TRANSIENT_RETRY_ATTEMPTS
             streamContext.isLive && dataType == C.DATA_TYPE_MEDIA -> LIVE_TRANSIENT_RETRY_ATTEMPTS
             dataType == C.DATA_TYPE_MANIFEST -> 3
-            dataType == C.DATA_TYPE_MEDIA -> if (streamContext.resolvedStreamType == ResolvedStreamType.PROGRESSIVE) 2 else 2
-            else -> 1
+            dataType == C.DATA_TYPE_MEDIA -> if (streamContext.resolvedStreamType == ResolvedStreamType.PROGRESSIVE) 5 else 5
+            else -> 2
         }
     }
 
@@ -52,8 +52,9 @@ class PlayerRetryPolicy(
         }
         
         return when (attempt) {
-            1 -> 1_000L
-            2 -> 2_500L
+            1 -> 500L
+            2 -> 1_500L
+            3 -> 3_000L
             else -> 5_000L
         }.coerceAtMost(5_000L)
     }
@@ -82,16 +83,18 @@ class PlayerRetryPolicy(
 
             PlaybackErrorCategory.LIVE_WINDOW -> 1
             PlaybackErrorCategory.HTTP_SERVER -> {
-                if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 2
+                if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 4
             }
             PlaybackErrorCategory.PROVIDER_LIMIT,
             PlaybackErrorCategory.EMPTY_RESPONSE -> 0
             PlaybackErrorCategory.NETWORK -> when {
-                error.hasCause<UnknownHostException>() -> 1
-                error.hasCause<SocketTimeoutException>() || error.hasCause<ConnectException>() ->
-                    if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 2
-                !playbackStarted -> if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 2
-                else -> 1
+                error.hasCause<UnknownHostException>() -> if (streamContext.isLive) 3 else 2
+                error.hasCause<SocketTimeoutException>() || 
+                error.hasCause<ConnectException>() ||
+                error.hasCause<java.net.SocketException>() ->
+                    if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 5
+                !playbackStarted -> if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 4
+                else -> if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 4
             }
 
             PlaybackErrorCategory.SOURCE_MALFORMED -> when {

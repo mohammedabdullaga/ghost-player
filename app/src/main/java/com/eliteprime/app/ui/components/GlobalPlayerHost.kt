@@ -62,8 +62,13 @@ fun GlobalPlayerHost(
     val animTranslationX by animateFloatAsState(targetTranslationX, animationSpec, label = "playerTransX")
     val animTranslationY by animateFloatAsState(targetTranslationY, animationSpec, label = "playerTransY")
 
-    Box(
-        modifier = modifier
+    val hostModifier = if (isFullScreen) {
+        modifier
+            .fillMaxSize()
+            .onGloballyPositioned { hostSize = it.size }
+            .background(Color.Transparent)
+    } else {
+        modifier
             .fillMaxSize()
             .onGloballyPositioned { hostSize = it.size }
             .graphicsLayer {
@@ -90,7 +95,11 @@ fun GlobalPlayerHost(
                     Log.d("TransformDebug", "Applied: Scale=($scaleX, $scaleY) Trans=($translationX, $translationY) Origin=$transformOrigin")
                 }
             }
-            .background(if (isFullScreen) Color.Black else Color.Transparent)
+            .background(Color.Transparent)
+    }
+
+    Box(
+        modifier = hostModifier
             .clickable(
                 enabled = !isFullScreen && !isHidden,
                 interactionSource = remember { MutableInteractionSource() },

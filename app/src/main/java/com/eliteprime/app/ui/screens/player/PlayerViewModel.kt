@@ -65,6 +65,8 @@ class PlayerViewModel @Inject constructor(
     val availableSubtitleTracks = playerEngine.availableSubtitleTracks
     val availableVideoTracks = playerEngine.availableVideoTracks
     val playerStats = playerEngine.playerStats
+    val retryStatus = playerEngine.retryStatus
+    val preferredOrientation: StateFlow<String> = preferenceRepository.preferredOrientation
 
     private val _showControls = MutableStateFlow(true)
     val showControls = _showControls.asStateFlow()
@@ -692,13 +694,21 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun retry() {
+        val currentPos = currentPosition.value
+        Log.i("PlayerVM", "User triggered manual retry for $activeStreamId ($type) at pos $currentPos")
+        resolveAndPlay(activeStreamId, _displayTitle.value, resumeAt = if (currentPos > 1000 && type != "live") currentPos else null)
+    }
+
     fun onPlayerScreenDisposed() {
         Log.d("FullscreenTransition", "Player screen disposed (leaving fullscreen) at elapsed=${SystemClock.elapsedRealtime()} | type=$type | from=$from")
         
-        // Direct transition from FULLSCREEN to PREVIEW is ONLY for Live TV guide
-        // where an embedded preview player window is rendered on screen.
-        if (type == "live" && (from == "live_guide" || from == "live_preview")) {
+        // Direct transition from FULLSCREEN to PREVIEW for Live TV only when returning to an inline live preview/guide
+        // Keeps playerEngine active so the inline preview resumes seamlessly without freezing or rebuffering.
+        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide")
+        if (isReturningToLivePreview) {
             globalPlayerState.enterPreview(playerEngine)
+            playerEngine.play()
         } else {
             // Stop the engine and clear its surface so audio/video stops
             // completely when returning to Sports, Home, Search, VOD, etc.
@@ -710,7 +720,8 @@ class PlayerViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        if (type != "live" || (from != "live_guide" && from != "live_preview")) {
+        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide")
+        if (!isReturningToLivePreview) {
             playerEngine.stop()
             playerEngine.clearRenderBinding()
             globalPlayerState.hide()

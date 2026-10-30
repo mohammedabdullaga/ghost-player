@@ -83,6 +83,7 @@
     <string name="player_resume_btn">Resume</string>
     <string name="player_buffering">Buffering...</string>
     <string name="player_error_title">Playback Error</string>
+    <string name="player_retry">Retry</string>
 
     <!-- Generic / Shared -->
     <string name="generic_yes">YES</string>

@@ -128,6 +128,10 @@ class Media3PlayerEngine @Inject constructor(
     private val _retryStatus = MutableStateFlow<PlayerRetryStatus?>(null)
     override val retryStatus = _retryStatus.asStateFlow()
 
+    private var networkReconnectJob: Job? = null
+    private var networkReconnectAttempt = 0
+    private val MAX_NETWORK_RECONNECT_ATTEMPTS = 6
+
     private val _playerStats = MutableStateFlow(PlayerStats())
     override val playerStats = _playerStats.asStateFlow()
 
@@ -375,6 +379,9 @@ class Media3PlayerEngine @Inject constructor(
     override fun play() { exoPlayer?.play() }
     override fun pause() { exoPlayer?.pause() }
     override fun stop() {
+        networkReconnectJob?.cancel()
+        networkReconnectAttempt = 0
+        _retryStatus.value = null
         exoPlayer?.stop()
         _playbackState.value = PlaybackState.IDLE
         _isPlaying.value = false
@@ -440,10 +447,21 @@ class Media3PlayerEngine @Inject constructor(
     }
 
     override fun renewStreamUrl(streamInfo: StreamInfo) {
+        val lastPos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value).coerceAtLeast(0L)
         activeStreamInfo = streamInfo
         _prepareStatus.value = streamInfo
-        val item = MediaItem.Builder().setUri(streamInfo.url).build()
-        exoPlayer?.setMediaItem(item, false)
+        Log.i(TAG, "renewStreamUrl: ${streamInfo.url} | isLive=${streamInfo.isLive} | resumePos=$lastPos")
+
+        val plan = buildPlaybackPreparationPlan(streamInfo) { _playbackState.value == PlaybackState.READY }
+        activeStreamType = plan.resolvedStreamType
+        val mediaSource = mediaSourceFactory?.create(streamInfo, activeStreamType, plan.retryPolicy) ?: return
+
+        exoPlayer?.setMediaSource(mediaSource)
+        exoPlayer?.prepare()
+        if (!activeStreamType.isLive && lastPos > 1000L) {
+            exoPlayer?.seekTo(lastPos)
+        }
+        exoPlayer?.play()
     }
 
     override fun release() {
@@ -560,6 +578,9 @@ class Media3PlayerEngine @Inject constructor(
                     if (_isPlaying.value) {
                         playbackStarted = true
                         videoStallRecoveryAttempt = 0
+                        networkReconnectAttempt = 0
+                        networkReconnectJob?.cancel()
+                        _retryStatus.value = null
                     }
                     
                     PlaybackState.READY
@@ -595,6 +616,15 @@ class Media3PlayerEngine @Inject constructor(
             val chain = generateSequence<Throwable>(e) { it.cause }.toList()
             val rootCause = chain.lastOrNull()
             
+            // Behind Live Window: automatically seek to live edge and re-prepare
+            if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                Log.w(TAG, "Behind live window detected. Seeking to live default and retrying.")
+                exoPlayer?.seekToDefaultPosition()
+                exoPlayer?.prepare()
+                exoPlayer?.play()
+                return
+            }
+
             if (rootCause?.message?.contains("Player stuck", ignoreCase = true) == true) {
                 Log.w(TAG, "Media3 detected STUCK player (root cause). Triggering automatic recovery.")
                 handleStall()
@@ -609,9 +639,7 @@ class Media3PlayerEngine @Inject constructor(
                 return
             }
 
-            // FALLBACK HOST RETRY: If the stream source fails for ANY reason
-            // (HTTP error, DNS failure, timeout, connection refused, etc.),
-            // build fallback URLs from all active hosts and try the next one.
+            // FALLBACK HOST RETRY & AUTO RECONNECT:
             val errMsgs = chain.mapNotNull { it::class.simpleName + ": " + (it.message ?: "") }
             val hasSourceError = chain.any { cause ->
                 cause is HttpDataSource.HttpDataSourceException ||
@@ -623,15 +651,17 @@ class Media3PlayerEngine @Inject constructor(
                     msg.contains("HttpDataSourceException") ||
                     msg.contains("InvalidResponseCodeException") ||
                     msg.contains("Response code: 5") ||
-                    msg.contains("Response code: 4")
+                    msg.contains("Response code: 4") ||
+                    msg.contains("Unable to connect") ||
+                    msg.contains("Connection reset")
                 }
             }
             val fallbacks = activeStreamInfo?.fallbackUrls
-            Log.w(TAG, "onPlayerError: hasSourceError=$hasSourceError fallbackCount=${fallbacks?.size ?: 0} errors=$errMsgs")
-            if (hasSourceError) {
-                // Build new fallback list from all active hosts if the current one is empty
+            Log.w(TAG, "onPlayerError: hasSourceError=$hasSourceError fallbackCount=${fallbacks?.size ?: 0} attempt=$networkReconnectAttempt errors=$errMsgs")
+            if (hasSourceError || activeStreamType.isLive) {
+                // 1. Try alternate host fallback first if available
                 var effectiveFallbacks = fallbacks
-                if (effectiveFallbacks.isNullOrEmpty()) {
+                if (effectiveFallbacks.isNullOrEmpty() && networkReconnectAttempt == 0) {
                     val currentUrl = activeStreamInfo?.url ?: ""
                     val allHostUrls = xtreamRepository.getActiveHostUrls()
                     Log.w(TAG, "onPlayerError: Building fallbacks from ${allHostUrls.size} hosts. Current URL=$currentUrl. Hosts=$allHostUrls")
@@ -652,8 +682,30 @@ class Media3PlayerEngine @Inject constructor(
                     renewStreamUrl(updatedStream)
                     return
                 }
+
+                // 2. Automated Reconnect with Exponential Backoff
+                if (networkReconnectAttempt < MAX_NETWORK_RECONNECT_ATTEMPTS) {
+                    networkReconnectAttempt++
+                    val delayMs = minOf(1000L * networkReconnectAttempt, 5000L)
+                    Log.w(TAG, "Scheduling network reconnect (attempt $networkReconnectAttempt/$MAX_NETWORK_RECONNECT_ATTEMPTS in ${delayMs}ms)")
+                    _retryStatus.value = PlayerRetryStatus(networkReconnectAttempt, MAX_NETWORK_RECONNECT_ATTEMPTS, delayMs)
+                    _playbackState.value = PlaybackState.BUFFERING
+
+                    networkReconnectJob?.cancel()
+                    networkReconnectJob = scope.launch {
+                        delay(delayMs)
+                        val info = activeStreamInfo ?: return@launch
+                        val lastPos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value).coerceAtLeast(0L)
+                        Log.i(TAG, "Executing auto-reconnect (attempt $networkReconnectAttempt) for ${info.name} at pos $lastPos")
+                        renewStreamUrl(info)
+                    }
+                    return
+                }
             }
 
+            // All fallbacks and retries exhausted
+            _retryStatus.value = null
+            _playbackState.value = PlaybackState.ERROR
             FirebaseCrashlytics.getInstance().recordException(e)
             _error.tryEmit(PlayerError.fromException(e))
         }
@@ -661,6 +713,9 @@ class Media3PlayerEngine @Inject constructor(
             hasRenderedFirstFrame = true
             playbackStarted = true
             videoStallRecoveryAttempt = 0
+            networkReconnectAttempt = 0
+            networkReconnectJob?.cancel()
+            _retryStatus.value = null
         }
     }
 
@@ -837,7 +892,7 @@ class Media3PlayerEngine @Inject constructor(
 
     private fun recover() {
         val info = activeStreamInfo ?: return
-        val pos = exoPlayer?.currentPosition ?: 0L
+        val pos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value).coerceAtLeast(0L)
         val view = boundPlayerView
         Log.w(TAG, "Initiating recovery at position: $pos")
         scope.launch {
@@ -846,7 +901,7 @@ class Media3PlayerEngine @Inject constructor(
                 initializePlayer(currentBufferPolicy!!)
                 view?.let { it.player = exoPlayer; boundPlayerView = it }
                 prepare(info)
-                if (activeStreamType != ResolvedStreamType.MPEG_TS_LIVE) seekTo(pos)
+                if (activeStreamType != ResolvedStreamType.MPEG_TS_LIVE && pos > 1000L) seekTo(pos)
                 exoPlayer?.play()
             } finally {
                 isRecoveringFromStall = false

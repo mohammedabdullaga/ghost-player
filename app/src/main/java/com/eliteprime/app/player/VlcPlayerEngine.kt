@@ -41,6 +41,7 @@ class VlcPlayerEngine @Inject constructor(
     @Volatile private var pendingUrl: String? = null
     @Volatile private var isSurfaceAttached = false
     @Volatile private var attachedLayout: VLCVideoLayout? = null
+    private var currentStreamInfo: StreamInfo? = null
     
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var statsPollingJob: Job? = null
@@ -71,6 +72,10 @@ class VlcPlayerEngine @Inject constructor(
     private val _retryStatus = MutableStateFlow<PlayerRetryStatus?>(null)
     override val retryStatus = _retryStatus.asStateFlow()
 
+    private var vlcReconnectJob: Job? = null
+    private var vlcReconnectAttempt = 0
+    private val MAX_VLC_RECONNECT_ATTEMPTS = 5
+
     private val _playerStats = MutableStateFlow(PlayerStats())
     override val playerStats = _playerStats.asStateFlow()
 
@@ -100,6 +105,7 @@ class VlcPlayerEngine @Inject constructor(
 
     override fun prepare(streamInfo: StreamInfo) {
         Log.d(TAG, "prepare: ${streamInfo.url}")
+        currentStreamInfo = streamInfo
         _prepareStatus.value = streamInfo
         _playbackState.value = PlaybackState.BUFFERING
         
@@ -163,6 +169,9 @@ class VlcPlayerEngine @Inject constructor(
                         _playbackState.value = PlaybackState.READY
                         _isPlaying.value = true
                         _duration.value = mediaPlayer?.length ?: 0L
+                        vlcReconnectAttempt = 0
+                        vlcReconnectJob?.cancel()
+                        _retryStatus.value = null
                         updateTracks()
                         updateVideoFormat()
                     }
@@ -174,6 +183,38 @@ class VlcPlayerEngine @Inject constructor(
                     MediaPlayer.Event.EndReached -> _playbackState.value = PlaybackState.ENDED
                     MediaPlayer.Event.EncounteredError -> {
                         Log.e(TAG, "VLC Native Error encountered")
+                        val fallbacks = currentStreamInfo?.fallbackUrls
+                        if (!fallbacks.isNullOrEmpty()) {
+                            val nextUrl = fallbacks.first()
+                            Log.w(TAG, "VLC: Falling back to next host: $nextUrl (${fallbacks.size - 1} remaining)")
+                            val updated = currentStreamInfo!!.copy(url = nextUrl, fallbackUrls = fallbacks.drop(1))
+                            currentStreamInfo = updated
+                            prepare(updated)
+                            return@setEventListener
+                        }
+
+                        if (vlcReconnectAttempt < MAX_VLC_RECONNECT_ATTEMPTS) {
+                            vlcReconnectAttempt++
+                            val delayMs = minOf(1000L * vlcReconnectAttempt, 5000L)
+                            Log.w(TAG, "VLC error: Reconnecting attempt $vlcReconnectAttempt/$MAX_VLC_RECONNECT_ATTEMPTS in ${delayMs}ms")
+                            _retryStatus.value = PlayerRetryStatus(vlcReconnectAttempt, MAX_VLC_RECONNECT_ATTEMPTS, delayMs)
+                            _playbackState.value = PlaybackState.BUFFERING
+
+                            vlcReconnectJob?.cancel()
+                            vlcReconnectJob = scope.launch {
+                                delay(delayMs)
+                                val info = currentStreamInfo ?: return@launch
+                                val lastPos = _currentPosition.value.coerceAtLeast(0L)
+                                Log.i(TAG, "Executing VLC auto-reconnect (attempt $vlcReconnectAttempt) at pos $lastPos")
+                                prepare(info)
+                                if (!info.isLive && lastPos > 1000L) {
+                                    seekTo(lastPos)
+                                }
+                            }
+                            return@setEventListener
+                        }
+
+                        _retryStatus.value = null
                         _playbackState.value = PlaybackState.ERROR
                         _error.tryEmit(PlayerError.UnknownError(context.getString(R.string.player_error_title)))
                     }
@@ -285,8 +326,19 @@ class VlcPlayerEngine @Inject constructor(
     }
 
     override fun play() { mediaPlayer?.play() }
-    override fun pause() { mediaPlayer?.pause() }
+    override fun pause() {
+        val isLive = currentStreamInfo?.isLive == true
+        if (isLive) {
+            stop()
+        } else {
+            mediaPlayer?.pause()
+        }
+    }
     override fun stop() {
+        vlcReconnectJob?.cancel()
+        vlcReconnectAttempt = 0
+        _retryStatus.value = null
+        currentStreamInfo = null
         val player = mediaPlayer
         if (player != null) {
             scope.launch(Dispatchers.IO) {
@@ -402,7 +454,12 @@ class VlcPlayerEngine @Inject constructor(
 
     override fun unbindRenderView(renderView: View) {
         Log.d(TAG, "unbindRenderView")
-        detachVlcViews()
+        // Only detach if this view currently owns the surface. A stale view being released
+        // (e.g. the embedded Live preview leaving composition) must not detach the
+        // fullscreen GlobalPlayerHost layout that took over the surface.
+        if (attachedLayout === renderView) {
+            detachVlcViews()
+        }
         if (videoLayout === renderView) videoLayout = null
     }
 
@@ -414,6 +471,10 @@ class VlcPlayerEngine @Inject constructor(
 
     private fun attachVlcViews(layout: VLCVideoLayout) {
         if (attachedLayout === layout && isSurfaceAttached) return
+        if (isSurfaceAttached && attachedLayout !== layout) {
+            // Switching target layout: release the previous surface first.
+            detachVlcViews()
+        }
         try {
             ensureLibInitialized()
             Log.d(TAG, "Attaching views to MediaPlayer")

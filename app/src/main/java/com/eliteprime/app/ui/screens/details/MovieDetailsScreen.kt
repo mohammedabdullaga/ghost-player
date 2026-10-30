@@ -66,6 +66,12 @@ fun MovieDetailsScreen(
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     if (isPortrait && movie != null) {
         MobilePortraitMovieDetailScreen(
             movie = movie!!,
@@ -76,12 +82,6 @@ fun MovieDetailsScreen(
             onToggleFavorite = { viewModel.toggleFavorite() }
         )
         return
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.userMessage.collect { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        }
     }
 
     val playButtonFocusRequester = remember { FocusRequester() }
