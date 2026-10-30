@@ -346,6 +346,12 @@ class LiveViewModel @Inject constructor(
 
     fun getLiveStream(streamId: Long): LiveStream? = liveBox.get(streamId)
 
+    fun stopPlayback() {
+        zapRevertJob?.cancel()
+        playerEngine.stop()
+        _previewChannel.value = null
+    }
+
     private var lastStableChannel: LiveStream? = null
     private var zapRevertJob: Job? = null
 

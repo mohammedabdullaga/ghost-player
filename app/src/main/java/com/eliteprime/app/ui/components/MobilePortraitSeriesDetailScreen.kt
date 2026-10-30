@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -30,6 +31,7 @@ import coil3.compose.AsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.ui.screens.details.SeasonWithEpisodes
 import com.eliteprime.app.ui.screens.home.MobilePosterCardWithTag
 import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
@@ -37,12 +39,15 @@ import com.eliteprime.app.ui.tv.screens.cleanStreamName
 @Composable
 fun MobilePortraitSeriesDetailScreen(
     series: Series,
+    seasons: List<SeasonWithEpisodes> = emptyList(),
+    selectedSeason: SeasonWithEpisodes? = null,
     resumeEpisode: Episode?,
     relatedSeries: List<Series>,
     onBack: () -> Unit,
     onPlayEpisode: (Episode, String) -> Unit,
     onSeriesClick: (Series) -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    onSelectSeason: (SeasonWithEpisodes) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier
@@ -180,6 +185,8 @@ fun MobilePortraitSeriesDetailScreen(
                         onClick = {
                             resumeEpisode?.let { ep ->
                                 onPlayEpisode(ep, series.name)
+                            } ?: selectedSeason?.episodes?.firstOrNull()?.let { ep ->
+                                onPlayEpisode(ep, series.name)
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -232,7 +239,70 @@ fun MobilePortraitSeriesDetailScreen(
             }
         }
 
-        // 3. SIMILAR CONTENT SHELF
+        // 3. SEASON SELECTOR & EPISODES SECTION
+        if (seasons.isNotEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                ) {
+                    Text(
+                        text = "المواسم والحلقات",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
+                    )
+
+                    // Seasons Horizontal Tabs
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        items(seasons) { seasonWithEps ->
+                            val isSelected = selectedSeason?.season?.id == seasonWithEps.season.id
+                            Surface(
+                                onClick = { onSelectSeason(seasonWithEps) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) Color(0xFF00E5FF).copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isSelected) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.15f)
+                                )
+                            ) {
+                                Text(
+                                    text = seasonWithEps.season.name,
+                                    color = if (isSelected) Color(0xFF00E5FF) else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Episodes Horizontal Carousel
+                    selectedSeason?.episodes?.let { episodes ->
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp)
+                        ) {
+                            items(episodes) { episode ->
+                                MobileEpisodeCardItem(
+                                    episode = episode,
+                                    onClick = { onPlayEpisode(episode, series.name) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. SIMILAR CONTENT SHELF
         if (relatedSeries.isNotEmpty()) {
             item {
                 Column(modifier = Modifier.padding(top = 16.dp)) {
@@ -261,5 +331,57 @@ fun MobilePortraitSeriesDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MobileEpisodeCardItem(episode: Episode, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(150.dp)
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1E2430))
+        ) {
+            AsyncImage(
+                model = episode.coverUrl,
+                contentDescription = episode.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "الحلقة ${episode.episodeNumber}",
+            color = Color(0xFF00E5FF),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = episode.title.ifBlank { "الحلقة ${episode.episodeNumber}" },
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
