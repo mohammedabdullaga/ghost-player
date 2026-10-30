@@ -479,28 +479,7 @@ private fun MobileMovieScreenContent(
             }
         }
 
-        // 5. "أضيف حديثاً (أفلام)" WITH TITLE TAGS
-        if (recentlyAdded.isNotEmpty()) {
-            item {
-                MobileMovieSectionHeader(title = "أضيف حديثاً (أفلام)") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        itemsIndexed(recentlyAdded, key = { _, m -> m.id }) { _, movie ->
-                            val rating = if (movie.rating > 0) String.format("%.1f", movie.rating) else null
-                            MobilePosterCardWithTag(
-                                title = cleanStreamName(movie.name),
-                                posterUrl = movie.streamIcon ?: movie.backdropUrl,
-                                rating = rating,
-                                year = movie.releaseDate?.take(4),
-                                onClick = { onMovieClick(movie) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
+
 
         // 6. "الأفلام الأكثر تقييماً" WITH TITLE TAGS
         if (topRated.isNotEmpty()) {
