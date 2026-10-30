@@ -109,7 +109,6 @@ fun MobilePortraitLiveScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF0B0E14))
-            .padding(bottom = 80.dp)
     ) {
         // A. TOP LIVE PLAYER (16:9 RATIO) - REAL EXOPLAYER
         Box(
