@@ -18,6 +18,7 @@ import com.eliteprime.app.util.isTelevisionDevice
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -287,22 +288,22 @@ fun AppNavigation(
         }
     }
 
-    if (showMobileShell) {
-        val context = LocalContext.current
-        val activity = context as? Activity
-        val configuration = LocalConfiguration.current
-        val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-        val hideTopBar = currentRoute == "live" || currentRoute?.startsWith("movie_details") == true || currentRoute?.startsWith("series_details") == true
+    val hideTopBar = currentRoute == "live" || currentRoute?.startsWith("movie_details") == true || currentRoute?.startsWith("series_details") == true
 
-        Scaffold(
-            containerColor = Color(0xFF0B0E14),
-            topBar = {
-                if (!hideTopBar) {
-                    ArenaCleanMobileTopBar()
-                }
-            },
-            bottomBar = {
+    Scaffold(
+        containerColor = Color(0xFF0B0E14),
+        topBar = {
+            if (showMobileShell && !hideTopBar) {
+                ArenaCleanMobileTopBar()
+            }
+        },
+        bottomBar = {
+            if (showMobileShell) {
                 ArenaMobileBottomBar(
                     currentTab = currentRoute ?: "home",
                     onTabSelected = { route ->
@@ -323,26 +324,22 @@ fun AppNavigation(
                     }
                 )
             }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                NavHost(
-                    navController = navController,
-                    startDestination = defaultLanding,
-                    modifier = Modifier.fillMaxSize(),
-                    builder = navGraphBuilder
-                )
-            }
         }
-    } else {
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
-            modifier = modifier,
-            builder = navGraphBuilder
-        )
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    bottom = if (showMobileShell) innerPadding.calculateBottomPadding() else 0.dp,
+                    top = if (showMobileShell && !hideTopBar) innerPadding.calculateTopPadding() else 0.dp
+                )
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = startDestination,
+                modifier = modifier.fillMaxSize(),
+                builder = navGraphBuilder
+            )
+        }
     }
 }
