@@ -168,15 +168,15 @@ private fun MobileSeriesScreenContent(
     val seriesCategories by viewModel.seriesCategories.collectAsState()
     val continueWatching by viewModel.continueWatchingSeries.collectAsState()
 
-    // --- MOBILE HERO POOL ---
+    // --- MOBILE HERO POOL (STRICT: ONLY SERIES WITH PLOT INFO) ---
     val eligibleBannerItems: List<MobileSeriesHeroDetails> = remember(recentlyAdded, topRated, categoryRows) {
         (recentlyAdded + topRated + categoryRows.flatMap { it.items })
             .map { it.toMobileHeroDetails() }
             .filter { item ->
-                val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
-                val hasPlot = !item.overview.isNullOrBlank() && item.overview.trim().length > 15
+                val hasArtwork = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
                 val hasTitle = item.cleanTitle.isNotBlank()
-                hasBackdrop && hasPlot && hasTitle
+                val hasPlotInfo = !item.overview.isNullOrBlank() && item.overview.trim().length > 10
+                hasArtwork && hasTitle && hasPlotInfo
             }
             .distinctBy { it.cleanTitle }
             .shuffled()

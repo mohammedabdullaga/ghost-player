@@ -249,15 +249,15 @@ private fun MobileHomeScreenContent(
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
 
-    // --- MOBILE HERO POOL SELECTION & AUTO-SHUFFLE ---
+    // --- MOBILE HERO POOL SELECTION & AUTO-SHUFFLE (STRICT: ONLY ITEMS WITH PLOT INFO) ---
     val eligibleHeroItems = remember(uiState.recentlyAdded, uiState.trendingMovies, uiState.continueWatching) {
         (uiState.recentlyAdded + uiState.trendingMovies + uiState.continueWatching)
             .mapNotNull { it.toMobileHeroDetails() }
             .filter { item ->
-                val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
-                val hasPlot = !item.overview.isNullOrBlank() && item.overview.trim().length > 15
+                val hasArtwork = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
                 val hasTitle = item.cleanTitle.isNotBlank()
-                hasBackdrop && hasPlot && hasTitle
+                val hasPlotInfo = !item.overview.isNullOrBlank() && item.overview.trim().length > 10
+                hasArtwork && hasTitle && hasPlotInfo
             }
             .distinctBy { it.cleanTitle }
             .shuffled()
