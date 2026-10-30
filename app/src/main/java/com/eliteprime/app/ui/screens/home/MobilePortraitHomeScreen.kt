@@ -188,16 +188,16 @@ fun MobilePortraitHomeScreen(
 
     // --- PORTRAIT HERO POOL SELECTION & AUTO-SHUFFLE ---
     val eligibleHeroItems: List<PortraitHeroDetails> = remember(uiState.recentlyAdded, uiState.trendingMovies, uiState.continueWatching) {
-        val candidates = (uiState.recentlyAdded + uiState.trendingMovies + uiState.continueWatching)
+        (uiState.recentlyAdded + uiState.trendingMovies + uiState.continueWatching)
             .mapNotNull { it.toPortraitHeroDetails() }
-
-        val enriched = candidates.filter { item ->
-            val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
-            val hasPlot = !item.overview.isNullOrBlank() && item.overview.length > 15
-            hasBackdrop && hasPlot
-        }.distinctBy { it.cleanTitle }
-
-        if (enriched.isNotEmpty()) enriched.shuffled() else candidates.distinctBy { it.cleanTitle }.shuffled()
+            .filter { item ->
+                val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
+                val hasPlot = !item.overview.isNullOrBlank() && item.overview.trim().length > 15
+                val hasTitle = item.cleanTitle.isNotBlank()
+                hasBackdrop && hasPlot && hasTitle
+            }
+            .distinctBy { it.cleanTitle }
+            .shuffled()
     }
 
     var currentHeroIndex by remember { mutableIntStateOf(0) }
