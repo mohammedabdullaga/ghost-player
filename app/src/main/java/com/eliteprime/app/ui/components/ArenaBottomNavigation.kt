@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
@@ -37,14 +38,21 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.data.local.entity.XtreamAccount
 import com.eliteprime.app.data.local.entity.XtreamAccount_
+import com.eliteprime.app.data.repository.XtreamRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -127,7 +135,8 @@ fun ArenaBottomNavigation(
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class BottomNavViewModel @Inject constructor(
-    boxStore: BoxStore
+    boxStore: BoxStore,
+    private val xtreamRepository: XtreamRepository
 ) : ViewModel() {
     val activeAccount = boxStore.boxFor(XtreamAccount::class.java)
         .query()
@@ -136,6 +145,29 @@ class BottomNavViewModel @Inject constructor(
         .flow()
         .map { it.firstOrNull() }
         .flowOn(Dispatchers.IO)
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing = _isSyncing.asStateFlow()
+
+    fun syncCatalog(onComplete: (Boolean, String?) -> Unit) {
+        if (_isSyncing.value) return
+        viewModelScope.launch {
+            _isSyncing.value = true
+            try {
+                xtreamRepository.syncCategories()
+                xtreamRepository.syncAllStreams(
+                    onLiveProgress = {},
+                    onMovieProgress = {},
+                    onSeriesProgress = {}
+                )
+                onComplete(true, null)
+            } catch (e: Exception) {
+                onComplete(false, e.localizedMessage)
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
 }
 
 @Composable
@@ -147,14 +179,27 @@ fun ArenaBottomNavigationBar(
     viewModel: BottomNavViewModel = hiltViewModel()
 ) {
     val activeAccount by viewModel.activeAccount.collectAsState(initial = null)
+    val isSyncing by viewModel.isSyncing.collectAsState()
     var showMoreDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     if (showMoreDialog) {
         ArenaSideMenuDialog(
             account = activeAccount,
+            isSyncing = isSyncing,
             onDismiss = { showMoreDialog = false },
             onNavigate = onNavigate,
-            onToggleOrientation = onToggleOrientation
+            onToggleOrientation = onToggleOrientation,
+            onSync = {
+                Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                viewModel.syncCatalog { success, error ->
+                    if (success) {
+                        Toast.makeText(context, "تم تحديث القنوات والمحتوى بنجاح", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(context, "فشل التحديث: ${error ?: "خطأ غير معروف"}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         )
     }
 
@@ -259,7 +304,9 @@ fun ArenaSideMenuDialog(
     account: XtreamAccount?,
     onDismiss: () -> Unit,
     onNavigate: (String) -> Unit,
-    onToggleOrientation: () -> Unit
+    onToggleOrientation: () -> Unit,
+    isSyncing: Boolean = false,
+    onSync: () -> Unit = {}
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -417,6 +464,17 @@ fun ArenaSideMenuDialog(
 
                     // 2. Action Items
                     SideMenuItem(
+                        icon = Icons.Default.Search,
+                        iconTint = Color(0xFF00E5FF),
+                        title = "البحث",
+                        subtitle = "البحث عن القنوات، الأفلام، والمسلسلات",
+                        onClick = {
+                            onDismiss()
+                            onNavigate("search")
+                        }
+                    )
+
+                    SideMenuItem(
                         icon = Icons.Rounded.Favorite,
                         iconTint = Color(0xFFFF5252),
                         title = "المفضلة",
@@ -435,6 +493,19 @@ fun ArenaSideMenuDialog(
                         onClick = {
                             onDismiss()
                             onNavigate("downloads")
+                        }
+                    )
+
+                    SideMenuItem(
+                        icon = Icons.Default.Sync,
+                        iconTint = Color(0xFF00E5FF),
+                        title = if (isSyncing) "جارٍ التحديث..." else "تحديث المحتوى",
+                        subtitle = if (isSyncing) "يتم جلب البيانات من السيرفر..." else "مزامنة القنوات والأفلام والمسلسلات مع السيرفر",
+                        isLoading = isSyncing,
+                        onClick = {
+                            if (!isSyncing) {
+                                onSync()
+                            }
                         }
                     )
 
@@ -494,7 +565,8 @@ private fun SideMenuItem(
     iconTint: Color,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isLoading: Boolean = false
 ) {
     Surface(
         onClick = onClick,
@@ -518,12 +590,20 @@ private fun SideMenuItem(
                     .background(iconTint.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = iconTint
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

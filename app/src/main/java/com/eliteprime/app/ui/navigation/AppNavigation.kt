@@ -91,10 +91,16 @@ fun AppNavigation(
         FirebaseCrashlytics.getInstance().log("Nav: StopPlayer -> $route")
         globalPlayerState.hide()
         playerEngine.stop()
-        navController.navigate(route) {
-            popUpTo(defaultLanding) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        if (route in listOf("home", "live", "movies", "series", "favorites")) {
+            navController.navigate(route) {
+                popUpTo(defaultLanding) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        } else {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
         }
     }
 
@@ -167,8 +173,10 @@ fun AppNavigation(
             MobileLiveTvScreen(
                 onBack = { navController.popBackStack() },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("favorites") },
                 onPlayChannel = { channel ->
                     // Title is a required path segment; never navigate with an empty one
                     val title = channel.name.ifBlank { "Live" }
@@ -179,9 +187,12 @@ fun AppNavigation(
         composable("movies") {
             MovieScreen(
                 onBack = { navController.popBackStack() },
+                onNavigateToHome = navigateToHome,
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("favorites") },
                 onMovieClick = { movie ->
                     navController.navigate("movie_details/${movie.id}")
                 }
@@ -190,9 +201,12 @@ fun AppNavigation(
         composable("series") {
             SeriesScreen(
                 onBack = { navController.popBackStack() },
+                onNavigateToHome = navigateToHome,
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("favorites") },
                 onSeriesClick = { series ->
                     navController.navigate("series_details/${series.id}")
                 }
@@ -240,6 +254,14 @@ fun AppNavigation(
                 onSeriesClick = { series ->
                     navController.navigate("series_details/${series.id}")
                 }
+            )
+        }
+        composable("search") {
+            SearchScreen(
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") }
             )
         }
         composable("downloads") {
@@ -299,7 +321,12 @@ fun AppNavigation(
         }
     }
 
-    val hideTopBar = currentRoute == "live" || currentRoute?.startsWith("movie_details") == true || currentRoute?.startsWith("series_details") == true
+    val hideTopBar = currentRoute == "live" || 
+        currentRoute == "search" || 
+        currentRoute == "favorites" || 
+        currentRoute == "downloads" || 
+        currentRoute?.startsWith("movie_details") == true || 
+        currentRoute?.startsWith("series_details") == true
     val isHomeRoute = currentRoute == "home" || currentRoute == defaultLanding
 
     Scaffold(
@@ -313,7 +340,8 @@ fun AppNavigation(
                                 navigateToHome()
                             }
                         }
-                    } else null
+                    } else null,
+                    onSearchClick = { stopPlayerAndNavigate("search") }
                 )
             }
         },
