@@ -55,6 +55,9 @@ import com.eliteprime.app.ui.screens.details.SeriesDetailsScreen
 import com.eliteprime.app.ui.screens.details.SeriesDetailsViewModel
 import com.eliteprime.app.ui.screens.downloads.DownloadsScreen
 import com.eliteprime.app.ui.screens.favorites.FavoritesScreen
+import com.eliteprime.app.ui.screens.myarea.MyAreaScreen
+import com.eliteprime.app.ui.screens.myarea.MyAreaTab
+import com.eliteprime.app.ui.screens.category.VodCategoryDetailScreen
 import com.eliteprime.app.ui.screens.downloads.DownloadViewModel
 import com.eliteprime.app.domain.model.DownloadContentType
 import com.eliteprime.app.ui.screens.dashboard.ContinueWatchingGridScreen
@@ -157,7 +160,8 @@ fun AppNavigation(
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToTrending = { navController.navigate("trending") },
                 onNavigateToDownloads = { stopPlayerAndNavigate("downloads") },
-                onNavigateToContinueWatching = { navController.navigate("continue_watching") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onNavigateToContinueWatching = { navController.navigate("my_area?tab=continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
             )
@@ -176,11 +180,12 @@ fun AppNavigation(
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
-                onNavigateToFavorites = { stopPlayerAndNavigate("favorites") },
-                onPlayChannel = { channel ->
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onPlayChannel = { channel, fromPortrait ->
                     // Title is a required path segment; never navigate with an empty one
                     val title = channel.name.ifBlank { "Live" }
-                    navController.navigate("player/${channel.id}/live/${Uri.encode(title)}?from=live_preview")
+                    val fromParam = if (fromPortrait) "live_portrait" else "live_preview"
+                    navController.navigate("player/${channel.id}/live/${Uri.encode(title)}?from=$fromParam")
                 }
             )
         }
@@ -192,9 +197,12 @@ fun AppNavigation(
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
-                onNavigateToFavorites = { stopPlayerAndNavigate("favorites") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
                 onMovieClick = { movie ->
                     navController.navigate("movie_details/${movie.id}")
+                },
+                onCategoryClick = { catId, catName ->
+                    navController.navigate("vod_category_detail/movie/$catId/${Uri.encode(catName)}")
                 }
             )
         }
@@ -206,18 +214,132 @@ fun AppNavigation(
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
-                onNavigateToFavorites = { stopPlayerAndNavigate("favorites") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
                 onSeriesClick = { series ->
                     navController.navigate("series_details/${series.id}")
+                },
+                onCategoryClick = { catId, catName ->
+                    navController.navigate("vod_category_detail/series/$catId/${Uri.encode(catName)}")
                 }
             )
         }
-        composable("favorites") {
-            FavoritesScreen(
+        composable(
+            route = "vod_category_detail/{type}/{catId}/{catName}",
+            arguments = listOf(
+                navArgument("type") { type = NavType.StringType },
+                navArgument("catId") { type = NavType.StringType },
+                navArgument("catName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val type = backStackEntry.arguments?.getString("type") ?: "movie"
+            val catId = backStackEntry.arguments?.getString("catId") ?: ""
+            val catName = backStackEntry.arguments?.getString("catName") ?: ""
+            VodCategoryDetailScreen(
+                contentType = type,
+                categoryId = catId,
+                categoryName = catName,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+            )
+        }
+        composable(
+            route = "movie_category_detail/{catId}/{catName}",
+            arguments = listOf(
+                navArgument("catId") { type = NavType.StringType },
+                navArgument("catName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val catId = backStackEntry.arguments?.getString("catId") ?: ""
+            val catName = backStackEntry.arguments?.getString("catName") ?: ""
+            VodCategoryDetailScreen(
+                contentType = "movie",
+                categoryId = catId,
+                categoryName = catName,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") }
+            )
+        }
+        composable(
+            route = "series_category_detail/{catId}/{catName}",
+            arguments = listOf(
+                navArgument("catId") { type = NavType.StringType },
+                navArgument("catName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val catId = backStackEntry.arguments?.getString("catId") ?: ""
+            val catName = backStackEntry.arguments?.getString("catName") ?: ""
+            VodCategoryDetailScreen(
+                contentType = "series",
+                categoryId = catId,
+                categoryName = catName,
+                onBack = { navController.popBackStack() },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+            )
+        }
+        composable(
+            route = "my_area?tab={tab}",
+            arguments = listOf(
+                navArgument("tab") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = "favorites"
+                }
+            )
+        ) { backStackEntry ->
+            val tabParam = backStackEntry.arguments?.getString("tab")
+            val initialTab = if (tabParam == "continue_watching") MyAreaTab.CONTINUE_WATCHING else MyAreaTab.FAVORITES
+            MyAreaScreen(
+                initialTab = initialTab,
                 onBack = { navController.popBackStack() },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
-                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") }
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+            )
+        }
+        composable("my_area") {
+            MyAreaScreen(
+                initialTab = MyAreaTab.FAVORITES,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+            )
+        }
+        composable("favorites") {
+            MyAreaScreen(
+                initialTab = MyAreaTab.FAVORITES,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
             )
         }
         composable(
@@ -278,10 +400,21 @@ fun AppNavigation(
             )
         }
         composable("continue_watching") {
-            ContinueWatchingGridScreen(
+            MyAreaScreen(
+                initialTab = MyAreaTab.CONTINUE_WATCHING,
                 onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
                 onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
-                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") }
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
             )
         }
         composable("settings") {
@@ -326,7 +459,10 @@ fun AppNavigation(
         currentRoute == "favorites" || 
         currentRoute == "downloads" || 
         currentRoute?.startsWith("movie_details") == true || 
-        currentRoute?.startsWith("series_details") == true
+        currentRoute?.startsWith("series_details") == true ||
+        currentRoute?.startsWith("vod_category_detail") == true ||
+        currentRoute?.startsWith("movie_category_detail") == true ||
+        currentRoute?.startsWith("series_category_detail") == true
     val isHomeRoute = currentRoute == "home" || currentRoute == defaultLanding
 
     Scaffold(

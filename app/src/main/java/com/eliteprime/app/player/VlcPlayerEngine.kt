@@ -313,6 +313,12 @@ class VlcPlayerEngine @Inject constructor(
             bitrate = currentBitrate,
             codec = track.codec
         )
+        _playerStats.value = _playerStats.value.copy(
+            width = track.width,
+            height = track.height,
+            videoBitrate = currentBitrate,
+            videoCodec = track.codec ?: ""
+        )
     }
 
     private fun startStatsPolling() {

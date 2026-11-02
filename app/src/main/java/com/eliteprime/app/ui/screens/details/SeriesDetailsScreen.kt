@@ -92,11 +92,19 @@ fun SeriesDetailsScreen(
     if (isPortrait && series != null) {
         MobilePortraitSeriesDetailScreen(
             series = series!!,
+            seasons = seasons,
+            selectedSeason = selectedSeason,
             resumeEpisode = resumeEpisode,
+            episodeDownloads = episodeDownloads,
             relatedSeries = relatedSeries,
             onBack = onBack,
             onPlayEpisode = onPlayEpisode,
+            onPlayEpisodeLocal = { episode, localPath ->
+                onPlayLocal(episode.id, localPath, "${series!!.name} - ${episode.title}")
+            },
+            onDownloadEpisode = { episode -> viewModel.downloadEpisode(episode) },
             onSeriesClick = onSeriesClick,
+            onSelectSeason = { viewModel.selectSeason(it) },
             onToggleFavorite = { viewModel.toggleFavorite(favAddedMsg, favRemovedMsg) }
         )
         return

@@ -8,6 +8,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -96,16 +97,6 @@ fun MobilePlayerControls(
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val playPauseFocusRequester = remember { FocusRequester() }
-
-    // Separate channel switch toast — shows logo+name+LIVE briefly when title changes for live TV
-    var showChannelSwitchBar by remember { mutableStateOf(false) }
-    LaunchedEffect(title) {
-        if (contentType == PlayerContentType.LIVE_TV) {
-            showChannelSwitchBar = true
-            delay(5000)
-            showChannelSwitchBar = false
-        }
-    }
 
     LaunchedEffect(isControlsVisible) {
         if (isTv && isControlsVisible) {
@@ -236,10 +227,16 @@ fun MobilePlayerControls(
                             IconButton(
                                 onClick = onClose,
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .background(Color.White.copy(alpha = 0.1f), CircleShape)
+                                    .size(44.dp)
+                                    .background(Color(0xFF00E5FF).copy(alpha = 0.2f), CircleShape)
+                                    .border(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.7f), CircleShape)
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.generic_close), tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.generic_close),
+                                    tint = Color(0xFF00E5FF),
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
 
                             Column(modifier = Modifier.weight(1f)) {
@@ -255,7 +252,7 @@ fun MobilePlayerControls(
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 PlayerTopIconButton(
                                     icon = Icons.Default.Info,
@@ -268,7 +265,8 @@ fun MobilePlayerControls(
                                         icon = Icons.Default.Audiotrack,
                                         contentDescription = stringResource(R.string.player_audio),
                                         onClick = onOpenAudioTracks,
-                                        onInteraction = onInteraction
+                                        onInteraction = onInteraction,
+                                        isActive = true
                                     )
                                 }
                                 PlayerTopIconButton(
@@ -282,7 +280,8 @@ fun MobilePlayerControls(
                                         icon = Icons.Default.Subtitles,
                                         contentDescription = stringResource(R.string.player_subs),
                                         onClick = onOpenSubtitleTracks,
-                                        onInteraction = onInteraction
+                                        onInteraction = onInteraction,
+                                        isActive = true
                                     )
                                 }
                                 PlayerAspectRatioChip(
@@ -294,7 +293,9 @@ fun MobilePlayerControls(
                                     icon = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                                     contentDescription = stringResource(R.string.player_mute),
                                     onClick = onToggleMute,
-                                    onInteraction = onInteraction
+                                    onInteraction = onInteraction,
+                                    isActive = isMuted,
+                                    activeColor = Color(0xFFFF5252)
                                 )
                                 if (!isTv) {
                                     PlayerTopIconButton(
@@ -332,171 +333,211 @@ fun MobilePlayerControls(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
-                            .padding(horizontal = 20.dp, vertical = 20.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.Black.copy(alpha = 0.7f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF0C101B).copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f))
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // 1. Previous Episode / Channel (hidden for live TV)
-                            if (contentType != PlayerContentType.MOVIE && contentType != PlayerContentType.LIVE_TV) {
-                                PlayerControlButton(
-                                    icon = Icons.Default.SkipPrevious,
-                                    contentDescription = stringResource(R.string.generic_previous),
-                                    onClick = onPreviousEpisode,
-                                    onInteraction = onInteraction,
-                                    enabled = hasPreviousEpisode
-                                )
-                            }
-
-                            // 2. Seek Backward (VOD/Series only)
-                            if (contentType != PlayerContentType.LIVE_TV) {
-                                PlayerControlButton(
-                                    icon = Icons.Default.Replay10,
-                                    contentDescription = stringResource(R.string.player_rewind_10),
-                                    onInteraction = onInteraction,
-                                    onClick = onSeekBackward
-                                )
-                            }
-
-                            // 3. Play/Pause (Center Anchor) — hidden for live TV
-                            if (contentType != PlayerContentType.LIVE_TV) {
-                                PlayerControlButton(
-                                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = stringResource(R.string.player_play_pause),
-                                    onClick = onTogglePlayPause,
-                                    onInteraction = onInteraction,
-                                    containerColor = AppColors.ArenaOrange,
-                                    size = 44.dp,
-                                    modifier = Modifier.focusRequester(playPauseFocusRequester)
-                                )
-                            }
-
-                            // 4. Seek Forward (VOD/Series only)
-                            if (contentType != PlayerContentType.LIVE_TV) {
-                                PlayerControlButton(
-                                    icon = Icons.Default.Forward10,
-                                    contentDescription = stringResource(R.string.player_forward_10),
-                                    onInteraction = onInteraction,
-                                    onClick = onSeekForward
-                                )
-                            }
-
-                            // 5. Next Episode / Channel (hidden for live TV)
-                            if (contentType != PlayerContentType.MOVIE && contentType != PlayerContentType.LIVE_TV) {
-                                PlayerControlButton(
-                                    icon = Icons.Default.SkipNext,
-                                    contentDescription = stringResource(R.string.generic_next),
-                                    onClick = onNextEpisode,
-                                    onInteraction = onInteraction,
-                                    enabled = hasNextEpisode
-                                )
-                            }
-
-                            // 6. Progress Area / Live Indicator
-                            if (contentType != PlayerContentType.LIVE_TV && duration > 0) {
-                                var sliderValue by remember(currentPosition, duration) {
-                                    mutableFloatStateOf(currentPosition.toFloat() / duration.toFloat())
-                                }
-                                var isDragging by remember { mutableStateOf(false) }
-
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = formatDuration(if (isDragging) (sliderValue * duration).toLong() else currentPosition),
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.width(42.dp),
-                                        textAlign = TextAlign.Center
-                                    )
-
-                                    Slider(
-                                        value = if (isDragging) sliderValue else (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f),
-                                        onValueChange = {
-                                            isDragging = true
-                                            sliderValue = it
-                                            onInteraction()
-                                        },
-                                        onValueChangeFinished = {
-                                            isDragging = false
-                                            onSeekToPosition((sliderValue * duration).toLong())
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = Color.White,
-                                            activeTrackColor = AppColors.ArenaOrange,
-                                            inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-                                        )
-                                    )
-
-                                    Text(
-                                        text = formatDuration(duration),
-                                        color = Color.White.copy(alpha = 0.5f),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.width(42.dp),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            } else if (contentType == PlayerContentType.LIVE_TV) {
-                                Spacer(modifier = Modifier.width(12.dp))
+                        if (contentType == PlayerContentType.LIVE_TV) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 // Channel logo
                                 if (channelLogoUrl != null) {
                                     SubcomposeAsyncImage(
                                         model = ImageRequest.Builder(LocalContext.current)
                                             .data(channelLogoUrl)
-                                            .size(Size(100, 100))
+                                            .size(Size(120, 120))
                                             .precision(Precision.INEXACT)
                                             .build(),
                                         contentDescription = null,
-                                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)),
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF131824))
+                                            .border(1.dp, Color(0x3300E5FF), RoundedCornerShape(8.dp)),
                                         contentScale = ContentScale.Fit,
                                         loading = {
-                                            Box(modifier = Modifier.size(36.dp).background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(6.dp)))
+                                            Box(modifier = Modifier.size(42.dp).background(Color(0xFF131824)))
                                         },
                                         error = {
-                                            Box(modifier = Modifier.size(36.dp).background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(6.dp)))
+                                            Box(modifier = Modifier.size(42.dp).background(Color(0xFF131824)))
                                         }
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                 }
-                                // Channel name + quality chips + LIVE indicator
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = title,
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                // Channel name + Live badge + quality chips
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            color = Color.White,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        ModernLiveBadge()
+                                    }
                                     VideoQualityChips(videoFormat)
-                                    LiveIndicatorBar()
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                // Quick channel switcher buttons
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    PlayerControlButton(
+                                        icon = Icons.Default.SkipPrevious,
+                                        contentDescription = stringResource(R.string.generic_previous),
+                                        onClick = onPreviousEpisode,
+                                        onInteraction = onInteraction,
+                                        containerColor = Color(0x2200E5FF),
+                                        size = 38.dp
+                                    )
+                                    PlayerControlButton(
+                                        icon = Icons.Default.SkipNext,
+                                        contentDescription = stringResource(R.string.generic_next),
+                                        onClick = onNextEpisode,
+                                        onInteraction = onInteraction,
+                                        containerColor = Color(0x2200E5FF),
+                                        size = 38.dp
+                                    )
+                                }
+                            }
+                        } else {
+                            // Movies & Series: Two-tier layout
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // Tier 1: Scrubber / Timeline Slider
+                                if (duration > 0) {
+                                    var sliderValue by remember(currentPosition, duration) {
+                                        mutableFloatStateOf(currentPosition.toFloat() / duration.toFloat())
+                                    }
+                                    var isDragging by remember { mutableStateOf(false) }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = formatDuration(if (isDragging) (sliderValue * duration).toLong() else currentPosition),
+                                            color = Color(0xFF00E5FF),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.width(48.dp),
+                                            textAlign = TextAlign.Start
+                                        )
+
+                                        Slider(
+                                            value = if (isDragging) sliderValue else (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f),
+                                            onValueChange = {
+                                                isDragging = true
+                                                sliderValue = it
+                                                onInteraction()
+                                            },
+                                            onValueChangeFinished = {
+                                                isDragging = false
+                                                onSeekToPosition((sliderValue * duration).toLong())
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = Color(0xFF00E5FF),
+                                                activeTrackColor = Color(0xFF00E5FF),
+                                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                                            )
+                                        )
+
+                                        Text(
+                                            text = formatDuration(duration),
+                                            color = Color.White.copy(alpha = 0.6f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.width(48.dp),
+                                            textAlign = TextAlign.End
+                                        )
+                                    }
+                                }
+
+                                // Tier 2: Primary Control Buttons
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                                    ) {
+                                        if (contentType == PlayerContentType.SERIES) {
+                                            PlayerControlButton(
+                                                icon = Icons.Default.SkipPrevious,
+                                                contentDescription = stringResource(R.string.generic_previous),
+                                                onClick = onPreviousEpisode,
+                                                onInteraction = onInteraction,
+                                                enabled = hasPreviousEpisode,
+                                                size = 40.dp
+                                            )
+                                        }
+
+                                        PlayerControlButton(
+                                            icon = Icons.Default.Replay10,
+                                            contentDescription = stringResource(R.string.player_rewind_10),
+                                            onClick = onSeekBackward,
+                                            onInteraction = onInteraction,
+                                            size = 42.dp
+                                        )
+
+                                        PlayerControlButton(
+                                            icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = stringResource(R.string.player_play_pause),
+                                            onClick = onTogglePlayPause,
+                                            onInteraction = onInteraction,
+                                            containerColor = Color(0xFF00E5FF),
+                                            size = 52.dp,
+                                            modifier = Modifier.focusRequester(playPauseFocusRequester)
+                                        )
+
+                                        PlayerControlButton(
+                                            icon = Icons.Default.Forward10,
+                                            contentDescription = stringResource(R.string.player_forward_10),
+                                            onClick = onSeekForward,
+                                            onInteraction = onInteraction,
+                                            size = 42.dp
+                                        )
+
+                                        if (contentType == PlayerContentType.SERIES) {
+                                            PlayerControlButton(
+                                                icon = Icons.Default.SkipNext,
+                                                contentDescription = stringResource(R.string.generic_next),
+                                                onClick = onNextEpisode,
+                                                onInteraction = onInteraction,
+                                                enabled = hasNextEpisode,
+                                                size = 40.dp
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-
-            // Live TV: channel switch info bar — only when NOT showing full controls
-            AnimatedVisibility(
-                visible = contentType == PlayerContentType.LIVE_TV && showChannelSwitchBar && !isControlsVisible,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)
-            ) {
-                LiveChannelSwitchBar(title = title, channelLogoUrl = channelLogoUrl, stats = videoFormat)
             }
         }
     }
@@ -551,11 +592,16 @@ private fun PlayerControlButton(
             modifier = modifier
                 .size(size)
                 .background(containerColor, CircleShape)
+                .border(
+                    1.dp,
+                    if (containerColor == Color(0xFF00E5FF)) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.12f),
+                    CircleShape
+                )
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = Color.White.copy(alpha = if (enabled) 1f else 0.3f),
+                tint = if (containerColor == Color(0xFF00E5FF)) Color.Black else Color.White.copy(alpha = if (enabled) 1f else 0.3f),
                 modifier = Modifier.size(size * 0.55f)
             )
         }
@@ -563,45 +609,41 @@ private fun PlayerControlButton(
 }
 
 @Composable
-private fun LiveIndicatorBar() {
-    val infiniteTransition = rememberInfiniteTransition(label = "LiveIndicator")
+private fun ModernLiveBadge() {
+    val infiniteTransition = rememberInfiniteTransition(label = "LivePulse")
     val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
+        initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
+            animation = tween(750, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "PulsingDot"
     )
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    Box(
+        modifier = Modifier
+            .background(Color(0x33FF1744), RoundedCornerShape(4.dp))
+            .border(1.dp, Color(0x77FF1744), RoundedCornerShape(4.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
-        Surface(color = AppColors.ArenaOrange, shape = RoundedCornerShape(4.dp)) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = alpha))
-                )
-                Text(stringResource(R.string.generic_live), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFF1744).copy(alpha = alpha))
+            )
+            Text(
+                text = "مباشر",
+                color = Color(0xFFFF5252),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(AppColors.ArenaOrange)
-        )
     }
 }
 
@@ -629,92 +671,23 @@ private fun VideoQualityChips(fmt: VideoFormat) {
     if (chips.isEmpty()) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.padding(top = 4.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         chips.forEach { label ->
-            Surface(
-                color = Color.White.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(4.dp)
+            Box(
+                modifier = Modifier
+                    .background(Color(0x2600E5FF), RoundedCornerShape(4.dp))
+                    .border(1.dp, Color(0x5500E5FF), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = label,
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    color = Color(0xFF00E5FF),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LiveChannelSwitchBar(title: String, channelLogoUrl: String?, stats: VideoFormat) {
-    Surface(
-        modifier = Modifier.padding(horizontal = 60.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = Color.Black.copy(alpha = 0.75f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (channelLogoUrl != null) {
-                SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(channelLogoUrl)
-                        .size(Size(100, 100))
-                        .precision(Precision.INEXACT)
-                        .build(),
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Fit,
-                    loading = {
-                        Box(modifier = Modifier.size(40.dp).background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(8.dp)))
-                    },
-                    error = {
-                        Box(modifier = Modifier.size(40.dp).background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(8.dp)))
-                    }
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                VideoQualityChips(stats)
-                MiniLiveIndicator()
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniLiveIndicator() {
-    val infiniteTransition = rememberInfiniteTransition(label = "MiniLive")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulsingDot"
-    )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(Color.White.copy(alpha = alpha)))
-        Text(stringResource(R.string.generic_live), color = AppColors.ArenaOrange, fontSize = 10.sp, fontWeight = FontWeight.Black)
-        Box(modifier = Modifier.width(60.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(AppColors.ArenaOrange))
     }
 }
 
@@ -749,16 +722,16 @@ private fun PlayerAspectRatioChip(label: String, onClick: () -> Unit, onInteract
     } else {
         Surface(
             onClick = onClick,
-            color = Color.White.copy(alpha = 0.1f),
+            color = Color(0xFF131824).copy(alpha = 0.85f),
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
+            border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f))
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
                 Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -769,14 +742,15 @@ private fun PlayerAspectRatioChip(label: String, onClick: () -> Unit, onInteract
 private fun GestureIndicator(visible: Boolean, icon: ImageVector, value: Float, modifier: Modifier = Modifier) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         Surface(
-            color = Color.Black.copy(alpha = 0.6f),
-            shape = RoundedCornerShape(16.dp)
+            color = Color(0xFF0C101B).copy(alpha = 0.85f),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.25f))
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp).width(48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(22.dp))
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
@@ -791,7 +765,7 @@ private fun GestureIndicator(visible: Boolean, icon: ImageVector, value: Float, 
                             .fillMaxWidth()
                             .fillMaxHeight(value.coerceIn(0f, 1f))
                             .clip(RoundedCornerShape(2.dp))
-                            .background(AppColors.ArenaOrange)
+                            .background(Color(0xFF00E5FF))
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -837,15 +811,15 @@ fun MobileResumePrompt(
                 modifier = Modifier
                     .widthIn(max = 480.dp)
                     .padding(16.dp),
-                shape = RoundedCornerShape(32.dp),
-                color = Color(0xFF1A1A1A),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF0C101B),
+                border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.4f)),
                 tonalElevation = 24.dp
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -855,13 +829,14 @@ fun MobileResumePrompt(
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .background(AppColors.ArenaOrange.copy(alpha = 0.15f), CircleShape),
+                                .background(Color(0xFF00E5FF).copy(alpha = 0.15f), CircleShape)
+                                .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Default.History,
                                 contentDescription = null,
-                                tint = AppColors.ArenaOrange,
+                                tint = Color(0xFF00E5FF),
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -885,9 +860,9 @@ fun MobileResumePrompt(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = AppColors.ArenaOrange.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.3f))
+                        color = Color(0xFF00E5FF).copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -896,7 +871,7 @@ fun MobileResumePrompt(
                         ) {
                             Text(
                                 text = stringResource(R.string.player_resume_at_format, formatDuration(positionMs)),
-                                color = AppColors.ArenaOrange,
+                                color = Color(0xFF00E5FF),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -911,7 +886,7 @@ fun MobileResumePrompt(
                             TvSurface(
                                 onClick = onStartOver,
                                 modifier = Modifier.weight(1f).height(48.dp),
-                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
                                 colors = ClickableSurfaceDefaults.colors(
                                     containerColor = Color.White.copy(alpha = 0.05f),
                                     focusedContainerColor = Color.White
@@ -926,22 +901,22 @@ fun MobileResumePrompt(
                             TvSurface(
                                 onClick = onResume,
                                 modifier = Modifier.weight(1.2f).height(48.dp).focusRequester(resumeButtonFocusRequester),
-                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
                                 colors = ClickableSurfaceDefaults.colors(
-                                    containerColor = AppColors.ArenaOrange,
+                                    containerColor = Color(0xFF00E5FF),
                                     focusedContainerColor = Color.White
                                 ),
                                 border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(stringResource(R.string.player_resume_btn).uppercase(), color = Color.Unspecified, fontWeight = FontWeight.Black)
+                                    Text(stringResource(R.string.player_resume_btn).uppercase(), color = Color.Black, fontWeight = FontWeight.Black)
                                 }
                             }
                         } else {
                             OutlinedButton(
                                 onClick = onStartOver,
                                 modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                             ) {
@@ -959,14 +934,15 @@ fun MobileResumePrompt(
                             Button(
                                 onClick = onResume,
                                 modifier = Modifier.weight(1.2f).height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.ArenaOrange),
-                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
+                                shape = RoundedCornerShape(14.dp),
                                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Black)
                                     Text(
                                         text = stringResource(R.string.player_resume_btn).uppercase(),
+                                        color = Color.Black,
                                         fontWeight = FontWeight.Black,
                                         letterSpacing = 1.sp,
                                         fontSize = 12.sp
@@ -982,34 +958,61 @@ fun MobileResumePrompt(
 }
 
 @Composable
-private fun PlayerTopIconButton(icon: ImageVector, contentDescription: String?, onClick: () -> Unit, onInteraction: () -> Unit) {
+private fun PlayerTopIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    onInteraction: () -> Unit,
+    isActive: Boolean = false,
+    activeColor: Color = Color(0xFF00E5FF)
+) {
     val isTv = LocalContext.current.isTelevisionDevice()
     if (isTv) {
         var isFocused by remember { mutableStateOf(false) }
         TvSurface(
             onClick = onClick,
-            modifier = Modifier.size(40.dp).onFocusChanged { 
+            modifier = Modifier.size(42.dp).onFocusChanged { 
                 isFocused = it.isFocused 
                 if (it.isFocused) onInteraction()
             },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.White.copy(alpha = 0.1f),
+                containerColor = if (isActive) activeColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.1f),
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = contentDescription, tint = if (isFocused) Color.Black else Color.White, modifier = Modifier.size(20.dp))
+                Icon(
+                    icon,
+                    contentDescription = contentDescription,
+                    tint = if (isFocused) Color.Black else if (isActive) activeColor else Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     } else {
         IconButton(
             onClick = onClick,
-            modifier = Modifier.size(40.dp).background(Color.White.copy(alpha = 0.1f), CircleShape)
+            modifier = Modifier
+                .size(42.dp)
+                .background(
+                    if (isActive) activeColor.copy(alpha = 0.22f) else Color(0xFF131824).copy(alpha = 0.85f),
+                    CircleShape
+                )
+                .border(
+                    1.dp,
+                    if (isActive) activeColor.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.14f),
+                    CircleShape
+                )
         ) {
-            Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (isActive) activeColor else Color.White,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

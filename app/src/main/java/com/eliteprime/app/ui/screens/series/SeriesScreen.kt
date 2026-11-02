@@ -1,6 +1,7 @@
 package com.eliteprime.app.ui.screens.series
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -95,9 +96,12 @@ private fun Series.toMobileHeroDetails(): MobileSeriesHeroDetails {
 @Composable
 fun SeriesScreen(
     onBack: () -> Unit,
+    onNavigateToHome: () -> Unit = onBack,
     onNavigateToSearch: () -> Unit,
+    onNavigateToSettings: () -> Unit = onNavigateToSearch,
     onNavigateToLiveTv: () -> Unit,
     onNavigateToMovies: () -> Unit,
+    onNavigateToFavorites: () -> Unit = onNavigateToSearch,
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
@@ -113,18 +117,21 @@ fun SeriesScreen(
             onCategoryClick = onCategoryClick,
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToMovies = onNavigateToMovies,
-            onNavigateToFavorites = onNavigateToSearch,
+            onNavigateToFavorites = onNavigateToFavorites,
             onNavigateToSearch = onNavigateToSearch,
-            onNavigateToSettings = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings,
             onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
     } else {
         MobileSeriesScreenContent(
             onBack = onBack,
+            onNavigateToHome = onNavigateToHome,
             onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings,
             onNavigateToLiveTv = onNavigateToLiveTv,
             onNavigateToMovies = onNavigateToMovies,
+            onNavigateToFavorites = onNavigateToFavorites,
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
             onResumeHistoryItem = onResumeHistoryItem,
@@ -136,9 +143,12 @@ fun SeriesScreen(
 @Composable
 private fun MobileSeriesScreenContent(
     onBack: () -> Unit,
+    onNavigateToHome: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
     onNavigateToMovies: () -> Unit,
+    onNavigateToFavorites: () -> Unit,
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
     onResumeHistoryItem: (PlaybackHistory) -> Unit,
@@ -193,6 +203,9 @@ private fun MobileSeriesScreenContent(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
     // SINGLE SEQUENTIAL LAZYCOLUMN (No vertical absolute overlap)
     LazyColumn(
         state = scrollState,
@@ -202,11 +215,45 @@ private fun MobileSeriesScreenContent(
         contentPadding = PaddingValues(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // 1. MOBILE TOP NAVIGATION BAR IN LANDSCAPE (Ensures navbar is visible so user can navigate anywhere)
+        if (!isPortrait) {
+            item {
+                val isSyncing by viewModel.isSyncing.collectAsState()
+                MobileTopBar(
+                    activeTab = MobileNavTab.SERIES,
+                    isScrolled = !isTopScrolled.value,
+                    onTabSelected = { tab ->
+                        when (tab) {
+                            MobileNavTab.HOME -> onNavigateToHome()
+                            MobileNavTab.LIVE -> onNavigateToLiveTv()
+                            MobileNavTab.MOVIES -> onNavigateToMovies()
+                            MobileNavTab.SERIES -> {}
+                            MobileNavTab.MY_AREA -> onNavigateToFavorites()
+                            MobileNavTab.SEARCH -> onNavigateToSearch()
+                        }
+                    },
+                    onNavigateToSearch = onNavigateToSearch,
+                    onNavigateToSettings = onNavigateToSettings,
+                    onSyncClick = {
+                        Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                        viewModel.syncCatalog { success ->
+                            Toast.makeText(
+                                context,
+                                if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    isSyncing = isSyncing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp)
+                )
+            }
+        }
+
         // 2. HERO COMPACT SECTION (320dp in Portrait matches Home, 210dp in Landscape)
         item {
-            val configuration = LocalConfiguration.current
-            val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-
             if (isPortrait) {
                 Box(
                     modifier = Modifier
@@ -447,7 +494,9 @@ private fun MobileSeriesScreenContent(
                                 posterUrl = series.cover ?: series.backdropUrl,
                                 rating = rating,
                                 year = series.releaseDate?.take(4),
-                                onClick = { onSeriesClick(series) }
+                                onClick = { onSeriesClick(series) },
+                                isFavorite = series.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(series) }
                             )
                         }
                     }
@@ -482,7 +531,9 @@ private fun MobileSeriesScreenContent(
                                 posterUrl = series.cover ?: series.backdropUrl,
                                 rating = rating,
                                 year = series.releaseDate?.take(4),
-                                onClick = { onSeriesClick(series) }
+                                onClick = { onSeriesClick(series) },
+                                isFavorite = series.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(series) }
                             )
                         }
                     }
@@ -512,7 +563,10 @@ private fun MobileSeriesScreenContent(
         // 8+. DYNAMIC XTREAM SERIES CATEGORIES
         itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
             if (categoryRow.items.isNotEmpty()) {
-                MobileSeriesSectionHeader(title = categoryRow.categoryName) {
+                MobileSeriesSectionHeader(
+                    title = categoryRow.categoryName,
+                    onSeeAllClick = { onCategoryClick(categoryRow.categoryId, categoryRow.categoryName) }
+                ) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
@@ -524,7 +578,9 @@ private fun MobileSeriesScreenContent(
                                 posterUrl = series.cover ?: series.backdropUrl,
                                 rating = rating,
                                 year = series.releaseDate?.take(4),
-                                onClick = { onSeriesClick(series) }
+                                onClick = { onSeriesClick(series) },
+                                isFavorite = series.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(series) }
                             )
                         }
                     }
@@ -612,27 +668,59 @@ private fun MobileSeriesHeroBadges(hero: MobileSeriesHeroDetails) {
 @Composable
 private fun MobileSeriesSectionHeader(
     title: String,
+    onSeeAllClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp)
+                .then(
+                    if (onSeeAllClick != null) Modifier.clickable { onSeeAllClick() }
+                    else Modifier
+                )
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(14.dp)
-                    .background(MobileSeriesTheme.AccentCyan, RoundedCornerShape(2.dp))
-            )
-            Text(
-                text = title.uppercase(),
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(14.dp)
+                        .background(MobileSeriesTheme.AccentCyan, RoundedCornerShape(2.dp))
+                )
+                Text(
+                    text = title.uppercase(),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+            }
+
+            if (onSeeAllClick != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "عرض الكل",
+                        color = MobileSeriesTheme.AccentCyan,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "See all",
+                        tint = MobileSeriesTheme.AccentCyan,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
         }
         content()
     }

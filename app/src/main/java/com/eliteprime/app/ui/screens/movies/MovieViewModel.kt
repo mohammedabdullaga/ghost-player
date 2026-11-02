@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.player.GlobalPlayerState
 import com.google.firebase.perf.FirebasePerformance
@@ -36,8 +37,29 @@ class MovieViewModel @Inject constructor(
     private val boxStore: BoxStore,
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     val globalPlayerState: GlobalPlayerState,
-    private val savedHandle: SavedStateHandle
+    private val savedHandle: SavedStateHandle,
+    private val xtreamRepository: XtreamRepository
 ) : AndroidViewModel(application) {
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    fun syncCatalog(onComplete: (Boolean) -> Unit = {}) {
+        if (_isSyncing.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncing.value = true
+            try {
+                xtreamRepository.syncCategories()
+                xtreamRepository.syncAllStreams({}, {}, {})
+                onComplete(true)
+            } catch (e: Exception) {
+                Log.e("MovieVM", "Sync failed", e)
+                onComplete(false)
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
 
     companion object {
         const val CAT_ID_RECENTLY_ADDED = -3L

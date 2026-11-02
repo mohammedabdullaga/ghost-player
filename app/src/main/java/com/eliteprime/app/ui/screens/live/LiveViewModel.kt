@@ -38,7 +38,7 @@ class LiveViewModel @Inject constructor(
     val playerEngine: PlayerEngine,
     val globalPlayerState: GlobalPlayerState,
     private val xtreamRepository: XtreamRepository,
-    private val preferenceRepository: PreferenceRepository,
+    val preferenceRepository: PreferenceRepository,
     private val application: Application,
     private val savedHandle: SavedStateHandle
 ) : ViewModel() {
@@ -67,6 +67,26 @@ class LiveViewModel @Inject constructor(
 
     private val _isChannelReorderMode = MutableStateFlow(false)
     val isChannelReorderMode = _isChannelReorderMode.asStateFlow()
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    fun syncCatalog(onComplete: (Boolean) -> Unit = {}) {
+        if (_isSyncing.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncing.value = true
+            try {
+                xtreamRepository.syncCategories()
+                xtreamRepository.syncAllStreams({}, {}, {})
+                onComplete(true)
+            } catch (e: Exception) {
+                Log.e("LiveViewModel", "Sync failed", e)
+                onComplete(false)
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
 
     private val _reorderCategories = MutableStateFlow<List<Category>>(emptyList())
     private val _reorderChannels = MutableStateFlow<List<LiveStream>>(emptyList())

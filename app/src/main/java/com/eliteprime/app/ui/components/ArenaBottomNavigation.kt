@@ -476,12 +476,12 @@ fun ArenaSideMenuDialog(
 
                     SideMenuItem(
                         icon = Icons.Rounded.Favorite,
-                        iconTint = Color(0xFFFF5252),
-                        title = "المفضلة",
-                        subtitle = "قنواتك وأفلامك المفضلة",
+                        iconTint = Color(0xFF00E5FF),
+                        title = "منطقتي",
+                        subtitle = "المفضلة وقائمة متابعة المشاهدة",
                         onClick = {
                             onDismiss()
-                            onNavigate("favorites")
+                            onNavigate("my_area")
                         }
                     )
 

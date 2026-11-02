@@ -1,0 +1,1336 @@
+package com.eliteprime.app.ui.screens.myarea
+
+import android.content.res.Configuration
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.R
+import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
+import com.eliteprime.app.ui.components.*
+import com.eliteprime.app.ui.tv.screens.cleanStreamName
+import dagger.hilt.android.lifecycle.HiltViewModel
+import io.objectbox.BoxStore
+import io.objectbox.kotlin.flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class MyAreaTab(val label: String, val icon: ImageVector) {
+    FAVORITES("المفضلة", Icons.Rounded.Favorite),
+    CONTINUE_WATCHING("متابعة المشاهدة", Icons.Rounded.History)
+}
+
+enum class FavoriteSubFilter(val label: String, val icon: ImageVector) {
+    ALL("الكل", Icons.Rounded.Favorite),
+    CHANNELS("مباشر", Icons.Default.LiveTv),
+    MOVIES("أفلام", Icons.Default.Movie),
+    SERIES("مسلسلات", Icons.Default.Tv)
+}
+
+enum class HistorySubFilter(val label: String, val icon: ImageVector) {
+    ALL("الكل", Icons.Rounded.History),
+    MOVIES("أفلام", Icons.Default.Movie),
+    SERIES("مسلسلات", Icons.Default.Tv)
+}
+
+@HiltViewModel
+class MyAreaViewModel @Inject constructor(
+    boxStore: BoxStore,
+    private val xtreamRepository: XtreamRepository,
+    private val playbackHistoryRepository: PlaybackHistoryRepository
+) : ViewModel() {
+    private val liveBox = boxStore.boxFor(LiveStream::class.java)
+    private val movieBox = boxStore.boxFor(Movie::class.java)
+    private val seriesBox = boxStore.boxFor(Series::class.java)
+
+    private val _selectedTab = MutableStateFlow(MyAreaTab.FAVORITES)
+    val selectedTab = _selectedTab.asStateFlow()
+
+    private val _favoriteFilter = MutableStateFlow(FavoriteSubFilter.ALL)
+    val favoriteFilter = _favoriteFilter.asStateFlow()
+
+    private val _historyFilter = MutableStateFlow(HistorySubFilter.ALL)
+    val historyFilter = _historyFilter.asStateFlow()
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing = _isSyncing.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val favoriteChannels = liveBox.query()
+        .equal(LiveStream_.isFavorite, true)
+        .order(LiveStream_.order)
+        .build()
+        .flow()
+        .flowOn(Dispatchers.IO)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val favoriteMovies = movieBox.query()
+        .equal(Movie_.isFavorite, true)
+        .order(Movie_.order)
+        .build()
+        .flow()
+        .flowOn(Dispatchers.IO)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val favoriteSeries = seriesBox.query()
+        .equal(Series_.isFavorite, true)
+        .order(Series_.order)
+        .build()
+        .flow()
+        .flowOn(Dispatchers.IO)
+
+    val continueWatching = playbackHistoryRepository.getRecentlyWatched(50).map { history ->
+        history.filter { it.type != "live" }
+    }.flowOn(Dispatchers.IO)
+
+    fun setTab(tab: MyAreaTab) {
+        _selectedTab.value = tab
+    }
+
+    fun setFavoriteFilter(filter: FavoriteSubFilter) {
+        _favoriteFilter.value = filter
+    }
+
+    fun setHistoryFilter(filter: HistorySubFilter) {
+        _historyFilter.value = filter
+    }
+
+    fun toggleFavorite(movie: Movie) {
+        movie.isFavorite = !movie.isFavorite
+        movieBox.put(movie)
+    }
+
+    fun toggleFavorite(series: Series) {
+        series.isFavorite = !series.isFavorite
+        seriesBox.put(series)
+    }
+
+    fun toggleFavorite(channel: LiveStream) {
+        channel.isFavorite = !channel.isFavorite
+        liveBox.put(channel)
+    }
+
+    fun removeFromHistory(history: PlaybackHistory) {
+        viewModelScope.launch {
+            playbackHistoryRepository.deleteHistory(
+                streamId = history.streamId,
+                type = history.type,
+                providerId = history.providerId
+            )
+        }
+    }
+
+    fun clearAllHistory() {
+        viewModelScope.launch {
+            playbackHistoryRepository.clearAll()
+        }
+    }
+
+    fun syncCatalog(onComplete: (Boolean) -> Unit = {}) {
+        if (_isSyncing.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncing.value = true
+            try {
+                xtreamRepository.syncCategories()
+                xtreamRepository.syncAllStreams({}, {}, {})
+                onComplete(true)
+            } catch (e: Exception) {
+                onComplete(false)
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
+}
+
+typealias FavoritesViewModel = MyAreaViewModel
+
+@Composable
+fun MyAreaScreen(
+    initialTab: MyAreaTab = MyAreaTab.FAVORITES,
+    onBack: () -> Unit,
+    onMovieClick: (Movie) -> Unit,
+    onSeriesClick: (Series) -> Unit,
+    onChannelClick: (LiveStream) -> Unit,
+    onNavigateToMovieDetails: (Long) -> Unit = { id -> onMovieClick(Movie(id = id)) },
+    onNavigateToSeriesDetails: (Long) -> Unit = { id -> onSeriesClick(Series(id = id)) },
+    onNavigateToHome: () -> Unit = {},
+    onNavigateToLiveTv: () -> Unit = {},
+    onNavigateToMovies: () -> Unit = {},
+    onNavigateToSeries: () -> Unit = {},
+    onNavigateToFavorites: () -> Unit = {},
+    onNavigateToSearch: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
+    viewModel: MyAreaViewModel = hiltViewModel()
+) {
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val context = LocalContext.current
+
+    val selectedTab by viewModel.selectedTab.collectAsState()
+    val favoriteFilter by viewModel.favoriteFilter.collectAsState()
+    val historyFilter by viewModel.historyFilter.collectAsState()
+
+    val isSyncing by viewModel.isSyncing.collectAsState()
+
+    val channels by viewModel.favoriteChannels.collectAsState(initial = emptyList())
+    val movies by viewModel.favoriteMovies.collectAsState(initial = emptyList())
+    val series by viewModel.favoriteSeries.collectAsState(initial = emptyList())
+    val continueWatching by viewModel.continueWatching.collectAsState(initial = emptyList())
+
+    val totalFavoritesCount = channels.size + movies.size + series.size
+    val totalHistoryCount = continueWatching.size
+
+    val moviesHistoryCount = remember(continueWatching) {
+        continueWatching.count { it.type == "movie" }
+    }
+    val seriesHistoryCount = remember(continueWatching) {
+        continueWatching.count { it.type == "series" || it.type == "series_episode" }
+    }
+
+    var historyToDelete by remember { mutableStateOf<PlaybackHistory?>(null) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
+
+    // Initialize tab if provided
+    LaunchedEffect(initialTab) {
+        viewModel.setTab(initialTab)
+    }
+
+    BackHandler { onBack() }
+
+    AppBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+        ) {
+            // 1. In Landscape Mobile: Top Navigation Bar
+            if (!isPortrait) {
+                MobileTopBar(
+                    activeTab = MobileNavTab.MY_AREA,
+                    isScrolled = false,
+                    onTabSelected = { tab ->
+                        when (tab) {
+                            MobileNavTab.HOME -> onNavigateToHome()
+                            MobileNavTab.LIVE -> onNavigateToLiveTv()
+                            MobileNavTab.MOVIES -> onNavigateToMovies()
+                            MobileNavTab.SERIES -> onNavigateToSeries()
+                            MobileNavTab.MY_AREA -> {}
+                            MobileNavTab.SEARCH -> onNavigateToSearch()
+                        }
+                    },
+                    onNavigateToSearch = onNavigateToSearch,
+                    onNavigateToSettings = onNavigateToSettings,
+                    onSyncClick = {
+                        Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                        viewModel.syncCatalog { success ->
+                            Toast.makeText(
+                                context,
+                                if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    isSyncing = isSyncing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            // 2. Header: Back button + Title ("منطقتي" / My Area) + Primary Tab Segmented Switcher
+            if (isPortrait) {
+                // Portrait Header Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(Color(0x26FFFFFF), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            text = "منطقتي",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Top Action: Clear all if in history, or sync catalog
+                    if (selectedTab == MyAreaTab.CONTINUE_WATCHING && totalHistoryCount > 0) {
+                        IconButton(
+                            onClick = { showClearAllDialog = true },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0x1AFF5252), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteSweep,
+                                contentDescription = "مسح الكل",
+                                tint = Color(0xFFFF5252),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else if (selectedTab == MyAreaTab.FAVORITES) {
+                        IconButton(
+                            onClick = {
+                                Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                                viewModel.syncCatalog { success ->
+                                    Toast.makeText(
+                                        context,
+                                        if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0x1A00E5FF), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Sync,
+                                contentDescription = "تحديث",
+                                tint = Color(0xFF00E5FF),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Primary Tabs Switcher (المفضلة | متابعة المشاهدة)
+                PrimaryTabsSwitcher(
+                    selectedTab = selectedTab,
+                    favoritesCount = totalFavoritesCount,
+                    historyCount = totalHistoryCount,
+                    onTabSelected = { viewModel.setTab(it) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+
+                // Sub-filter Chips Row
+                if (selectedTab == MyAreaTab.FAVORITES) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(FavoriteSubFilter.entries.toTypedArray()) { filter ->
+                            SubFilterChip(
+                                label = filter.label,
+                                icon = filter.icon,
+                                isSelected = favoriteFilter == filter,
+                                count = when (filter) {
+                                    FavoriteSubFilter.ALL -> totalFavoritesCount
+                                    FavoriteSubFilter.CHANNELS -> channels.size
+                                    FavoriteSubFilter.MOVIES -> movies.size
+                                    FavoriteSubFilter.SERIES -> series.size
+                                },
+                                onClick = { viewModel.setFavoriteFilter(filter) }
+                            )
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(HistorySubFilter.entries.toTypedArray()) { filter ->
+                            SubFilterChip(
+                                label = filter.label,
+                                icon = filter.icon,
+                                isSelected = historyFilter == filter,
+                                count = when (filter) {
+                                    HistorySubFilter.ALL -> totalHistoryCount
+                                    HistorySubFilter.MOVIES -> moviesHistoryCount
+                                    HistorySubFilter.SERIES -> seriesHistoryCount
+                                },
+                                onClick = { viewModel.setHistoryFilter(filter) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Landscape Header: Back Button + Title + Primary Tabs + Sub-Filters side by side
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(Color(0x26FFFFFF), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = "منطقتي",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        // Compact Primary Tabs Switcher
+                        PrimaryTabsSwitcher(
+                            selectedTab = selectedTab,
+                            favoritesCount = totalFavoritesCount,
+                            historyCount = totalHistoryCount,
+                            onTabSelected = { viewModel.setTab(it) },
+                            isCompact = true
+                        )
+                    }
+
+                    // Landscape Right: Sub-Filters + Clear All
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (selectedTab == MyAreaTab.CONTINUE_WATCHING && totalHistoryCount > 0) {
+                            IconButton(
+                                onClick = { showClearAllDialog = true },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .background(Color(0x1AFF5252), CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteSweep,
+                                    contentDescription = "مسح الكل",
+                                    tint = Color(0xFFFF5252),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        if (selectedTab == MyAreaTab.FAVORITES) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(FavoriteSubFilter.entries.toTypedArray()) { filter ->
+                                    SubFilterChip(
+                                        label = filter.label,
+                                        icon = filter.icon,
+                                        isSelected = favoriteFilter == filter,
+                                        count = when (filter) {
+                                            FavoriteSubFilter.ALL -> totalFavoritesCount
+                                            FavoriteSubFilter.CHANNELS -> channels.size
+                                            FavoriteSubFilter.MOVIES -> movies.size
+                                            FavoriteSubFilter.SERIES -> series.size
+                                        },
+                                        onClick = { viewModel.setFavoriteFilter(filter) }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(HistorySubFilter.entries.toTypedArray()) { filter ->
+                                    SubFilterChip(
+                                        label = filter.label,
+                                        icon = filter.icon,
+                                        isSelected = historyFilter == filter,
+                                        count = when (filter) {
+                                            HistorySubFilter.ALL -> totalHistoryCount
+                                            HistorySubFilter.MOVIES -> moviesHistoryCount
+                                            HistorySubFilter.SERIES -> seriesHistoryCount
+                                        },
+                                        onClick = { viewModel.setHistoryFilter(filter) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Tab Content
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f)
+            ) {
+                if (selectedTab == MyAreaTab.FAVORITES) {
+                    FavoritesTabContent(
+                        favoriteFilter = favoriteFilter,
+                        channels = channels,
+                        movies = movies,
+                        series = series,
+                        isPortrait = isPortrait,
+                        onChannelClick = onChannelClick,
+                        onMovieClick = onMovieClick,
+                        onSeriesClick = onSeriesClick,
+                        onToggleMovieFavorite = { viewModel.toggleFavorite(it) },
+                        onToggleSeriesFavorite = { viewModel.toggleFavorite(it) }
+                    )
+                } else {
+                    ContinueWatchingTabContent(
+                        historyFilter = historyFilter,
+                        continueWatching = continueWatching,
+                        isPortrait = isPortrait,
+                        onMovieClick = { history ->
+                            onNavigateToMovieDetails(history.streamId)
+                        },
+                        onSeriesClick = { history ->
+                            val seriesId = history.seriesId ?: history.streamId
+                            onNavigateToSeriesDetails(seriesId)
+                        },
+                        onRemove = { historyToDelete = it }
+                    )
+                }
+            }
+        }
+
+        // Delete Single History Item Confirmation Dialog
+        if (historyToDelete != null) {
+            val entry = historyToDelete!!
+            AlertDialog(
+                onDismissRequest = { historyToDelete = null },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = Color(0xFF0C101B),
+                icon = {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color(0x26FF5252), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = stringResource(R.string.history_remove_title),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(R.string.history_remove_msg, cleanStreamName(entry.name)),
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.removeFromHistory(entry)
+                            historyToDelete = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.generic_remove),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = { historyToDelete = null },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                    ) {
+                        Text(
+                            text = stringResource(R.string.generic_cancel),
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+            )
+        }
+
+        // Clear All History Confirmation Dialog
+        if (showClearAllDialog) {
+            AlertDialog(
+                onDismissRequest = { showClearAllDialog = false },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = Color(0xFF0C101B),
+                icon = {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color(0x26FF5252), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteSweep,
+                            contentDescription = null,
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = "مسح سجل المشاهدة",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                text = {
+                    Text(
+                        text = "هل أنت متأكد من رغبتك في مسح جميع عناصر متابعة المشاهدة؟ لا يمكن التراجع عن هذه الخطوة.",
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.clearAllHistory()
+                            showClearAllDialog = false
+                            Toast.makeText(context, "تم مسح سجل المشاهدة بالكامل", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "مسح الكل",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = { showClearAllDialog = false },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                    ) {
+                        Text(
+                            text = stringResource(R.string.generic_cancel),
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrimaryTabsSwitcher(
+    selectedTab: MyAreaTab,
+    favoritesCount: Int,
+    historyCount: Int,
+    onTabSelected: (MyAreaTab) -> Unit,
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0xFF131824),
+        border = BorderStroke(1.dp, Color(0x1AFFFFFF))
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MyAreaTab.entries.forEach { tab ->
+                val isSelected = selectedTab == tab
+                val count = if (tab == MyAreaTab.FAVORITES) favoritesCount else historyCount
+                Box(
+                    modifier = Modifier
+                        .then(if (!isCompact) Modifier.weight(1f) else Modifier)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (isSelected) Color(0xFF00E5FF) else Color.Transparent)
+                        .clickable { onTabSelected(tab) }
+                        .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 6.dp else 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = null,
+                            tint = if (isSelected) Color.Black else Color(0xFFA0A5B5),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = tab.label,
+                            color = if (isSelected) Color.Black else Color.White,
+                            fontSize = if (isCompact) 12.sp else 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (count > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        if (isSelected) Color.Black.copy(alpha = 0.15f) else Color(0x2600E5FF),
+                                        CircleShape
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "$count",
+                                    color = if (isSelected) Color.Black else Color(0xFF00E5FF),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubFilterChip(
+    label: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    count: Int,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (isSelected) Color(0x2600E5FF) else Color(0xFF141923),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isSelected) Color(0xFF00E5FF) else Color(0x1AFFFFFF)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = "$label ($count)",
+                color = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                fontSize = 12.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoritesTabContent(
+    favoriteFilter: FavoriteSubFilter,
+    channels: List<LiveStream>,
+    movies: List<Movie>,
+    series: List<Series>,
+    isPortrait: Boolean,
+    onChannelClick: (LiveStream) -> Unit,
+    onMovieClick: (Movie) -> Unit,
+    onSeriesClick: (Series) -> Unit,
+    onToggleMovieFavorite: (Movie) -> Unit,
+    onToggleSeriesFavorite: (Series) -> Unit
+) {
+    val totalCount = channels.size + movies.size + series.size
+    val isEmpty = when (favoriteFilter) {
+        FavoriteSubFilter.ALL -> totalCount == 0
+        FavoriteSubFilter.CHANNELS -> channels.isEmpty()
+        FavoriteSubFilter.MOVIES -> movies.isEmpty()
+        FavoriteSubFilter.SERIES -> series.isEmpty()
+    }
+
+    if (isEmpty) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(Color(0x1400E5FF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FavoriteBorder,
+                        contentDescription = null,
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "لا توجد عناصر في المفضلة",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "أضف قنواتك أو أفلامك أو مسلسلاتك المفضلة لتظهر هنا",
+                    color = Color(0xFFA0A5B5),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    } else {
+        when (favoriteFilter) {
+            FavoriteSubFilter.CHANNELS -> {
+                if (isPortrait) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(channels, key = { "ch_${it.id}" }) { channel ->
+                            ChannelRow(
+                                channel = channel,
+                                isSelected = false,
+                                onClick = { onChannelClick(channel) }
+                            )
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(channels, key = { "ch_${it.id}" }) { channel ->
+                            ChannelRow(
+                                channel = channel,
+                                isSelected = false,
+                                onClick = { onChannelClick(channel) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            FavoriteSubFilter.MOVIES -> {
+                val movieColumns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(minSize = 115.dp)
+                LazyVerticalGrid(
+                    columns = movieColumns,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(movies, key = { "m_${it.id}" }) { movie ->
+                        VodPosterCard(
+                            movie = movie,
+                            onClick = { onMovieClick(movie) },
+                            onToggleFavorite = { onToggleMovieFavorite(it) }
+                        )
+                    }
+                }
+            }
+
+            FavoriteSubFilter.SERIES -> {
+                val seriesColumns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(minSize = 115.dp)
+                LazyVerticalGrid(
+                    columns = seriesColumns,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(series, key = { "s_${it.id}" }) { item ->
+                        SeriesPosterCard(
+                            series = item,
+                            onClick = { onSeriesClick(item) },
+                            onToggleFavorite = { onToggleSeriesFavorite(it) }
+                        )
+                    }
+                }
+            }
+
+            FavoriteSubFilter.ALL -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (channels.isNotEmpty()) {
+                        item {
+                            MyAreaSectionHeader(title = "قنوات البث المباشر", count = channels.size)
+                        }
+                        val channelChunks = channels.take(10).chunked(if (isPortrait) 1 else 2)
+                        items(channelChunks) { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                for (channel in pair) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        ChannelRow(
+                                            channel = channel,
+                                            isSelected = false,
+                                            onClick = { onChannelClick(channel) }
+                                        )
+                                    }
+                                }
+                                if (pair.size == 1 && !isPortrait) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+
+                    if (movies.isNotEmpty()) {
+                        item {
+                            MyAreaSectionHeader(title = "الأفلام المفضلة", count = movies.size)
+                        }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(movies, key = { "all_m_${it.id}" }) { movie ->
+                                    Box(modifier = Modifier.width(115.dp)) {
+                                        VodPosterCard(
+                                            movie = movie,
+                                            onClick = { onMovieClick(movie) },
+                                            onToggleFavorite = { onToggleMovieFavorite(it) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (series.isNotEmpty()) {
+                        item {
+                            MyAreaSectionHeader(title = "المسلسلات المفضلة", count = series.size)
+                        }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(series, key = { "all_s_${it.id}" }) { item ->
+                                    Box(modifier = Modifier.width(115.dp)) {
+                                        SeriesPosterCard(
+                                            series = item,
+                                            onClick = { onSeriesClick(item) },
+                                            onToggleFavorite = { onToggleSeriesFavorite(it) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingTabContent(
+    historyFilter: HistorySubFilter,
+    continueWatching: List<PlaybackHistory>,
+    isPortrait: Boolean,
+    onMovieClick: (PlaybackHistory) -> Unit,
+    onSeriesClick: (PlaybackHistory) -> Unit,
+    onRemove: (PlaybackHistory) -> Unit
+) {
+    val filtered = remember(continueWatching, historyFilter) {
+        when (historyFilter) {
+            HistorySubFilter.ALL -> continueWatching
+            HistorySubFilter.MOVIES -> continueWatching.filter { it.type == "movie" }
+            HistorySubFilter.SERIES -> continueWatching.filter { it.type == "series" || it.type == "series_episode" }
+        }
+    }
+
+    if (filtered.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(32.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(Color(0x1500E5FF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                Text(
+                    text = "لا توجد عناصر للمشاهدة حالياً",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "ابدأ بمشاهدة الأفلام أو المسلسلات وستظهر تقدم المشاهدة هنا تلقائياً",
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    } else {
+        val gridColumns = if (isPortrait) GridCells.Fixed(2) else GridCells.Adaptive(200.dp)
+
+        LazyVerticalGrid(
+            columns = gridColumns,
+            contentPadding = PaddingValues(
+                start = if (isPortrait) 16.dp else 20.dp,
+                top = 6.dp,
+                end = if (isPortrait) 16.dp else 20.dp,
+                bottom = 32.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isPortrait) 14.dp else 16.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            itemsIndexed(
+                filtered.distinctBy { "${it.providerId}_${it.type}_${it.streamId}_${it.id}" },
+                key = { index, history -> "${history.providerId}_${history.type}_${history.streamId}_$index" }
+            ) { _, history ->
+                MyAreaContinueWatchingCard(
+                    history = history,
+                    onClick = {
+                        if (history.type == "movie") {
+                            onMovieClick(history)
+                        } else {
+                            onSeriesClick(history)
+                        }
+                    },
+                    onRemove = { onRemove(history) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyAreaContinueWatchingCard(
+    history: PlaybackHistory,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    var showMenu by remember { mutableStateOf(false) }
+
+    val progress = if (history.durationMs > 0) {
+        (history.lastPositionMs.toFloat() / history.durationMs).coerceIn(0f, 1f)
+    } else 0f
+
+    val isSeries = history.type == "series" || history.type == "series_episode"
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF131824),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+        ) {
+            // Backdrop / Thumbnail
+            SubcomposeAsyncImage(
+                model = history.backdropUrl ?: history.posterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(0.85f),
+                contentScale = ContentScale.Crop,
+                loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+            )
+
+            // Scrim overlay
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.35f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.92f)
+                            )
+                        )
+                    )
+            )
+
+            // Top Badges Row: Content Type & More Menu
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Type Badge
+                Box(
+                    modifier = Modifier
+                        .background(
+                            Color.Black.copy(alpha = 0.65f),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (isSeries) "مسلسل" else "فيلم",
+                        color = if (isSeries) Color(0xFFB388FF) else Color(0xFF00E5FF),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Options Menu Button
+                Box {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "خيارات",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        modifier = Modifier.background(Color(0xFF131824))
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "إزالة من قائمة المتابعة",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF5252),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                onRemove()
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Center Play Icon Indicator
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(34.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color(0xFF00E5FF),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            // Bottom Content Information
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (isSeries && (history.seasonNumber != null || history.episodeNumber != null)) {
+                    val s = history.seasonNumber ?: 1
+                    val e = history.episodeNumber ?: 1
+                    Text(
+                        text = "الموسم $s • الحلقة $e",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            // Bottom Progress Bar
+            if (progress > 0) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.5.dp)
+                        .align(Alignment.BottomCenter),
+                    color = Color(0xFF00E5FF),
+                    trackColor = Color.White.copy(alpha = 0.2f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyAreaSectionHeader(title: String, count: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "$count عنصر",
+            color = Color(0xFFA0A5B5),
+            fontSize = 11.5.sp
+        )
+    }
+}

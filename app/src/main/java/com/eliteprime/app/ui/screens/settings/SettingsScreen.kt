@@ -5,12 +5,15 @@ import com.eliteprime.app.BuildConfig
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -106,171 +110,227 @@ fun SettingsScreen(
         }
     }
 
+    val configuration = LocalConfiguration.current
+    val isPortrait = !isTv && (configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+
     AppBackground {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(STSpacing.md),
-            horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
-        ) {
-            // --- SIDEBAR (Includes Logo & Back) ---
-            Surface(
-                modifier = Modifier.weight(0.26f).fillMaxHeight(),
-                color = Color.Black.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(STRadius.xl),
-                border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+        if (isPortrait) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
             ) {
-                Column(
-                    modifier = Modifier.padding(STSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(STSpacing.xs)
+                // Top Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Header area in Sidebar
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = STSpacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (isTv) {
-                            TvSurface(
-                                onClick = onBack,
-                                modifier = Modifier.size(40.dp),
-                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-                                colors = ClickableSurfaceDefaults.colors(
-                                    containerColor = Color.White.copy(alpha = 0.05f),
-                                    focusedContainerColor = Color.White
-                                ),
-                                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                                border = ClickableSurfaceDefaults.border(
-                                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                                )
-                            ) {
-                                var isFocused by remember { mutableStateOf(false) }
-                                Box(modifier = Modifier.fillMaxSize().onFocusChanged { isFocused = it.isFocused }, contentAlignment = Alignment.Center) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = if (isFocused) Color.Black else Color.White, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        } else {
-                            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(20.dp))
-                            }
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(Color(0x26FFFFFF), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        ArenaLiveLogo(textSize = 18.sp)
+                        Text(
+                            text = stringResource(R.string.nav_settings),
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                    if (selectedCategory == SettingCategory.ACCOUNT && uiState.isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = Color(0xFF00E5FF),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        ArenaLiveLogo(textSize = 16.sp)
+                    }
+                }
 
-                    SettingCategory.entries.forEach { category ->
-                        SidebarItem(
-                            label = stringResource(category.labelRes),
-                            icon = category.icon,
-                            isSelected = selectedCategory == category,
-                            isTv = isTv,
+                // Horizontal Category Chips
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(SettingCategory.entries.toTypedArray()) { category ->
+                        val isSelected = selectedCategory == category
+                        Surface(
                             onClick = {
                                 selectedCategory = category
                                 viewModel.recordSettingTab(category.name)
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isSelected) Color(0x2600E5FF) else Color(0xFF141923),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) Color(0xFF00E5FF) else Color(0x1AFFFFFF)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = category.icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(category.labelRes),
+                                    color = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
                             }
-                        )
+                        }
                     }
                 }
+
+                // Full-width Content View
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    SettingsCategoryContent(
+                        selectedCategory = selectedCategory,
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        isTv = false,
+                        onEditAccount = { showEditDialog = true },
+                        onLogoutClick = { showLogoutDialog = true }
+                    )
+                }
             }
-
-            // --- CONTENT (Starts from Top Edge) ---
-            Surface(
-                modifier = Modifier.weight(0.74f).fillMaxHeight(),
-                color = Color.Black.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(STRadius.xl),
-                border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+        } else {
+            // Landscape / TV (Row with Sidebar & Content)
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(STSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(STSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                // --- SIDEBAR (Includes Logo & Back) ---
+                Surface(
+                    modifier = Modifier.weight(0.26f).fillMaxHeight(),
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(STRadius.xl),
+                    border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(STSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(STSpacing.xs)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                            Icon(selectedCategory.icon, contentDescription = null, tint = AppColors.ArenaOrange, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = stringResource(selectedCategory.labelRes).uppercase(),
-                                color = Color.White,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 13.sp,
-                                letterSpacing = 1.sp
-                            )
-                        }
-
-                        if (selectedCategory == SettingCategory.ACCOUNT && uiState.isSyncing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = AppColors.ArenaOrange, strokeWidth = 2.dp)
-                        }
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-
-                    when (selectedCategory) {
-                        SettingCategory.ACCOUNT -> {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(STSpacing.md),
-                                verticalArrangement = Arrangement.spacedBy(STSpacing.md)
-                            ) {
-                                item {
-                                    uiState.account?.let { account ->
-                                        AccountSettingsCard(
-                                            account = account,
-                                            liveCount = uiState.liveCount.toInt(),
-                                            movieCount = uiState.movieCount.toInt(),
-                                            seriesCount = uiState.seriesCount.toInt(),
-                                            epgCount = uiState.epgCount.toInt(),
-                                            isSyncing = uiState.isSyncing,
-                                            onRefresh = { viewModel.syncAll() },
-                                            onEdit = { showEditDialog = true },
-                                            onClearCache = { viewModel.clearCache() },
-                                            isTv = isTv
-                                        )
+                        // Header area in Sidebar
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = STSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)
+                        ) {
+                            if (isTv) {
+                                TvSurface(
+                                    onClick = onBack,
+                                    modifier = Modifier.size(40.dp),
+                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+                                    colors = ClickableSurfaceDefaults.colors(
+                                        containerColor = Color.White.copy(alpha = 0.05f),
+                                        focusedContainerColor = Color.White
+                                    ),
+                                    shape = ClickableSurfaceDefaults.shape(CircleShape),
+                                    border = ClickableSurfaceDefaults.border(
+                                        focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                                    )
+                                ) {
+                                    var isFocused by remember { mutableStateOf(false) }
+                                    Box(modifier = Modifier.fillMaxSize().onFocusChanged { isFocused = it.isFocused }, contentAlignment = Alignment.Center) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = if (isFocused) Color.Black else Color.White, modifier = Modifier.size(18.dp))
                                     }
                                 }
-
-                                item {
-                                    LogoutButton(
-                                        isTv = isTv,
-                                        onLogout = { showLogoutDialog = true }
-                                    )
+                            } else {
+                                IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                             }
+                            ArenaLiveLogo(textSize = 18.sp)
                         }
-                        SettingCategory.GENERAL -> {
-                            GeneralSettingsContent(
-                                currentLanguage = uiState.language,
-                                onLanguageChange = { viewModel.setLanguage(it) },
-                                storageConfig = uiState.storageConfig,
-                                onFolderSelected = { viewModel.updateStorageConfig(it) },
-                                isTv = isTv
+
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+
+                        SettingCategory.entries.forEach { category ->
+                            SidebarItem(
+                                label = stringResource(category.labelRes),
+                                icon = category.icon,
+                                isSelected = selectedCategory == category,
+                                isTv = isTv,
+                                onClick = {
+                                    selectedCategory = category
+                                    viewModel.recordSettingTab(category.name)
+                                }
                             )
                         }
-                        SettingCategory.NETWORK -> {
-                            NetworkSettingsContent(
-                                isEnabled = uiState.isSecureConnectionEnabled,
-                                isAvailable = uiState.isByeDpiAvailable,
-                                onToggle = { viewModel.setSecureConnectionEnabled(it) },
-                                isTestingSpeed = uiState.isSpeedTesting,
-                                speedResult = uiState.speedTestResult,
-                                speedError = uiState.speedTestError,
-                                onRunSpeedTest = { viewModel.runSpeedTest() },
-                                isTv = isTv
-                            )
+                    }
+                }
+
+                // --- CONTENT (Starts from Top Edge) ---
+                Surface(
+                    modifier = Modifier.weight(0.74f).fillMaxHeight(),
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(STRadius.xl),
+                    border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(STSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
+                                Icon(selectedCategory.icon, contentDescription = null, tint = AppColors.ArenaOrange, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = stringResource(selectedCategory.labelRes).uppercase(),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.sp,
+                                    letterSpacing = 1.sp
+                                )
+                            }
+
+                            if (selectedCategory == SettingCategory.ACCOUNT && uiState.isSyncing) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = AppColors.ArenaOrange, strokeWidth = 2.dp)
+                            }
                         }
-                        SettingCategory.PLAYBACK -> {
-                            PlaybackSettingsContent(
-                                uiState = uiState,
-                                viewModel = viewModel,
-                                isTv = isTv
-                            )
-                        }
-                        SettingCategory.ABOUT -> {
-                            AboutSettingsContent(
-                                uiState = uiState,
-                                onCheckUpdate = { viewModel.checkForUpdates() },
-                                isTv = isTv
-                            )
-                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+
+                        SettingsCategoryContent(
+                            selectedCategory = selectedCategory,
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            isTv = isTv,
+                            onEditAccount = { showEditDialog = true },
+                            onLogoutClick = { showLogoutDialog = true }
+                        )
                     }
                 }
             }
@@ -312,6 +372,85 @@ fun SettingsScreen(
                 showEditDialog = false
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsCategoryContent(
+    selectedCategory: SettingCategory,
+    uiState: SettingsUiState,
+    viewModel: SettingsViewModel,
+    isTv: Boolean,
+    onEditAccount: () -> Unit,
+    onLogoutClick: () -> Unit
+) {
+    when (selectedCategory) {
+        SettingCategory.ACCOUNT -> {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(STSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(STSpacing.md)
+            ) {
+                item {
+                    uiState.account?.let { account ->
+                        AccountSettingsCard(
+                            account = account,
+                            liveCount = uiState.liveCount.toInt(),
+                            movieCount = uiState.movieCount.toInt(),
+                            seriesCount = uiState.seriesCount.toInt(),
+                            epgCount = uiState.epgCount.toInt(),
+                            isSyncing = uiState.isSyncing,
+                            onRefresh = { viewModel.syncAll() },
+                            onEdit = onEditAccount,
+                            onClearCache = { viewModel.clearCache() },
+                            isTv = isTv
+                        )
+                    }
+                }
+
+                item {
+                    LogoutButton(
+                        isTv = isTv,
+                        onLogout = onLogoutClick
+                    )
+                }
+            }
+        }
+        SettingCategory.GENERAL -> {
+            GeneralSettingsContent(
+                currentLanguage = uiState.language,
+                onLanguageChange = { viewModel.setLanguage(it) },
+                storageConfig = uiState.storageConfig,
+                onFolderSelected = { viewModel.updateStorageConfig(it) },
+                isTv = isTv
+            )
+        }
+        SettingCategory.NETWORK -> {
+            NetworkSettingsContent(
+                isEnabled = uiState.isSecureConnectionEnabled,
+                isAvailable = uiState.isByeDpiAvailable,
+                onToggle = { viewModel.setSecureConnectionEnabled(it) },
+                isTestingSpeed = uiState.isSpeedTesting,
+                speedResult = uiState.speedTestResult,
+                speedError = uiState.speedTestError,
+                onRunSpeedTest = { viewModel.runSpeedTest() },
+                isTv = isTv
+            )
+        }
+        SettingCategory.PLAYBACK -> {
+            PlaybackSettingsContent(
+                uiState = uiState,
+                viewModel = viewModel,
+                isTv = isTv
+            )
+        }
+        SettingCategory.ABOUT -> {
+            AboutSettingsContent(
+                uiState = uiState,
+                onCheckUpdate = { viewModel.checkForUpdates() },
+                isTv = isTv
+            )
+        }
     }
 }
 

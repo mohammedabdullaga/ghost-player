@@ -39,13 +39,13 @@ class PlayerViewModel @Inject constructor(
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     private val downloadManager: DownloadManager,
     private val xtreamRepository: XtreamRepository,
-    private val preferenceRepository: PreferenceRepository,
+    val preferenceRepository: PreferenceRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
     private val streamId: Long = savedStateHandle.get<Long>("id") ?: 0
     val type: String = savedStateHandle.get<String>("type") ?: "live"
-    private val from: String? = savedStateHandle.get<String>("from")
+    val from: String? = savedStateHandle.get<String>("from")
     private var initialTitle: String = savedStateHandle.get<String>("title") ?: ""
     private val overrideUrl: String? = savedStateHandle.get<String>("url")
 
@@ -705,7 +705,7 @@ class PlayerViewModel @Inject constructor(
         
         // Direct transition from FULLSCREEN to PREVIEW for Live TV only when returning to an inline live preview/guide
         // Keeps playerEngine active so the inline preview resumes seamlessly without freezing or rebuffering.
-        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide")
+        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide" || from == "live_portrait")
         if (isReturningToLivePreview) {
             globalPlayerState.enterPreview(playerEngine)
             playerEngine.play()
@@ -720,7 +720,7 @@ class PlayerViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide")
+        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide" || from == "live_portrait")
         if (!isReturningToLivePreview) {
             playerEngine.stop()
             playerEngine.clearRenderBinding()

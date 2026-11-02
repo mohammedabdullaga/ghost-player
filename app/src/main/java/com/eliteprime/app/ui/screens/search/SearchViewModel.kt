@@ -135,6 +135,30 @@ class SearchViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(activeFilter = filter)
     }
 
+    fun toggleFavorite(movie: Movie) {
+        movie.isFavorite = !movie.isFavorite
+        boxStore.boxFor(Movie::class.java).put(movie)
+        _uiState.value = _uiState.value.copy(
+            movies = _uiState.value.movies.map { if (it.id == movie.id) movie else it }
+        )
+    }
+
+    fun toggleFavorite(series: Series) {
+        series.isFavorite = !series.isFavorite
+        boxStore.boxFor(Series::class.java).put(series)
+        _uiState.value = _uiState.value.copy(
+            series = _uiState.value.series.map { if (it.id == series.id) series else it }
+        )
+    }
+
+    fun toggleFavorite(channel: LiveStream) {
+        channel.isFavorite = !channel.isFavorite
+        boxStore.boxFor(LiveStream::class.java).put(channel)
+        _uiState.value = _uiState.value.copy(
+            channels = _uiState.value.channels.map { if (it.id == channel.id) channel else it }
+        )
+    }
+
     fun onSearchSubmitted() {
         // Handle search submission if needed
     }

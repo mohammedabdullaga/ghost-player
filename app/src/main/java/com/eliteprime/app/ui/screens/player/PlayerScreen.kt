@@ -79,15 +79,20 @@ fun PlayerScreen(
     val isTv = LocalContext.current.isTelevisionDevice()
     val trapFocusRequester = remember { FocusRequester() }
 
+    val isFromPortrait = viewModel.from == "live_portrait"
+
     // Phones: fullscreen playback starts in landscape. On exit, restore to the user's
     // preferred orientation (portrait by default, or landscape if saved in preferences).
-    val restoreOrientation = remember(activity, isTv, preferredOrientation) {
+    val restoreOrientation = remember(activity, isTv, preferredOrientation, isFromPortrait) {
         {
             if (!isTv && activity != null) {
-                activity.requestedOrientation = if (preferredOrientation == "LANDSCAPE") {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                if (isFromPortrait) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    viewModel.preferenceRepository.setPreferredOrientation("PORTRAIT")
+                } else if (preferredOrientation == "LANDSCAPE") {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 } else {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 }
             }
         }
@@ -172,7 +177,9 @@ fun PlayerScreen(
     }
 
     BackHandler {
-        if (showControls) {
+        if (!isTv) {
+            exitPlayer()
+        } else if (showControls) {
             viewModel.toggleControls()
         } else {
             exitPlayer()

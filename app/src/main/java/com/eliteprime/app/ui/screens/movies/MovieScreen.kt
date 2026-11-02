@@ -1,13 +1,16 @@
 package com.eliteprime.app.ui.screens.movies
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -99,9 +102,12 @@ private fun Movie.toMobileHeroDetails(): MobileMovieHeroDetails {
 @Composable
 fun MovieScreen(
     onBack: () -> Unit,
+    onNavigateToHome: () -> Unit = onBack,
     onNavigateToSearch: () -> Unit,
+    onNavigateToSettings: () -> Unit = onNavigateToSearch,
     onNavigateToLiveTv: () -> Unit,
     onNavigateToSeries: () -> Unit,
+    onNavigateToFavorites: () -> Unit = onNavigateToSearch,
     onMovieClick: (Movie) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
@@ -117,18 +123,21 @@ fun MovieScreen(
             onCategoryClick = onCategoryClick,
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToSeries = onNavigateToSeries,
-            onNavigateToFavorites = onNavigateToSearch,
+            onNavigateToFavorites = onNavigateToFavorites,
             onNavigateToSearch = onNavigateToSearch,
-            onNavigateToSettings = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings,
             onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
     } else {
         MobileMovieScreenContent(
             onBack = onBack,
+            onNavigateToHome = onNavigateToHome,
             onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings,
             onNavigateToLiveTv = onNavigateToLiveTv,
             onNavigateToSeries = onNavigateToSeries,
+            onNavigateToFavorites = onNavigateToFavorites,
             onMovieClick = onMovieClick,
             onCategoryClick = onCategoryClick,
             onResumeHistoryItem = onResumeHistoryItem,
@@ -140,9 +149,12 @@ fun MovieScreen(
 @Composable
 private fun MobileMovieScreenContent(
     onBack: () -> Unit,
+    onNavigateToHome: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
     onNavigateToSeries: () -> Unit,
+    onNavigateToFavorites: () -> Unit,
     onMovieClick: (Movie) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
     onResumeHistoryItem: (PlaybackHistory) -> Unit,
@@ -198,6 +210,9 @@ private fun MobileMovieScreenContent(
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
     // SINGLE SEQUENTIAL LAZYCOLUMN (Tight list spacing, no vertical overlap)
     LazyColumn(
         state = scrollState,
@@ -207,12 +222,46 @@ private fun MobileMovieScreenContent(
         contentPadding = PaddingValues(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 1. MOBILE TOP NAVIGATION BAR IN LANDSCAPE (Ensures navbar is visible so user can navigate anywhere)
+        if (!isPortrait) {
+            item {
+                val isSyncing by viewModel.isSyncing.collectAsState()
+                MobileTopBar(
+                    activeTab = MobileNavTab.MOVIES,
+                    isScrolled = !isTopScrolled.value,
+                    onTabSelected = { tab ->
+                        when (tab) {
+                            MobileNavTab.HOME -> onNavigateToHome()
+                            MobileNavTab.LIVE -> onNavigateToLiveTv()
+                            MobileNavTab.MOVIES -> {}
+                            MobileNavTab.SERIES -> onNavigateToSeries()
+                            MobileNavTab.MY_AREA -> onNavigateToFavorites()
+                            MobileNavTab.SEARCH -> onNavigateToSearch()
+                        }
+                    },
+                    onNavigateToSearch = onNavigateToSearch,
+                    onNavigateToSettings = onNavigateToSettings,
+                    onSyncClick = {
+                        Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                        viewModel.syncCatalog { success ->
+                            Toast.makeText(
+                                context,
+                                if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    isSyncing = isSyncing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp)
+                )
+            }
+        }
+
         // 2. HERO COMPACT SECTION (320dp in Portrait matches Home, 210dp in Landscape)
         item {
             if (currentHero != null) {
-                val configuration = LocalConfiguration.current
-                val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-
                 if (isPortrait) {
                     Box(
                         modifier = Modifier
@@ -454,7 +503,9 @@ private fun MobileMovieScreenContent(
                                 posterUrl = movie.streamIcon ?: movie.backdropUrl,
                                 rating = rating,
                                 year = movie.releaseDate?.take(4),
-                                onClick = { onMovieClick(movie) }
+                                onClick = { onMovieClick(movie) },
+                                isFavorite = movie.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(movie) }
                             )
                         }
                     }
@@ -491,7 +542,9 @@ private fun MobileMovieScreenContent(
                                 posterUrl = movie.streamIcon ?: movie.backdropUrl,
                                 rating = rating,
                                 year = movie.releaseDate?.take(4),
-                                onClick = { onMovieClick(movie) }
+                                onClick = { onMovieClick(movie) },
+                                isFavorite = movie.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(movie) }
                             )
                         }
                     }
@@ -521,7 +574,10 @@ private fun MobileMovieScreenContent(
         // 8+. DYNAMIC XTREAM MOVIE CATEGORIES
         itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
             if (categoryRow.items.isNotEmpty()) {
-                MobileMovieSectionHeader(title = categoryRow.categoryName) {
+                MobileMovieSectionHeader(
+                    title = categoryRow.categoryName,
+                    onSeeAllClick = { onCategoryClick(categoryRow.categoryId, categoryRow.categoryName) }
+                ) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
@@ -533,7 +589,9 @@ private fun MobileMovieScreenContent(
                                 posterUrl = movie.streamIcon ?: movie.backdropUrl,
                                 rating = rating,
                                 year = movie.releaseDate?.take(4),
-                                onClick = { onMovieClick(movie) }
+                                onClick = { onMovieClick(movie) },
+                                isFavorite = movie.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(movie) }
                             )
                         }
                     }
@@ -621,27 +679,59 @@ private fun MobileMovieHeroBadges(hero: MobileMovieHeroDetails) {
 @Composable
 private fun MobileMovieSectionHeader(
     title: String,
+    onSeeAllClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .then(
+                    if (onSeeAllClick != null) Modifier.clickable { onSeeAllClick() }
+                    else Modifier
+                )
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(14.dp)
-                    .background(MobileMovieTheme.PrimaryTeal, RoundedCornerShape(2.dp))
-            )
-            Text(
-                text = title.uppercase(),
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(14.dp)
+                        .background(MobileMovieTheme.PrimaryTeal, RoundedCornerShape(2.dp))
+                )
+                Text(
+                    text = title.uppercase(),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+            }
+
+            if (onSeeAllClick != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "عرض الكل",
+                        color = MobileMovieTheme.PrimaryTeal,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "See all",
+                        tint = MobileMovieTheme.PrimaryTeal,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
         }
         content()
     }
@@ -727,78 +817,149 @@ fun MobilePosterCardWithTag(
     rating: String? = null,
     year: String? = null,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
-    Column(
-        modifier = modifier
-            .width(115.dp)
-            .clickable { onClick() }
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1E2430))
-        ) {
-            SubcomposeAsyncImage(
-                model = posterUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                error = { ShimmerBox(Modifier.fillMaxSize()) }
-            )
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
 
+    Box(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .width(115.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .pointerInput(title, isFavorite, onToggleFavorite) {
+                    detectTapGestures(
+                        onTap = { onClick() },
+                        onLongPress = {
+                            if (onToggleFavorite != null) {
+                                showMenu = true
+                            } else if (onLongClick != null) {
+                                onLongClick()
+                            }
+                        }
+                    )
+                }
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0xCC000000))
-                        )
-                    )
-            )
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF1E2430))
+            ) {
+                SubcomposeAsyncImage(
+                    model = posterUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { ShimmerBox(Modifier.fillMaxSize()) }
+                )
 
-            if (!rating.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
-                        .padding(4.dp)
-                        .align(Alignment.TopEnd)
-                        .background(Color(0xBB000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "★ $rating",
-                        color = Color(0xFF00E5FF),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xCC000000))
+                            )
+                        )
+                )
+
+                if (!rating.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .align(Alignment.TopEnd)
+                            .background(Color(0xBB000000), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "★ $rating",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Favorite Badge
+                if (isFavorite) {
+                    Box(
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .align(Alignment.TopStart)
+                            .background(Color(0xCCFF4081), CircleShape)
+                            .padding(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "Favorite",
+                            tint = Color.White,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
                 }
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = year ?: "VOD",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = Color(0xFF8E95A5)
+                ),
+                maxLines = 1
+            )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Text(
-            text = year ?: "VOD",
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = Color(0xFF8E95A5)
-            ),
-            maxLines = 1
-        )
+        if (onToggleFavorite != null) {
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                modifier = Modifier.background(Color(0xFF161C26))
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.FavoriteBorder else Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = if (isFavorite) Color(0xFFFF5252) else Color(0xFFFF4081),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onToggleFavorite()
+                        val msg = if (isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        }
     }
 }
 

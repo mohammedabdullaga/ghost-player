@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,6 +39,7 @@ import com.eliteprime.app.ui.components.ArenaBottomNavigationBar
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
 import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
+import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
@@ -70,6 +72,7 @@ fun MobilePortraitLiveScreen(
     modifier: Modifier = Modifier
 ) {
     val previewChannel by viewModel.previewChannel.collectAsState()
+    val isPlayerPlaying by viewModel.playerEngine.isPlaying.collectAsState()
     val videoFormat by viewModel.playerEngine.videoFormat.collectAsState()
     val playerStats by viewModel.playerEngine.playerStats.collectAsState()
     val expandedCategoryIds = remember { mutableStateMapOf<String, Boolean>() }
@@ -77,6 +80,7 @@ fun MobilePortraitLiveScreen(
 
     val context = LocalContext.current
     val activity = context as? Activity
+    val isTv = remember(context) { context.isTelevisionDevice() }
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
@@ -93,9 +97,14 @@ fun MobilePortraitLiveScreen(
     fun isHandingOffToFullscreen(): Boolean =
         openingFullscreen.value || viewModel.globalPlayerState.mode.value == PlayerViewMode.FULLSCREEN
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, activity, isTv) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (!isTv && activity != null) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    viewModel.preferenceRepository.setPreferredOrientation("PORTRAIT")
+                }
+            } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 if (!isHandingOffToFullscreen()) {
                     viewModel.stopPlayback()
                 }
@@ -111,6 +120,10 @@ fun MobilePortraitLiveScreen(
     }
 
     LaunchedEffect(Unit) {
+        if (!isTv && activity != null) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            viewModel.preferenceRepository.setPreferredOrientation("PORTRAIT")
+        }
         val mapped = viewModel.getLiveCategoriesWithChannels()
         allLiveCategories = mapped
     }
@@ -151,6 +164,15 @@ fun MobilePortraitLiveScreen(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .background(Color.Black)
+                .clickable {
+                    val stream = previewChannel
+                        ?: activeChannel?.let { ch -> viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L) }
+                    if (stream != null) {
+                        viewModel.previewChannel(stream)
+                        openingFullscreen.value = true
+                        onPlayChannelInternal(stream, onNavigate)
+                    }
+                }
         ) {
             // Only render the inline surface while NOT in fullscreen. In fullscreen the
             // GlobalPlayerHost owns the video surface; keeping this view bound would steal
@@ -176,10 +198,10 @@ fun MobilePortraitLiveScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
-                ) {
-                    Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White)
-                }
+            ) {
+                Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White)
             }
+        }
 
             // B. MINI PLAYING INFO & TIMELINE BAR
             Column(
@@ -269,9 +291,24 @@ fun MobilePortraitLiveScreen(
             ) {
                 Button(
                     onClick = {
+                        val visibleKey = lazyListState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String
+                        val targetCatId = if (visibleKey != null && visibleKey.startsWith("cat_")) {
+                            visibleKey.removePrefix("cat_")
+                        } else if (visibleKey != null && visibleKey.startsWith("ch_")) {
+                            val chId = visibleKey.removePrefix("ch_")
+                            allLiveCategories.firstOrNull { cat -> cat.channels.any { it.id == chId } }?.id
+                        } else {
+                            selectedCategoryId
+                        }
+                        val targetIndex = if (targetCatId != null) {
+                            val idx = allLiveCategories.indexOfFirst { it.id == targetCatId }
+                            if (idx >= 0) idx else 0
+                        } else {
+                            0
+                        }
                         expandedCategoryIds.clear()
                         coroutineScope.launch {
-                            lazyListState.animateScrollToItem(0)
+                            lazyListState.scrollToItem(targetIndex)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
@@ -321,13 +358,19 @@ fun MobilePortraitLiveScreen(
 
                     if (isExpanded) {
                         items(category.channels, key = { "ch_${it.id}" }) { channel ->
+                            val isCurrentStreaming = previewChannel != null && previewChannel?.id?.toString() == channel.id
                             ChannelAccordionRow(
                                 channel = channel,
-                                isPlaying = channel.id == activeChannel?.id,
+                                isPlaying = isCurrentStreaming || (activeChannel?.id == channel.id && isPlayerPlaying),
                                 onClick = {
                                     viewModel.getLiveStream(channel.id.toLongOrNull() ?: 0L)?.let { stream ->
-                                        viewModel.previewChannel(stream)
-                                        viewModel.confirmChannel(stream)
+                                        if (isCurrentStreaming) {
+                                            openingFullscreen.value = true
+                                            onPlayChannelInternal(stream, onNavigate)
+                                        } else {
+                                            viewModel.previewChannel(stream)
+                                            viewModel.confirmChannel(stream)
+                                        }
                                     }
                                 }
                             )
@@ -339,7 +382,7 @@ fun MobilePortraitLiveScreen(
     }
 
 private fun onPlayChannelInternal(channel: LiveStream, onNavigate: (String) -> Unit) {
-    onNavigate("player/${channel.id}/live/${URLEncoder.encode(channel.name, "UTF-8")}?from=live_guide")
+    onNavigate("player/${channel.id}/live/${URLEncoder.encode(channel.name, "UTF-8")}?from=live_portrait")
 }
 
 @Composable

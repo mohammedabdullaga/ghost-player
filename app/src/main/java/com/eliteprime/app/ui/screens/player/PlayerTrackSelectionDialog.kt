@@ -2,6 +2,7 @@ package com.eliteprime.app.ui.screens.player
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -19,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -33,7 +35,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.eliteprime.app.R
 import com.eliteprime.app.player.PlayerTrack
-import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
@@ -71,16 +72,16 @@ fun PlayerTrackSelectionDialog(
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 420.dp)
+                .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .wrapContentHeight(),
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF1A1A1A),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF0C101B),
+            border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.4f)),
             tonalElevation = 24.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Header with Icon & Title
@@ -96,13 +97,14 @@ fun PlayerTrackSelectionDialog(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .background(AppColors.ArenaOrange.copy(alpha = 0.15f), CircleShape),
+                                .background(Color(0xFF00E5FF).copy(alpha = 0.15f), CircleShape)
+                                .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = AppColors.ArenaOrange,
+                                tint = Color(0xFF00E5FF),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -110,25 +112,27 @@ fun PlayerTrackSelectionDialog(
                             text = title,
                             color = Color.White,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         )
                     }
 
                     IconButton(
                         onClick = onDismissRequest,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(R.string.generic_close),
-                            tint = Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(20.dp)
+                            tint = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
 
                 if (showSyncController) {
                     SubtitleSyncController(
@@ -138,7 +142,7 @@ fun PlayerTrackSelectionDialog(
                         onResetDelay = onResetDelay,
                         focusRequester = syncFocusRequester
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
                 }
 
                 // Track Options List
@@ -146,7 +150,7 @@ fun PlayerTrackSelectionDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 340.dp)
+                        .heightIn(max = 320.dp)
                 ) {
                     items(tracks) { track ->
                         val isFirst = tracks.firstOrNull() == track
@@ -168,7 +172,7 @@ fun PlayerTrackSelectionDialog(
                         containerColor = Color.White.copy(alpha = 0.08f),
                         contentColor = Color.White
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
@@ -196,34 +200,34 @@ private fun SubtitleSyncController(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (isEnabled) 1f else 0.4f),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Label
         Text(
             text = "SUBTITLE SYNC",
-            color = if (isEnabled) AppColors.ArenaOrange else Color.White.copy(alpha = 0.4f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 2.sp
+            color = if (isEnabled) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.4f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.5.sp
         )
 
-        // Large Centered Counter Card
+        // Centered Counter Card
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color.White.copy(alpha = 0.08f),
-            border = BorderStroke(1.5.dp, if (currentDelayMs != 0L && isEnabled) AppColors.ArenaOrange else Color.White.copy(alpha = 0.1f)),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF131824),
+            border = BorderStroke(1.5.dp, if (currentDelayMs != 0L && isEnabled) Color(0xFF00E5FF) else Color(0x3300E5FF)),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
         ) {
             Column(
-                modifier = Modifier.padding(vertical = 24.dp),
+                modifier = Modifier.padding(vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = "${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms",
-                    color = if (currentDelayMs == 0L || !isEnabled) Color.White else AppColors.ArenaOrange,
-                    fontSize = 52.sp,
+                    color = if (currentDelayMs == 0L || !isEnabled) Color.White else Color(0xFF00E5FF),
+                    fontSize = 42.sp,
                     fontWeight = FontWeight.Black,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
@@ -236,9 +240,9 @@ private fun SubtitleSyncController(
                             currentDelayMs < 0 -> "Subtitles are advanced"
                             else -> "Subtitles in sync"
                         },
-                        color = Color.White.copy(alpha = 0.5f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFA0A5B5),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -249,7 +253,7 @@ private fun SubtitleSyncController(
         // Adjust Controls
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SyncStepButton(
                 label = "-250",
@@ -264,11 +268,11 @@ private fun SubtitleSyncController(
                 onClick = { onAdjustDelay(-50) }
             )
             
-            // Large Reset Button
+            // Reset Button
             SyncStepButton(
                 label = "RESET",
                 enabled = isEnabled && currentDelayMs != 0L,
-                modifier = Modifier.weight(1.8f),
+                modifier = Modifier.weight(1.5f),
                 onClick = onResetDelay
             )
             
@@ -302,23 +306,23 @@ private fun SyncStepButton(
         enabled = enabled,
         shape = RoundedCornerShape(8.dp),
         color = when {
-            isFocused -> Color.White.copy(alpha = 0.2f)
-            else -> Color.White.copy(alpha = 0.05f)
+            isFocused -> Color(0x3300E5FF)
+            else -> Color(0xFF131824)
         },
         border = BorderStroke(
             width = if (isFocused) 1.5.dp else 1.dp,
-            color = if (isFocused) AppColors.ArenaOrange else Color.White.copy(alpha = 0.08f)
+            color = if (isFocused) Color(0xFF00E5FF) else Color(0x3300E5FF)
         ),
         modifier = modifier
-            .height(36.dp)
+            .height(38.dp)
             .onFocusChanged { isFocused = it.isFocused }
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (isFocused) AppColors.ArenaOrange else Color.White,
+                color = if (isFocused || label == "RESET") Color(0xFF00E5FF) else Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = 10.sp
+                fontSize = 11.sp
             )
         }
     }
@@ -335,19 +339,18 @@ private fun TrackItem(
     Surface(
         onClick = onClick,
         color = when {
-            isFocused -> Color.White.copy(alpha = 0.18f)
-            track.isSelected -> AppColors.ArenaOrange.copy(alpha = 0.16f)
-            else -> Color.White.copy(alpha = 0.04f)
+            isFocused -> Color(0x3300E5FF)
+            track.isSelected -> Color(0x2600E5FF)
+            else -> Color(0xFF131824)
         },
         border = BorderStroke(
-            width = if (isFocused) 1.5.dp else 1.dp,
+            width = if (isFocused || track.isSelected) 1.5.dp else 1.dp,
             color = when {
-                isFocused -> AppColors.ArenaOrange
-                track.isSelected -> AppColors.ArenaOrange.copy(alpha = 0.4f)
-                else -> Color.White.copy(alpha = 0.06f)
+                isFocused || track.isSelected -> Color(0xFF00E5FF)
+                else -> Color(0x26FFFFFF)
             }
         ),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
@@ -361,7 +364,7 @@ private fun TrackItem(
         ) {
             Text(
                 text = track.label,
-                color = if (track.isSelected || isFocused) Color.White else Color.White.copy(alpha = 0.75f),
+                color = if (track.isSelected || isFocused) Color(0xFF00E5FF) else Color.White,
                 fontWeight = if (track.isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 14.sp
             )
@@ -369,14 +372,14 @@ private fun TrackItem(
                 Box(
                     modifier = Modifier
                         .size(24.dp)
-                        .background(AppColors.ArenaOrange, CircleShape),
+                        .background(Color(0xFF00E5FF), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
                         tint = Color.Black,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -406,17 +409,17 @@ fun PlayerAudioSyncDialog(
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 420.dp)
+                .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .wrapContentHeight(),
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF1A1A1A),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF0C101B),
+            border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.4f)),
             tonalElevation = 24.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Header
@@ -432,13 +435,14 @@ fun PlayerAudioSyncDialog(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .background(AppColors.ArenaOrange.copy(alpha = 0.15f), CircleShape),
+                                .background(Color(0xFF00E5FF).copy(alpha = 0.15f), CircleShape)
+                                .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Audiotrack,
                                 contentDescription = null,
-                                tint = AppColors.ArenaOrange,
+                                tint = Color(0xFF00E5FF),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -446,42 +450,44 @@ fun PlayerAudioSyncDialog(
                             text = stringResource(R.string.player_audio_sync),
                             color = Color.White,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         )
                     }
 
                     IconButton(
                         onClick = onDismissRequest,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(R.string.generic_close),
-                            tint = Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(20.dp)
+                            tint = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
 
                 // Delay Display Badge
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.05f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                    color = Color(0xFF131824),
+                    border = BorderStroke(1.5.dp, if (currentDelayMs != 0L) Color(0xFF00E5FF) else Color(0x3300E5FF)),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 16.dp),
+                        modifier = Modifier.padding(vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.player_audio_sync_ms, currentDelayMs),
-                            color = if (currentDelayMs == 0L) Color.White else AppColors.ArenaOrange,
-                            fontSize = 28.sp,
+                            color = if (currentDelayMs == 0L) Color.White else Color(0xFF00E5FF),
+                            fontSize = 36.sp,
                             fontWeight = FontWeight.Black
                         )
                         Text(
@@ -490,9 +496,9 @@ fun PlayerAudioSyncDialog(
                                 currentDelayMs < 0 -> "Audio is advanced"
                                 else -> "Audio and Video in sync"
                             },
-                            color = Color.White.copy(alpha = 0.5f),
+                            color = Color(0xFFA0A5B5),
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -500,7 +506,7 @@ fun PlayerAudioSyncDialog(
                 // Adjust Controls (+ / - steps)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AudioDelayStepButton(
                         label = "-250ms",
@@ -531,9 +537,9 @@ fun PlayerAudioSyncDialog(
                 ) {
                     OutlinedButton(
                         onClick = onResetDelay,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0x5500E5FF)),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF00E5FF)),
                         modifier = Modifier.weight(1f).height(44.dp)
                     ) {
                         Text(
@@ -546,15 +552,15 @@ fun PlayerAudioSyncDialog(
                     Button(
                         onClick = onDismissRequest,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = AppColors.ArenaOrange,
+                            containerColor = Color(0xFF00E5FF),
                             contentColor = Color.Black
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).height(44.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.generic_done).uppercase(),
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )
                     }
@@ -574,11 +580,11 @@ private fun AudioDelayStepButton(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (isFocused) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f),
+        shape = RoundedCornerShape(10.dp),
+        color = if (isFocused) Color(0x3300E5FF) else Color(0xFF131824),
         border = BorderStroke(
             width = if (isFocused) 1.5.dp else 1.dp,
-            color = if (isFocused) AppColors.ArenaOrange else Color.White.copy(alpha = 0.08f)
+            color = if (isFocused) Color(0xFF00E5FF) else Color(0x3300E5FF)
         ),
         modifier = modifier
             .height(42.dp)
@@ -590,11 +596,10 @@ private fun AudioDelayStepButton(
         ) {
             Text(
                 text = label,
-                color = if (isFocused) AppColors.ArenaOrange else Color.White,
+                color = if (isFocused) Color(0xFF00E5FF) else Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
+                fontSize = 11.5.sp
             )
         }
     }
 }
-

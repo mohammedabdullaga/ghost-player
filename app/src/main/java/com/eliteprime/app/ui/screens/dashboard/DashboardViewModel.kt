@@ -51,6 +51,27 @@ class DashboardViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    fun syncCatalog(onComplete: (Boolean) -> Unit = {}) {
+        if (_isSyncing.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncing.value = true
+            try {
+                xtreamRepository.syncCategories()
+                xtreamRepository.syncAllStreams({}, {}, {})
+                preferenceRepository.setLastSyncTimestamp(System.currentTimeMillis())
+                onComplete(true)
+            } catch (e: Exception) {
+                Log.e("DashboardVM", "Manual sync failed", e)
+                onComplete(false)
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
+
     init {
         // Always observe core data (account, stats, history) regardless of mode
         observeData()
@@ -535,5 +556,21 @@ class DashboardViewModel @Inject constructor(
                 providerId = history.providerId
             )
         }
+    }
+
+    fun clearAllHistory() {
+        viewModelScope.launch {
+            playbackHistoryRepository.clearAll()
+        }
+    }
+
+    fun toggleFavorite(movie: Movie) {
+        movie.isFavorite = !movie.isFavorite
+        movieBox.put(movie)
+    }
+
+    fun toggleFavorite(series: Series) {
+        series.isFavorite = !series.isFavorite
+        seriesBox.put(series)
     }
 }

@@ -1,5 +1,6 @@
 package com.eliteprime.app.ui.screens.downloads
 
+import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -24,6 +25,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,53 +56,140 @@ fun DownloadsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isTv = LocalContext.current.isTelevisionDevice()
+    val configuration = LocalConfiguration.current
+    val isPortrait = !isTv && (configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+    val cyanAccent = Color(0xFF00E5FF)
 
     AppBackground {
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                Column(modifier = Modifier.background(Color.Black.copy(alpha = 0.4f))) {
-                    TopAppBar(
-                        title = { Text(stringResource(R.string.downloads_title), fontWeight = FontWeight.Black, fontSize = 18.sp) },
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            titleContentColor = Color.White
+                if (isTv) {
+                    Column(modifier = Modifier.background(Color.Black.copy(alpha = 0.4f))) {
+                        TopAppBar(
+                            title = { Text(stringResource(R.string.downloads_title), fontWeight = FontWeight.Black, fontSize = 18.sp) },
+                            navigationIcon = {
+                                IconButton(onClick = onBack) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                titleContentColor = Color.White
+                            )
                         )
-                    )
-                    
-                    // Category Tabs
-                    Row(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            DownloadTabButton(
+                                label = stringResource(R.string.filter_all),
+                                count = uiState.allCount,
+                                isSelected = uiState.currentFilter == DownloadFilter.ALL,
+                                onClick = { viewModel.setFilter(DownloadFilter.ALL) },
+                                isTv = true
+                            )
+                            DownloadTabButton(
+                                label = stringResource(R.string.filter_movies),
+                                count = uiState.movieCount,
+                                isSelected = uiState.currentFilter == DownloadFilter.MOVIES,
+                                onClick = { viewModel.setFilter(DownloadFilter.MOVIES) },
+                                isTv = true
+                            )
+                            DownloadTabButton(
+                                label = stringResource(R.string.filter_series),
+                                count = uiState.seriesCount,
+                                isSelected = uiState.currentFilter == DownloadFilter.SERIES,
+                                onClick = { viewModel.setFilter(DownloadFilter.SERIES) },
+                                isTv = true
+                            )
+                        }
+                    }
+                } else {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .statusBarsPadding()
                     ) {
-                        DownloadTabButton(
-                            label = stringResource(R.string.filter_all),
-                            count = uiState.allCount,
-                            isSelected = uiState.currentFilter == DownloadFilter.ALL,
-                            onClick = { viewModel.setFilter(DownloadFilter.ALL) },
-                            isTv = isTv
-                        )
-                        DownloadTabButton(
-                            label = stringResource(R.string.filter_movies),
-                            count = uiState.movieCount,
-                            isSelected = uiState.currentFilter == DownloadFilter.MOVIES,
-                            onClick = { viewModel.setFilter(DownloadFilter.MOVIES) },
-                            isTv = isTv
-                        )
-                        DownloadTabButton(
-                            label = stringResource(R.string.filter_series),
-                            count = uiState.seriesCount,
-                            isSelected = uiState.currentFilter == DownloadFilter.SERIES,
-                            onClick = { viewModel.setFilter(DownloadFilter.SERIES) },
-                            isTv = isTv
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onBack,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .background(Color(0x26FFFFFF), CircleShape)
+                                    ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.downloads_title),
+                                    color = Color.White,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            if (uiState.allCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(cyanAccent.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "${uiState.allCount} عنصر",
+                                        color = cyanAccent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DownloadTabButton(
+                                label = stringResource(R.string.filter_all),
+                                count = uiState.allCount,
+                                isSelected = uiState.currentFilter == DownloadFilter.ALL,
+                                onClick = { viewModel.setFilter(DownloadFilter.ALL) },
+                                isTv = false
+                            )
+                            DownloadTabButton(
+                                label = stringResource(R.string.filter_movies),
+                                count = uiState.movieCount,
+                                isSelected = uiState.currentFilter == DownloadFilter.MOVIES,
+                                onClick = { viewModel.setFilter(DownloadFilter.MOVIES) },
+                                isTv = false
+                            )
+                            DownloadTabButton(
+                                label = stringResource(R.string.filter_series),
+                                count = uiState.seriesCount,
+                                isSelected = uiState.currentFilter == DownloadFilter.SERIES,
+                                onClick = { viewModel.setFilter(DownloadFilter.SERIES) },
+                                isTv = false
+                            )
+                        }
                     }
                 }
             }
@@ -116,14 +205,20 @@ fun DownloadsScreen(
                     }
                 } else if (uiState.isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = AppColors.ArenaOrange)
+                        CircularProgressIndicator(color = if (isTv) AppColors.ArenaOrange else cyanAccent)
                     }
                 } else {
+                    val gridColumns = when {
+                        isTv -> GridCells.Adaptive(240.dp)
+                        isPortrait -> GridCells.Fixed(1)
+                        else -> GridCells.Adaptive(280.dp)
+                    }
+                    val contentPadding = PaddingValues(if (isTv) 24.dp else 16.dp)
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(if (isTv) 240.dp else 180.dp),
-                        contentPadding = PaddingValues(24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        columns = gridColumns,
+                        contentPadding = contentPadding,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         itemsIndexed(uiState.filteredDownloads.distinctBy { it.id }, key = { index, download -> "${download.id}_$index" }) { _, download ->
                             DownloadItemCard(
@@ -195,31 +290,41 @@ private fun DownloadTabButton(
             }
         }
     } else {
-        val alpha by animateFloatAsState(if (isSelected) 1f else 0.5f, label = "tabAlpha")
+        val cyanAccent = Color(0xFF00E5FF)
+        val alpha by animateFloatAsState(if (isSelected) 1f else 0.6f, label = "tabAlpha")
         Surface(
             onClick = onClick,
-            color = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f),
+            color = if (isSelected) cyanAccent.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f),
             shape = RoundedCornerShape(10.dp),
-            border = if (isSelected) BorderStroke(1.dp, AppColors.ArenaOrange) else null
+            border = if (isSelected) BorderStroke(1.dp, cyanAccent) else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = label,
-                    color = Color.White.copy(alpha = alpha),
+                    color = if (isSelected) cyanAccent else Color.White.copy(alpha = alpha),
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
                 )
                 if (count > 0) {
-                    Text(
-                        text = "($count)",
-                        color = if (isSelected) AppColors.ArenaOrange else Color.White.copy(alpha = 0.3f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (isSelected) cyanAccent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.1f),
+                                CircleShape
+                            )
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = count.toString(),
+                            color = if (isSelected) cyanAccent else Color.White.copy(alpha = 0.6f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -250,15 +355,22 @@ private fun MobileDownloadCard(
     onDelete: () -> Unit,
     onPlay: () -> Unit
 ) {
+    val cyanAccent = Color(0xFF00E5FF)
     Surface(
-        color = Color.Black.copy(alpha = 0.45f),
+        color = Color(0x99121824),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
+        border = BorderStroke(1.dp, Color(0x26FFFFFF))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Box(
-                    modifier = Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.05f))
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
                 ) {
                     if (item.posterUrl != null) {
                         AsyncImage(
@@ -270,18 +382,36 @@ private fun MobileDownloadCard(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(Icons.Default.Download, null, modifier = Modifier.align(Alignment.Center), tint = Color.White.copy(alpha = 0.3f))
+                        Icon(
+                            Icons.Default.Download,
+                            null,
+                            modifier = Modifier.align(Alignment.Center),
+                            tint = Color.White.copy(alpha = 0.3f)
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     val displayName = if (item.seasonNumber != null && item.episodeNumber != null) {
                         stringResource(R.string.downloads_episode_format, item.seasonNumber, item.episodeNumber, item.contentName)
                     } else {
                         item.contentName
                     }
-                    Text(displayName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(formatDownloadStatus(item.status), color = statusColor(item.status), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = displayName,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = formatDownloadStatus(item.status),
+                        color = statusColor(item.status, isTv = false),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
@@ -290,31 +420,85 @@ private fun MobileDownloadCard(
                 Spacer(modifier = Modifier.height(12.dp))
                 LinearProgressIndicator(
                     progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(4.dp),
-                    color = AppColors.ArenaOrange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = cyanAccent,
                     trackColor = Color.White.copy(alpha = 0.1f)
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
                         text = "${formatSpeed(item.downloadSpeedBps)} • ${formatEta(item.estimatedTimeRemainingMs)}",
                         color = Color.White.copy(alpha = 0.5f),
                         fontSize = 10.sp
                     )
-                    Text("${(progress * 100).toInt()}%", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+                    Text(
+                        text = "${(progress * 100).toInt()}%",
+                        color = cyanAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 if (item.status == DownloadStatus.COMPLETED) {
-                    IconButton(onClick = onPlay) { Icon(Icons.Default.PlayArrow, null, tint = AppColors.ArenaOrange) }
+                    Button(
+                        onClick = onPlay,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cyanAccent,
+                            contentColor = Color.Black
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("تشغيل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
                 if (item.status == DownloadStatus.FAILED || item.status == DownloadStatus.PAUSED) {
-                    IconButton(onClick = onResume) { Icon(Icons.Default.Refresh, null, tint = Color.White) }
+                    IconButton(
+                        onClick = onResume,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(Color.White.copy(alpha = 0.1f), CircleShape)
+                    ) {
+                        Icon(Icons.Default.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
                 if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.PENDING) {
-                    IconButton(onClick = onCancel) { Icon(Icons.Default.Close, null, tint = Color.White) }
+                    IconButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(Color.White.copy(alpha = 0.1f), CircleShape)
+                    ) {
+                        Icon(Icons.Default.Close, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
-                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, null, tint = Color.Red.copy(alpha = 0.7f)) }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(Color(0x1AEF5350), CircleShape)
+                ) {
+                    Icon(Icons.Default.Delete, null, tint = Color(0xFFEF5350), modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -369,7 +553,7 @@ private fun TvDownloadCard(
                         item.contentName
                     }
                     Text(displayName, color = if (isFocused) Color.Black else Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-                    Text(formatDownloadStatus(item.status), color = statusColor(item.status), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(formatDownloadStatus(item.status), color = statusColor(item.status, isTv = true), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -457,9 +641,9 @@ private fun formatDownloadStatus(status: DownloadStatus): String = when (status)
     DownloadStatus.CANCELLED -> stringResource(R.string.download_status_cancelled)
 }
 
-private fun statusColor(status: DownloadStatus): Color = when (status) {
-    DownloadStatus.COMPLETED -> Color(0xFF4CAF50)
-    DownloadStatus.DOWNLOADING -> AppColors.ArenaOrange
+private fun statusColor(status: DownloadStatus, isTv: Boolean): Color = when (status) {
+    DownloadStatus.COMPLETED -> if (isTv) Color(0xFF4CAF50) else Color(0xFF00E5FF)
+    DownloadStatus.DOWNLOADING -> if (isTv) AppColors.ArenaOrange else Color(0xFF00E5FF)
     DownloadStatus.FAILED -> Color(0xFFEF5350)
     DownloadStatus.PENDING -> Color.White.copy(alpha = 0.5f)
     DownloadStatus.PAUSED -> Color(0xFFFFC107)

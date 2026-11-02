@@ -5,8 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eliteprime.app.R
 import com.eliteprime.app.player.PlayerStats
-import com.eliteprime.app.ui.theme.AppColors
 
 @Composable
 fun DiagnosticsOverlay(
@@ -29,19 +31,38 @@ fun DiagnosticsOverlay(
     PlayerOverlayPanel(modifier = modifier.width(320.dp)) {
         Column(
             modifier = Modifier
-                .padding(16.dp)
+                .padding(18.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = stringResource(R.string.player_diagnostics_title),
-                color = AppColors.ArenaOrange,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .background(Color(0x2600E5FF), CircleShape)
+                        .border(1.dp, Color(0x6600E5FF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.player_diagnostics_title),
+                    color = Color(0xFF00E5FF),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+            }
             
-            Spacer(modifier = Modifier.height(4.dp))
+            HorizontalDivider(color = Color(0x2600E5FF), modifier = Modifier.padding(vertical = 2.dp))
             
             DiagnosticRow(stringResource(R.string.diag_resolution), "${stats.width}x${stats.height}")
             DiagnosticRow(stringResource(R.string.diag_video_codec), stats.videoCodec)
@@ -50,7 +71,7 @@ fun DiagnosticsOverlay(
             DiagnosticRow(stringResource(R.string.diag_dropped_frames), stats.droppedFrames.toString())
             DiagnosticRow(stringResource(R.string.diag_buffer), "${stats.bufferedDurationMs} ms")
             
-            Divider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 2.dp))
             
             DiagnosticRow(stringResource(R.string.diag_video_decoder), stats.videoDecoderName)
             DiagnosticRow(stringResource(R.string.diag_audio_decoder), stats.audioDecoderName)
@@ -62,10 +83,11 @@ fun DiagnosticsOverlay(
 private fun DiagnosticRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text(text = value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(text = label, color = Color(0xFFA0A5B5), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        Text(text = value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -76,9 +98,9 @@ fun PlayerOverlayPanel(
 ) {
     Surface(
         modifier = modifier,
-        color = Color.Black.copy(alpha = 0.8f),
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+        color = Color(0xFF0C101B).copy(alpha = 0.92f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f)),
         tonalElevation = 12.dp
     ) {
         content()

@@ -76,8 +76,11 @@ fun MovieDetailsScreen(
         MobilePortraitMovieDetailScreen(
             movie = movie!!,
             relatedMovies = relatedMovies,
+            downloadItem = downloadItem,
             onBack = onBack,
             onPlay = onPlay,
+            onPlayLocal = onPlayLocal,
+            onDownload = { viewModel.downloadMovie() },
             onMovieClick = onMovieClick,
             onToggleFavorite = { viewModel.toggleFavorite() }
         )

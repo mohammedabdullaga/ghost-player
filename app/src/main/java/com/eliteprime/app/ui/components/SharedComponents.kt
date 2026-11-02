@@ -1,6 +1,7 @@
 package com.eliteprime.app.ui.components
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -364,16 +365,27 @@ fun VodPosterCard(
     movie: Movie,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    onToggleFavorite: ((Movie) -> Unit)? = null
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val isLite = DeviceRenderProfile.isLiteMode()
     var isFocused by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
 
     if (isTv) {
         TvSurface(
             onClick = onClick,
-            onLongClick = onLongClick,
+            onLongClick = {
+                if (onToggleFavorite != null) {
+                    onToggleFavorite(movie)
+                    val msg = if (movie.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                } else {
+                    onLongClick()
+                }
+            },
             modifier = modifier
                 .fillMaxWidth()
                 .onFocusChanged { isFocused = it.isFocused },
@@ -392,15 +404,59 @@ fun VodPosterCard(
             VodPosterCardContent(movie.name, movie.streamIcon, movie.rating.toFloat(), movie.isFavorite, movie.watchProgress, movie.totalDuration, isFocused)
         }
     } else {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = { onClick() }, onLongPress = { onLongClick() })
+        Box(modifier = modifier) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .pointerInput(movie.id, onToggleFavorite) {
+                        detectTapGestures(
+                            onTap = { onClick() },
+                            onLongPress = {
+                                if (onToggleFavorite != null) {
+                                    showMenu = true
+                                } else {
+                                    onLongClick()
+                                }
+                            }
+                        )
+                    }
+            ) {
+                VodPosterCardContent(movie.name, movie.streamIcon, movie.rating.toFloat(), movie.isFavorite, movie.watchProgress, movie.totalDuration, false)
+            }
+
+            if (onToggleFavorite != null) {
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    modifier = Modifier.background(Color(0xFF161C26))
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (movie.isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (movie.isFavorite) Icons.Default.FavoriteBorder else Icons.Default.Favorite,
+                                contentDescription = null,
+                                tint = if (movie.isFavorite) Color(0xFFFF5252) else Color(0xFFFF4081),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onToggleFavorite(movie)
+                            val msg = if (movie.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    )
                 }
-        ) {
-            VodPosterCardContent(movie.name, movie.streamIcon, movie.rating.toFloat(), movie.isFavorite, movie.watchProgress, movie.totalDuration, false)
+            }
         }
     }
 }
@@ -410,16 +466,27 @@ fun SeriesPosterCard(
     series: Series,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    onToggleFavorite: ((Series) -> Unit)? = null
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val isLite = DeviceRenderProfile.isLiteMode()
     var isFocused by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
 
     if (isTv) {
         TvSurface(
             onClick = onClick,
-            onLongClick = onLongClick,
+            onLongClick = {
+                if (onToggleFavorite != null) {
+                    onToggleFavorite(series)
+                    val msg = if (series.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                } else {
+                    onLongClick()
+                }
+            },
             modifier = modifier
                 .fillMaxWidth()
                 .onFocusChanged { isFocused = it.isFocused },
@@ -438,15 +505,59 @@ fun SeriesPosterCard(
             VodPosterCardContent(series.name, series.cover, series.rating.toFloat(), series.isFavorite, 0, 0, isFocused)
         }
     } else {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = { onClick() }, onLongPress = { onLongClick() })
+        Box(modifier = modifier) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .pointerInput(series.id, onToggleFavorite) {
+                        detectTapGestures(
+                            onTap = { onClick() },
+                            onLongPress = {
+                                if (onToggleFavorite != null) {
+                                    showMenu = true
+                                } else {
+                                    onLongClick()
+                                }
+                            }
+                        )
+                    }
+            ) {
+                VodPosterCardContent(series.name, series.cover, series.rating.toFloat(), series.isFavorite, 0, 0, false)
+            }
+
+            if (onToggleFavorite != null) {
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    modifier = Modifier.background(Color(0xFF161C26))
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (series.isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (series.isFavorite) Icons.Default.FavoriteBorder else Icons.Default.Favorite,
+                                contentDescription = null,
+                                tint = if (series.isFavorite) Color(0xFFFF5252) else Color(0xFFFF4081),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onToggleFavorite(series)
+                            val msg = if (series.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    )
                 }
-        ) {
-            VodPosterCardContent(series.name, series.cover, series.rating.toFloat(), series.isFavorite, 0, 0, false)
+            }
         }
     }
 }
@@ -663,6 +774,7 @@ fun ContinueWatchingCard(
     history: PlaybackHistory,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
+    onRemove: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
@@ -725,6 +837,58 @@ fun ContinueWatchingCard(
                     color = AppColors.ArenaOrange,
                     trackColor = Color.Transparent
                 )
+            }
+
+            var showMenu by remember { mutableStateOf(false) }
+            if (onRemove != null && !isTv) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "خيارات",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        modifier = Modifier.background(Color(0xFF161C26))
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "إزالة من قائمة المتابعة",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF5252),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                onRemove()
+                            }
+                        )
+                    }
+                }
             }
         }
     }

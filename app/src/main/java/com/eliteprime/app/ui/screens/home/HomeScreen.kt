@@ -2,17 +2,20 @@ package com.eliteprime.app.ui.screens.home
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -161,6 +165,7 @@ fun HomeScreen(
     onNavigateToSeries: () -> Unit,
     onNavigateToTrending: () -> Unit,
     onNavigateToDownloads: () -> Unit,
+    onNavigateToFavorites: () -> Unit = {},
     onNavigateToContinueWatching: () -> Unit,
     onMovieClick: (Movie) -> Unit = {},
     onSeriesClick: (Series) -> Unit = {},
@@ -208,6 +213,7 @@ fun HomeScreen(
                 onNavigateToSeries = onNavigateToSeries,
                 onNavigateToTrending = onNavigateToTrending,
                 onNavigateToDownloads = onNavigateToDownloads,
+                onNavigateToFavorites = onNavigateToFavorites,
                 onNavigateToContinueWatching = onNavigateToContinueWatching,
                 onMovieClick = onMovieClick,
                 onSeriesClick = onSeriesClick,
@@ -226,6 +232,7 @@ private fun MobileHomeScreenContent(
     onNavigateToSeries: () -> Unit,
     onNavigateToTrending: () -> Unit,
     onNavigateToDownloads: () -> Unit,
+    onNavigateToFavorites: () -> Unit = {},
     onNavigateToContinueWatching: () -> Unit,
     onMovieClick: (Movie) -> Unit,
     onSeriesClick: (Series) -> Unit,
@@ -293,6 +300,7 @@ private fun MobileHomeScreenContent(
     ) {
         // 1. MOBILE TOP NAVIGATION BAR
         item {
+            val isSyncing by viewModel.isSyncing.collectAsState()
             MobileTopBar(
                 activeTab = MobileNavTab.HOME,
                 isScrolled = !isTopScrolled.value,
@@ -302,12 +310,23 @@ private fun MobileHomeScreenContent(
                         MobileNavTab.LIVE -> onNavigateToLiveTv()
                         MobileNavTab.MOVIES -> onNavigateToMovies()
                         MobileNavTab.SERIES -> onNavigateToSeries()
-                        MobileNavTab.FAVORITES -> onNavigateToSearch()
+                        MobileNavTab.MY_AREA -> onNavigateToFavorites()
                         MobileNavTab.SEARCH -> onNavigateToSearch()
                     }
                 },
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
+                onSyncClick = {
+                    Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                    viewModel.syncCatalog { success ->
+                        Toast.makeText(
+                            context,
+                            if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                isSyncing = isSyncing,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp)
@@ -483,6 +502,11 @@ private fun MobileHomeScreenContent(
                                 is Series -> item.releaseDate?.take(4)
                                 else -> null
                             }
+                            val isFav = when (item) {
+                                is Movie -> item.isFavorite
+                                is Series -> item.isFavorite
+                                else -> false
+                            }
 
                             MobilePosterCardWithTag(
                                 title = cleanStreamName(title),
@@ -493,6 +517,13 @@ private fun MobileHomeScreenContent(
                                     when (item) {
                                         is Movie -> onMovieClick(item)
                                         is Series -> onSeriesClick(item)
+                                    }
+                                },
+                                isFavorite = isFav,
+                                onToggleFavorite = {
+                                    when (item) {
+                                        is Movie -> viewModel.toggleFavorite(item)
+                                        is Series -> viewModel.toggleFavorite(item)
                                     }
                                 }
                             )
@@ -513,7 +544,11 @@ private fun MobileHomeScreenContent(
                         itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
                             MobileContinueWatchingCard(
                                 history = history,
-                                onClick = onNavigateToContinueWatching
+                                onClick = onNavigateToContinueWatching,
+                                onRemove = {
+                                    viewModel.removeFromHistory(history)
+                                    Toast.makeText(context, "تمت الإزالة من قائمة المتابعة", Toast.LENGTH_SHORT).show()
+                                }
                             )
                         }
                     }
@@ -594,6 +629,11 @@ private fun MobileHomeScreenContent(
                                 is Series -> item.releaseDate?.take(4)
                                 else -> null
                             }
+                            val isFav = when (item) {
+                                is Movie -> item.isFavorite
+                                is Series -> item.isFavorite
+                                else -> false
+                            }
 
                             MobilePosterCardWithTag(
                                 title = cleanStreamName(title),
@@ -604,6 +644,13 @@ private fun MobileHomeScreenContent(
                                     when (item) {
                                         is Movie -> onMovieClick(item)
                                         is Series -> onSeriesClick(item)
+                                    }
+                                },
+                                isFavorite = isFav,
+                                onToggleFavorite = {
+                                    when (item) {
+                                        is Movie -> viewModel.toggleFavorite(item)
+                                        is Series -> viewModel.toggleFavorite(item)
                                     }
                                 }
                             )
@@ -713,77 +760,150 @@ fun MobilePosterCardWithTag(
     rating: String? = null,
     year: String? = null,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
-    Column(
-        modifier = modifier
-            .width(96.dp) // Proportional width for landscape mobile
-            .clickable { onClick() }
-    ) {
-        // Pure 2:3 Aspect Ratio Poster
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF141923))
-        ) {
-            SubcomposeAsyncImage(
-                model = posterUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                error = { ShimmerBox(Modifier.fillMaxSize()) }
-            )
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
 
-            // Rating Badge (Subtle top-right corner only, if valid)
-            if (!rating.isNullOrBlank() && rating != "0.0") {
-                Box(
-                    modifier = Modifier
-                        .padding(4.dp)
-                        .align(Alignment.TopEnd)
-                        .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "★ $rating",
-                        color = Color(0xFF00E5FF),
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Bold
+    Box(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .width(96.dp) // Proportional width for landscape mobile
+                .clip(RoundedCornerShape(6.dp))
+                .pointerInput(title, isFavorite, onToggleFavorite) {
+                    detectTapGestures(
+                        onTap = { onClick() },
+                        onLongPress = {
+                            if (onToggleFavorite != null) {
+                                showMenu = true
+                            } else if (onLongClick != null) {
+                                onLongClick()
+                            }
+                        }
                     )
                 }
+        ) {
+            // Pure 2:3 Aspect Ratio Poster
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF141923))
+            ) {
+                SubcomposeAsyncImage(
+                    model = posterUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { ShimmerBox(Modifier.fillMaxSize()) }
+                )
+
+                // Rating Badge (Subtle top-right corner only, if valid)
+                if (!rating.isNullOrBlank() && rating != "0.0") {
+                    Box(
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .align(Alignment.TopEnd)
+                            .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "★ $rating",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Favorite Badge (Top-start corner)
+                if (isFavorite) {
+                    Box(
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .align(Alignment.TopStart)
+                            .background(Color(0xCCFF4081), CircleShape)
+                            .padding(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "Favorite",
+                            tint = Color.White,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Clean Text Placed strictly UNDER the poster (No overlays on image!)
+            Text(
+                text = cleanStreamName(title),
+                color = Color.White,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = year ?: "VOD",
+                color = Color(0xFF8E95A5),
+                fontSize = 9.sp,
+                maxLines = 1
+            )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Clean Text Placed strictly UNDER the poster (No overlays on image!)
-        Text(
-            text = cleanStreamName(title),
-            color = Color.White,
-            fontSize = 10.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Text(
-            text = year ?: "VOD",
-            color = Color(0xFF8E95A5),
-            fontSize = 9.sp,
-            maxLines = 1
-        )
+        if (onToggleFavorite != null) {
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                modifier = Modifier.background(Color(0xFF161C26))
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.FavoriteBorder else Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = if (isFavorite) Color(0xFFFF5252) else Color(0xFFFF4081),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onToggleFavorite()
+                        val msg = if (isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun MobileContinueWatchingCard(
     history: PlaybackHistory,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRemove: () -> Unit
 ) {
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    var showMenu by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -834,5 +954,55 @@ private fun MobileContinueWatchingCard(
             color = MobileTheme.PrimaryTeal,
             trackColor = Color.White.copy(alpha = 0.2f)
         )
+
+        // 3-dots button and menu
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+        ) {
+            IconButton(
+                onClick = { showMenu = true },
+                modifier = Modifier
+                    .size(26.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "خيارات",
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                modifier = Modifier.background(Color(0xFF161C26))
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "إزالة من قائمة المتابعة",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onRemove()
+                    }
+                )
+            }
+        }
     }
 }

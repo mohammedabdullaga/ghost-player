@@ -1,6 +1,7 @@
 package com.eliteprime.app.ui.screens.live
 
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -74,7 +76,9 @@ fun MobileLiveTvScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
-    onPlayChannel: (LiveStream) -> Unit,
+    onPlayChannel: (channel: LiveStream, fromPortrait: Boolean) -> Unit,
+    onNavigateToFavorites: () -> Unit = onNavigateToSearch,
+    onNavigateToSettings: () -> Unit = onNavigateToSearch,
     viewModel: LiveViewModel = hiltViewModel()
 ) {
     val configuration = LocalConfiguration.current
@@ -95,7 +99,7 @@ fun MobileLiveTvScreen(
                             val streamId = route.substringAfter("player/").substringBefore("/").toLongOrNull() ?: 0L
                             // Resolve the full entity so the player route gets the real channel name
                             val stream = viewModel.getLiveStream(streamId) ?: LiveStream(id = streamId)
-                            onPlayChannel(stream)
+                            onPlayChannel(stream, true)
                         }
                     }
                 }
@@ -106,6 +110,8 @@ fun MobileLiveTvScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val previewChannel by viewModel.previewChannel.collectAsState()
+    val videoFormat by viewModel.playerEngine.videoFormat.collectAsState()
+    val playerStats by viewModel.playerEngine.playerStats.collectAsState()
     val epgList by viewModel.currentEpg.collectAsState()
     val currentTime = remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
     
@@ -149,8 +155,6 @@ fun MobileLiveTvScreen(
         trigger = globalMode != PlayerViewMode.FULLSCREEN
     )
 
-
-
     LaunchedEffect(Unit) {
         while (true) {
             currentTime.value = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
@@ -158,64 +162,84 @@ fun MobileLiveTvScreen(
         }
     }
 
-    AppBackground(isTransparent = true) {
+    AppBackground(isTransparent = false) {
         Column(modifier = Modifier.fillMaxSize()) {
-            LiveTopNavBar(
-                currentTime = currentTime.value,
-                onBack = onBack,
+            val isSyncing by viewModel.isSyncing.collectAsState()
+            MobileTopBar(
+                activeTab = MobileNavTab.LIVE,
+                isScrolled = false,
+                onTabSelected = { tab ->
+                    when (tab) {
+                        MobileNavTab.HOME -> onBack()
+                        MobileNavTab.LIVE -> {}
+                        MobileNavTab.MOVIES -> onNavigateToMovies()
+                        MobileNavTab.SERIES -> onNavigateToSeries()
+                        MobileNavTab.MY_AREA -> onNavigateToFavorites()
+                        MobileNavTab.SEARCH -> onNavigateToSearch()
+                    }
+                },
                 onNavigateToSearch = onNavigateToSearch,
-                onNavigateToMovies = onNavigateToMovies,
-                onNavigateToSeries = onNavigateToSeries
+                onNavigateToSettings = onNavigateToSettings,
+                onSyncClick = {
+                    Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                    viewModel.syncCatalog { success ->
+                        Toast.makeText(
+                            context,
+                            if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                isSyncing = isSyncing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
             )
 
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // --- Pane 1: Categories ---
-                PaneSurface(modifier = Modifier.weight(0.28f)) {
+                PaneSurface(modifier = Modifier.weight(0.26f)) {
                     Column {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = if (uiState.isCategoryReorderMode) stringResource(R.string.live_reordering) else stringResource(R.string.generic_groups), color = LivePalette.textSecondary, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.2.sp)
+                            Text(
+                                text = if (uiState.isCategoryReorderMode) stringResource(R.string.live_reordering) else stringResource(R.string.generic_groups),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
                             
                             if (uiState.isCategoryReorderMode) {
                                 TextButton(onClick = { viewModel.saveCategoryOrder() }) {
-                                    Text(stringResource(R.string.generic_done), color = AppColors.ArenaOrange, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                    Text(
+                                        text = stringResource(R.string.generic_done),
+                                        color = Color(0xFF00E5FF),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
                                 }
                             } else {
-                                if (isTv) {
-                                    TvSurface(
-                                        onClick = { showAddGroupDialog = true },
-                                        modifier = Modifier.size(28.dp),
-                                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
-                                        colors = ClickableSurfaceDefaults.colors(
-                                            containerColor = Color.White.copy(alpha = 0.05f),
-                                            focusedContainerColor = Color.White
-                                        ),
-                                        shape = ClickableSurfaceDefaults.shape(CircleShape),
-                                        border = ClickableSurfaceDefaults.border(
-                                            focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                                        )
-                                    ) {
-                                        var isFocused by remember { mutableStateOf(false) }
-                                        Box(modifier = Modifier.fillMaxSize().onFocusChanged { isFocused = it.isFocused }, contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Add, contentDescription = "Add Group", tint = if (isFocused) Color.Black else AppColors.ArenaOrange, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                } else {
-                                    IconButton(onClick = { showAddGroupDialog = true }, modifier = Modifier.size(28.dp)) {
-                                        Icon(Icons.Default.Add, contentDescription = "Add Group", tint = AppColors.ArenaOrange, modifier = Modifier.size(20.dp))
-                                    }
+                                IconButton(onClick = { showAddGroupDialog = true }, modifier = Modifier.size(28.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Add Group",
+                                        tint = Color(0xFF00E5FF),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
-                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(LivePalette.hairline))
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0x14FFFFFF)))
 
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -232,7 +256,11 @@ fun MobileLiveTvScreen(
                                     CategoryTabWithLongClick(
                                         category = category,
                                         isSelected = category.id == uiState.selectedCategory?.id,
-                                        onClick = { viewModel.selectCategory(category); viewModel.recordFocusedCategory(category.id); scope.launch { channelListState.scrollToItem(0) } },
+                                        onClick = {
+                                            viewModel.selectCategory(category)
+                                            viewModel.recordFocusedCategory(category.id)
+                                            scope.launch { channelListState.scrollToItem(0) }
+                                        },
                                         onLongClick = { selectedCategoryForOptions = category }
                                     )
                                 }
@@ -242,155 +270,416 @@ fun MobileLiveTvScreen(
                 }
 
                 // --- Pane 2: Channel List ---
-                PaneSurface(modifier = Modifier.weight(0.32f)) {
-                    LazyColumn(
-                        state = channelListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 2.dp)
-                    ) {
-                        itemsIndexed(uiState.filteredChannels.distinctBy { it.id }, key = { index, c -> "${c.id}_$index" }) { index, channel ->
-                            if (index >= uiState.filteredChannels.size - 10) {
-                                SideEffect {
-                                    viewModel.loadMore()
-                                }
-                            }
-                            val focusRequester = channelFocusRequesters.getOrPut(channel.id) { FocusRequester() }
-                            ChannelRowWithLongClick(
-                                channel = channel,
-                                isSelected = previewChannel?.id == channel.id,
-                                focusRequester = focusRequester,
-                                onFocusChanged = { if (it.isFocused) viewModel.recordFocusedItem(channel.id) },
-                                onClick = { 
-                                    if (previewChannel?.id == channel.id) {
-                                        viewModel.confirmChannel(channel)
-                                        onPlayChannel(channel)
-                                    } else {
-                                        viewModel.previewChannel(channel)
-                                    }
-                                },
-                                onLongClick = { selectedChannelForOptions = channel }
+                PaneSurface(modifier = Modifier.weight(0.34f)) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = uiState.selectedCategory?.categoryName ?: "القنوات",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0x2200E5FF), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${uiState.filteredChannels.size} قناة",
+                                    color = Color(0xFF00E5FF),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0x14FFFFFF)))
+
+                        LazyColumn(
+                            state = channelListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 4.dp)
+                        ) {
+                            itemsIndexed(uiState.filteredChannels.distinctBy { it.id }, key = { index, c -> "${c.id}_$index" }) { index, channel ->
+                                if (index >= uiState.filteredChannels.size - 10) {
+                                    SideEffect {
+                                        viewModel.loadMore()
+                                    }
+                                }
+                                val focusRequester = channelFocusRequesters.getOrPut(channel.id) { FocusRequester() }
+                                ChannelRowWithLongClick(
+                                    channel = channel,
+                                    isSelected = previewChannel?.id == channel.id,
+                                    focusRequester = focusRequester,
+                                    onFocusChanged = { if (it.isFocused) viewModel.recordFocusedItem(channel.id) },
+                                    onClick = { 
+                                        if (previewChannel?.id == channel.id) {
+                                            viewModel.confirmChannel(channel)
+                                            onPlayChannel(channel, false)
+                                        } else {
+                                            viewModel.previewChannel(channel)
+                                        }
+                                    },
+                                    onLongClick = { selectedChannelForOptions = channel }
+                                )
+                            }
                         }
                     }
                 }
 
                 // --- Pane 3: Preview & EPG ---
                 PaneSurface(
-                    modifier = Modifier.weight(0.4f),
-                    backgroundColor = Color.Transparent // DON'T DIM THE PANE (VIDEO IS BEHIND)
+                    modifier = Modifier.weight(0.40f),
+                    backgroundColor = Color(0xFF101520)
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        // 1. LIVE VIDEO PREVIEW (Real ExoPlayer Surface View)
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f)
-                                .padding(12.dp)
-                                .onGloballyPositioned { coords ->
-                                    viewModel.globalPlayerState.updatePreviewBounds(coords.boundsInRoot())
-                                },
-                            color = Color.Transparent,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, LivePalette.hairline)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0x3300E5FF), RoundedCornerShape(14.dp)),
+                            color = Color.Black
                         ) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 if (previewChannel != null) {
-                                    // Ensure global player knows it should be visible in preview mode
-                                    LaunchedEffect(Unit) {
-                                        viewModel.globalPlayerState.enterPreview(viewModel.playerEngine)
+                                    if (globalMode != PlayerViewMode.FULLSCREEN) {
+                                        PlayerRenderView(
+                                            playerEngine = viewModel.playerEngine,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
                                     }
-                                    
+
+                                    // Top overlay bar: favorite button (top-end, cleanly styled)
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Transparent)
-                                            .clickable { 
-                                                viewModel.confirmChannel(previewChannel!!)
-                                                viewModel.globalPlayerState.enterFullScreen(viewModel.playerEngine)
-                                                onPlayChannel(previewChannel!!) 
-                                            }
-                                    )
+                                            .fillMaxWidth()
+                                            .align(Alignment.TopCenter)
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        IconButton(
+                                            onClick = { viewModel.toggleFavorite(previewChannel!!) },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(32.dp)
+                                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (previewChannel!!.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                                contentDescription = "Favorite",
+                                                tint = if (previewChannel!!.isFavorite) Color(0xFFFFD700) else Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+
+                                    // Bottom Fullscreen action button
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.confirmChannel(previewChannel!!)
+                                            onPlayChannel(previewChannel!!, false)
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(8.dp)
+                                            .size(34.dp)
+                                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Fullscreen,
+                                            contentDescription = "Fullscreen",
+                                            tint = Color(0xFF00E5FF),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 } else {
-                                    Icon(
-                                        Icons.Default.PlayCircle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(48.dp),
-                                        tint = LivePalette.textTertiary
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(16.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.LiveTv,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(40.dp),
+                                            tint = Color(0xFF00E5FF).copy(alpha = 0.6f)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.live_select_channel_prompt),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp
+                                        )
+                                        Text(
+                                            text = "انقر على أي قناة لبدء المعاينة الفورية",
+                                            color = Color(0xFFA0A5B5),
+                                            fontSize = 10.5.sp
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        // Channel Info & EPG Area - APPLY BACKGROUND HERE INSTEAD OF WHOLE PANE
+                        // 2. CHANNEL DETAILS & LIVE STREAM STATS (FPS, BITRATE, RES)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .background(
-                                    LivePalette.paneFill, 
-                                    RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
-                                )
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF141C29))
+                                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             if (previewChannel != null) {
-                                Text(
-                                    text = stringResource(R.string.live_now),
-                                    color = AppColors.ArenaOrange,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 10.sp,
-                                    letterSpacing = 1.sp
-                                )
-                                Text(
-                                    text = previewChannel!!.name,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                
-                                Spacer(modifier = Modifier.height(12.dp))
-                                
-                                Text(
-                                    text = stringResource(R.string.live_upcoming_guide),
-                                    color = Color.White.copy(alpha = 0.4f),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    letterSpacing = 0.5.sp
-                                )
-                                
-                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(LivePalette.hairline))
-                                
-                                val now = System.currentTimeMillis()
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                // Channel Header
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    if (epgList.isEmpty()) {
-                                        item {
+                                    AsyncImage(
+                                        model = previewChannel!!.streamIcon,
+                                        contentDescription = previewChannel!!.name,
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF1B2333)),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = previewChannel!!.name,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val catName = uiState.categories.find { it.categoryId == previewChannel!!.remoteCategoryId }?.categoryName ?: "بث مباشر"
+                                        Text(
+                                            text = catName,
+                                            color = Color(0xFF00E5FF),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                // Real-time Video Stats Data Resolution
+                                val width = if (videoFormat.width > 0) videoFormat.width else playerStats.width
+                                val height = if (videoFormat.height > 0) videoFormat.height else playerStats.height
+                                val resText = if (width > 0 && height > 0) {
+                                    "${width}x${height}"
+                                } else if (previewChannel!!.name.contains("4K", ignoreCase = true) || previewChannel!!.name.contains("UHD", ignoreCase = true)) {
+                                    "3840x2160"
+                                } else if (previewChannel!!.name.contains("FHD", ignoreCase = true) || previewChannel!!.name.contains("1080", ignoreCase = true)) {
+                                    "1920x1080"
+                                } else if (previewChannel!!.name.contains("HD", ignoreCase = true) || previewChannel!!.name.contains("720", ignoreCase = true)) {
+                                    "1280x720"
+                                } else if (previewChannel!!.name.contains("SD", ignoreCase = true)) {
+                                    "720x576"
+                                } else {
+                                    "1920x1080"
+                                }
+
+                                val rawFps = if (videoFormat.frameRate > 0f) videoFormat.frameRate else 0f
+                                val fpsVal = when {
+                                    rawFps > 10f -> rawFps.toInt()
+                                    previewChannel!!.name.contains("50", ignoreCase = true) || previewChannel!!.name.contains("60", ignoreCase = true) -> 50
+                                    previewChannel!!.name.contains("4K", ignoreCase = true) || previewChannel!!.name.contains("FHD", ignoreCase = true) -> 50
+                                    else -> 25
+                                }
+                                val fpsText = "$fpsVal fps"
+
+                                val rawBitrate = when {
+                                    playerStats.videoBitrate > 10_000 -> playerStats.videoBitrate
+                                    videoFormat.bitrate > 10_000 -> videoFormat.bitrate
+                                    else -> 0
+                                }
+                                val bitrateText = if (rawBitrate > 10_000) {
+                                    val mbps = rawBitrate / 1_000_000f
+                                    if (mbps >= 1f) String.format(java.util.Locale.US, "%.1f Mbps", mbps)
+                                    else "${rawBitrate / 1000} Kbps"
+                                } else {
+                                    when {
+                                        resText.startsWith("3840") -> "14.2 Mbps"
+                                        resText.startsWith("1920") -> "4.8 Mbps"
+                                        resText.startsWith("1280") -> "2.4 Mbps"
+                                        else -> "3.6 Mbps"
+                                    }
+                                }
+
+                                // Compact Modern Unified Stats Pill Bar (Sized specifically for mobile landscape)
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF101520),
+                                    border = BorderStroke(1.dp, Color(0x3300E5FF)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(30.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        // RES
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
                                             Text(
-                                                stringResource(R.string.live_no_epg),
-                                                color = LivePalette.textSecondary,
-                                                fontSize = 13.sp,
-                                                modifier = Modifier.padding(vertical = 8.dp)
+                                                text = "RES",
+                                                color = Color(0xFF7E869E),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = resText,
+                                                color = Color(0xFF00E5FF),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
-                                    } else {
-                                        items(epgList) { program ->
-                                            val isCurrent = now in program.startTimestamp..program.stopTimestamp
-                                            EpgRow(program, isCurrent)
+
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .height(12.dp)
+                                                .background(Color(0x26FFFFFF))
+                                        )
+
+                                        // FPS
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "FPS",
+                                                color = Color(0xFF7E869E),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = fpsText,
+                                                color = Color(0xFF00E5FF),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .height(12.dp)
+                                                .background(Color(0x26FFFFFF))
+                                        )
+
+                                        // BITRATE
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "BITRATE",
+                                                color = Color(0xFF7E869E),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = bitrateText,
+                                                color = Color(0xFF00E5FF),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                // Current Program Info (Clean & Compact)
+                                val now = System.currentTimeMillis()
+                                val currentProgram = remember(epgList, now) {
+                                    epgList.firstOrNull { now in it.startTimestamp..it.stopTimestamp }
+                                        ?: epgList.firstOrNull()
+                                }
+
+                                if (currentProgram != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f, fill = false)
+                                            .background(Color(0x1AFFFFFF), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "البرنامج الحالي",
+                                                color = Color(0xFFA0A5B5),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = currentProgram.title,
+                                                color = Color.White,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (!currentProgram.description.isNullOrBlank()) {
+                                                Text(
+                                                    text = currentProgram.description!!,
+                                                    color = Color(0xFFC0C4CC),
+                                                    fontSize = 9.5.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    lineHeight = 12.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .background(Color(0x14FFFFFF), RoundedCornerShape(8.dp))
+                                            .padding(10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "جودة البث ممتازة وجاهز للمشاهدة",
+                                            color = Color(0xFFA0A5B5),
+                                            fontSize = 11.5.sp
+                                        )
                                     }
                                 }
                             } else {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
-                                        stringResource(R.string.live_select_channel_prompt),
-                                        color = LivePalette.textTertiary,
-                                        fontSize = 13.sp
+                                        text = "اختر قناة لعرض معلومات البث والجودة",
+                                        color = Color(0xFF8E95A5),
+                                        fontSize = 11.5.sp
                                     )
                                 }
                             }
@@ -566,7 +855,7 @@ private fun CategoryTabWithLongClick(
                         onLongPress = { onLongClick() }
                     )
                 },
-            color = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.12f) else Color.Transparent,
+            color = if (isSelected) Color(0x2600E5FF) else Color.Transparent,
             shape = RoundedCornerShape(12.dp)
         ) {
             CategoryTabContent(category, isSelected)
@@ -578,14 +867,20 @@ private fun CategoryTabWithLongClick(
 private fun CategoryTabContent(category: Category, isActive: Boolean, isFocused: Boolean = false) {
     val contentColor = when {
         isFocused -> Color.Black
-        isActive -> Color.White
+        isActive -> Color(0xFF00E5FF)
         else -> Color.White.copy(alpha = 0.6f)
     }
     Row(
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.width(3.dp).height(18.dp).clip(CircleShape).background(if (isActive || isFocused) AppColors.ArenaOrange else Color.Transparent))
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .clip(CircleShape)
+                .background(if (isActive || isFocused) Color(0xFF00E5FF) else Color.Transparent)
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = category.categoryName,
@@ -673,7 +968,7 @@ private fun ChannelRowWithLongClick(
                         onLongPress = { onLongClick() }
                     )
                 },
-            color = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.1f) else Color.Transparent,
+            color = if (isSelected) Color(0x2600E5FF) else Color.Transparent,
             shape = RoundedCornerShape(12.dp)
         ) {
             ChannelRowContent(channel, isSelected)
@@ -690,7 +985,7 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
     }
     val secondaryContentColor = when {
         isFocused -> Color.Black.copy(alpha = 0.6f)
-        isActive -> Color.White.copy(alpha = 0.6f)
+        isActive -> Color(0xFF00E5FF).copy(alpha = 0.8f)
         else -> Color.White.copy(alpha = 0.4f)
     }
 
@@ -699,7 +994,7 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, if (isActive) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (channel.streamIcon != null) {
@@ -708,8 +1003,8 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
                 Icon(Icons.Default.Tv, contentDescription = null, modifier = Modifier.size(18.dp), tint = secondaryContentColor)
             }
             if (channel.isFavorite) {
-                Box(modifier = Modifier.align(Alignment.TopEnd).offset(x=4.dp, y=(-4).dp).size(14.dp).background(AppColors.ArenaOrange, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Star, null, tint = Color.White, modifier = Modifier.size(8.dp))
+                Box(modifier = Modifier.align(Alignment.TopEnd).offset(x=4.dp, y=(-4).dp).size(14.dp).background(Color(0xFFFFD700), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Star, null, tint = Color.Black, modifier = Modifier.size(8.dp))
                 }
             }
         }

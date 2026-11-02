@@ -3,7 +3,12 @@ package com.eliteprime.app.ui.components
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +21,7 @@ import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.StayCurrentPortrait
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -24,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,8 +46,13 @@ enum class MobileNavTab {
     LIVE,
     MOVIES,
     SERIES,
-    FAVORITES,
-    SEARCH
+    MY_AREA,
+    SEARCH;
+
+    companion object {
+        @Deprecated("Use MY_AREA instead", ReplaceWith("MY_AREA"))
+        val FAVORITES = MY_AREA
+    }
 }
 
 private object MobileNavTheme {
@@ -52,12 +64,14 @@ private object MobileNavTheme {
 
 @Composable
 fun MobileTopBar(
-    activeTab: MobileNavTab,
+    activeTab: MobileNavTab? = null,
     isScrolled: Boolean,
     onTabSelected: (MobileNavTab) -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSyncClick: () -> Unit = {},
+    isSyncing: Boolean = false
 ) {
     val backgroundColor = if (isScrolled) MobileNavTheme.TopBarFrosted else Color.Transparent
 
@@ -119,9 +133,9 @@ fun MobileTopBar(
                     }
                     item {
                         MobileNavTabItem(
-                            title = "المفضلة",
-                            isSelected = activeTab == MobileNavTab.FAVORITES,
-                            onSelect = { onTabSelected(MobileNavTab.FAVORITES) }
+                            title = "منطقتي",
+                            isSelected = activeTab == MobileNavTab.MY_AREA,
+                            onSelect = { onTabSelected(MobileNavTab.MY_AREA) }
                         )
                     }
                 }
@@ -159,6 +173,33 @@ fun MobileTopBar(
                         contentDescription = "Toggle Orientation",
                         tint = MobileNavTheme.NeonCyan,
                         modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // Sync button with smooth spin animation when syncing
+                val infiniteTransition = rememberInfiniteTransition(label = "sync")
+                val syncRotation by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(1000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "syncRotation"
+                )
+
+                IconButton(
+                    onClick = onSyncClick,
+                    enabled = !isSyncing,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = "Sync",
+                        tint = if (isSyncing) MobileNavTheme.NeonCyan else MobileNavTheme.TextSelected,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .then(if (isSyncing) Modifier.rotate(syncRotation) else Modifier)
                     )
                 }
 

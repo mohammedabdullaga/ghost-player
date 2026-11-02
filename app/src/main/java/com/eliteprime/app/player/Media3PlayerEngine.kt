@@ -328,9 +328,18 @@ class Media3PlayerEngine @Inject constructor(
                 addAnalyticsListener(AnalyticsListenerImpl())
                 playWhenReady = true
                 
-                setVideoFrameMetadataListener { presentationTimeUs: Long, _: Long, _: Format, _: MediaFormat? ->
+                setVideoFrameMetadataListener { presentationTimeUs: Long, _: Long, format: Format, _: MediaFormat? ->
                     stallDetector.onVideoFrameRendered(presentationTimeUs / 1000)
                     framesRenderedSinceLastStats.incrementAndGet()
+                    val cur = _videoFormat.value
+                    val w = if (format.width > 0) format.width else cur.width
+                    val h = if (format.height > 0) format.height else cur.height
+                    val fps = if (format.frameRate > 0) format.frameRate else cur.frameRate
+                    val br = if (format.bitrate > 0) format.bitrate else cur.bitrate
+                    if (w != cur.width || h != cur.height || fps != cur.frameRate || br != cur.bitrate) {
+                        _videoFormat.value = VideoFormat(w, h, fps, br, format.sampleMimeType ?: cur.codec)
+                        _playerStats.value = _playerStats.value.copy(width = w, height = h, videoBitrate = if (br > 0) br else _playerStats.value.videoBitrate)
+                    }
                 }
                 
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -395,9 +404,17 @@ class Media3PlayerEngine @Inject constructor(
         _currentPosition.value = positionMs
         exoPlayer?.seekTo(positionMs)
     }
-    override fun setVolume(volume: Float) { exoPlayer?.volume = volume }
-    override fun setMuted(muted: Boolean) { exoPlayer?.volume = if (muted) 0f else 1f }
-    override fun toggleMute() { setMuted(exoPlayer?.volume == 0f) }
+    override fun setVolume(volume: Float) {
+        exoPlayer?.volume = volume
+        _isMuted.value = volume == 0f
+    }
+    override fun setMuted(muted: Boolean) {
+        _isMuted.value = muted
+        exoPlayer?.volume = if (muted) 0f else 1f
+    }
+    override fun toggleMute() {
+        setMuted(!_isMuted.value)
+    }
     override fun setPlaybackSpeed(speed: Float) {
         _playbackSpeed.value = speed
         exoPlayer?.playbackParameters = PlaybackParameters(speed)
@@ -582,6 +599,7 @@ class Media3PlayerEngine @Inject constructor(
                         networkReconnectJob?.cancel()
                         _retryStatus.value = null
                     }
+                    startPositionUpdates()
                     
                     PlaybackState.READY
                 }
@@ -726,14 +744,40 @@ class Media3PlayerEngine @Inject constructor(
             decoderReuseEvaluation: DecoderReuseEvaluation?
         ) {
             val current = _videoFormat.value
-            Log.d(TAG, "Format changed: ${format.width}x${format.height} @ ${format.frameRate} fps, bitrate=${format.bitrate}")
+            val fps = if (format.frameRate > 0) format.frameRate else current.frameRate
+            val br = if (format.bitrate > 0) format.bitrate else if (format.peakBitrate > 0) format.peakBitrate else current.bitrate
+            val w = if (format.width > 0) format.width else current.width
+            val h = if (format.height > 0) format.height else current.height
+            Log.d(TAG, "Format changed: ${w}x${h} @ $fps fps, bitrate=$br")
             _videoFormat.value = VideoFormat(
-                width = format.width.takeIf { it > 0 } ?: current.width,
-                height = format.height.takeIf { it > 0 } ?: current.height,
-                frameRate = format.frameRate.takeIf { it > 0 } ?: current.frameRate,
-                bitrate = format.bitrate.takeIf { it > 0 } ?: format.peakBitrate.takeIf { it > 0 } ?: current.bitrate,
+                width = w,
+                height = h,
+                frameRate = fps,
+                bitrate = br,
                 codec = format.sampleMimeType ?: current.codec
             )
+            _playerStats.value = _playerStats.value.copy(
+                width = w,
+                height = h,
+                videoCodec = format.sampleMimeType ?: _playerStats.value.videoCodec,
+                videoBitrate = if (br > 0) br else _playerStats.value.videoBitrate
+            )
+        }
+
+        override fun onBandwidthEstimate(
+            eventTime: AnalyticsListener.EventTime,
+            totalLoadTimeMs: Int,
+            totalBytesLoaded: Long,
+            bitrateEstimate: Long
+        ) {
+            if (bitrateEstimate > 0) {
+                val br = bitrateEstimate.toInt()
+                val current = _videoFormat.value
+                if (current.bitrate <= 0) {
+                    _videoFormat.value = current.copy(bitrate = br)
+                }
+                _playerStats.value = _playerStats.value.copy(videoBitrate = br)
+            }
         }
 
         override fun onAudioInputFormatChanged(

@@ -3,6 +3,7 @@ package com.eliteprime.app.ui.screens.home
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -14,10 +15,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -381,6 +387,11 @@ fun MobilePortraitHomeScreen(
                                     is Series -> item.releaseDate?.take(4)
                                     else -> null
                                 }
+                                val isFav = when (item) {
+                                    is Movie -> item.isFavorite
+                                    is Series -> item.isFavorite
+                                    else -> false
+                                }
 
                                 MobilePosterCardWithTag(
                                     title = cleanStreamName(title),
@@ -391,6 +402,13 @@ fun MobilePortraitHomeScreen(
                                         when (item) {
                                             is Movie -> onMovieClick(item)
                                             is Series -> onSeriesClick(item)
+                                        }
+                                    },
+                                    isFavorite = isFav,
+                                    onToggleFavorite = {
+                                        when (item) {
+                                            is Movie -> viewModel.toggleFavorite(item)
+                                            is Series -> viewModel.toggleFavorite(item)
                                         }
                                     }
                                 )
@@ -411,7 +429,11 @@ fun MobilePortraitHomeScreen(
                             itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
                                 PortraitContinueWatchingCard(
                                     history = history,
-                                    onClick = onNavigateToContinueWatching
+                                    onClick = onNavigateToContinueWatching,
+                                    onRemove = {
+                                        viewModel.removeFromHistory(history)
+                                        Toast.makeText(context, "تمت الإزالة من قائمة المتابعة", Toast.LENGTH_SHORT).show()
+                                    }
                                 )
                             }
                         }
@@ -492,6 +514,11 @@ fun MobilePortraitHomeScreen(
                                     is Series -> item.releaseDate?.take(4)
                                     else -> null
                                 }
+                                val isFav = when (item) {
+                                    is Movie -> item.isFavorite
+                                    is Series -> item.isFavorite
+                                    else -> false
+                                }
 
                                 MobilePosterCardWithTag(
                                     title = cleanStreamName(title),
@@ -502,6 +529,13 @@ fun MobilePortraitHomeScreen(
                                         when (item) {
                                             is Movie -> onMovieClick(item)
                                             is Series -> onSeriesClick(item)
+                                        }
+                                    },
+                                    isFavorite = isFav,
+                                    onToggleFavorite = {
+                                        when (item) {
+                                            is Movie -> viewModel.toggleFavorite(item)
+                                            is Series -> viewModel.toggleFavorite(item)
                                         }
                                     }
                                 )
@@ -607,9 +641,11 @@ private fun PortraitSectionHeader(
 @Composable
 private fun PortraitContinueWatchingCard(
     history: PlaybackHistory,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRemove: () -> Unit
 ) {
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    var showMenu by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -660,5 +696,55 @@ private fun PortraitContinueWatchingCard(
             color = PortraitTheme.PrimaryTeal,
             trackColor = Color.White.copy(alpha = 0.2f)
         )
+
+        // 3-dots menu button in top corner
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+        ) {
+            IconButton(
+                onClick = { showMenu = true },
+                modifier = Modifier
+                    .size(26.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "خيارات",
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                modifier = Modifier.background(Color(0xFF161C26))
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "إزالة من قائمة المتابعة",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onRemove()
+                    }
+                )
+            }
+        }
     }
 }
