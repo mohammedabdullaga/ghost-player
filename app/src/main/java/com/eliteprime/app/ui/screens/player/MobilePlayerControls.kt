@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -97,12 +98,18 @@ fun MobilePlayerControls(
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val playPauseFocusRequester = remember { FocusRequester() }
+    val audioSyncFocusRequester = remember { FocusRequester() }
+    val liveChannelSwitchFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(isControlsVisible) {
         if (isTv && isControlsVisible) {
-            delay(300)
+            delay(250)
             try {
-                playPauseFocusRequester.requestFocus()
+                if (contentType == PlayerContentType.LIVE_TV) {
+                    audioSyncFocusRequester.requestFocus()
+                } else {
+                    playPauseFocusRequester.requestFocus()
+                }
             } catch (e: Exception) {}
         }
     }
@@ -224,19 +231,54 @@ fun MobilePlayerControls(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            IconButton(
-                                onClick = onClose,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .background(Color(0xFF00E5FF).copy(alpha = 0.2f), CircleShape)
-                                    .border(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.7f), CircleShape)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.generic_close),
-                                    tint = Color(0xFF00E5FF),
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            val bottomTargetFocusRequester = if (contentType == PlayerContentType.LIVE_TV) liveChannelSwitchFocusRequester else playPauseFocusRequester
+
+                            if (isTv) {
+                                var isCloseFocused by remember { mutableStateOf(false) }
+                                TvSurface(
+                                    onClick = onClose,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .focusProperties { down = bottomTargetFocusRequester }
+                                        .onFocusChanged {
+                                            isCloseFocused = it.isFocused
+                                            if (it.isFocused) onInteraction()
+                                        },
+                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
+                                    colors = ClickableSurfaceDefaults.colors(
+                                        containerColor = Color(0xFF00E5FF).copy(alpha = 0.2f),
+                                        focusedContainerColor = Color.White
+                                    ),
+                                    shape = ClickableSurfaceDefaults.shape(CircleShape),
+                                    border = ClickableSurfaceDefaults.border(
+                                        border = Border(BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.7f))),
+                                        focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                                    )
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = stringResource(R.string.generic_close),
+                                            tint = if (isCloseFocused) Color.Black else Color(0xFF00E5FF),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = onClose,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(Color(0xFF00E5FF).copy(alpha = 0.2f), CircleShape)
+                                        .border(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.7f), CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.generic_close),
+                                        tint = Color(0xFF00E5FF),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
 
                             Column(modifier = Modifier.weight(1f)) {
@@ -258,7 +300,8 @@ fun MobilePlayerControls(
                                     icon = Icons.Default.Info,
                                     contentDescription = stringResource(R.string.player_diagnostics),
                                     onClick = onToggleDiagnostics,
-                                    onInteraction = onInteraction
+                                    onInteraction = onInteraction,
+                                    modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                 )
                                 if (audioTrackCount > 0) {
                                     PlayerTopIconButton(
@@ -266,14 +309,18 @@ fun MobilePlayerControls(
                                         contentDescription = stringResource(R.string.player_audio),
                                         onClick = onOpenAudioTracks,
                                         onInteraction = onInteraction,
-                                        isActive = true
+                                        isActive = true,
+                                        modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                     )
                                 }
                                 PlayerTopIconButton(
                                     icon = Icons.Default.Tune,
                                     contentDescription = stringResource(R.string.player_audio_sync),
                                     onClick = onOpenAudioSync,
-                                    onInteraction = onInteraction
+                                    onInteraction = onInteraction,
+                                    modifier = Modifier
+                                        .focusRequester(audioSyncFocusRequester)
+                                        .focusProperties { down = bottomTargetFocusRequester }
                                 )
                                 if (subtitleTrackCount > 0) {
                                     PlayerTopIconButton(
@@ -281,13 +328,15 @@ fun MobilePlayerControls(
                                         contentDescription = stringResource(R.string.player_subs),
                                         onClick = onOpenSubtitleTracks,
                                         onInteraction = onInteraction,
-                                        isActive = true
+                                        isActive = true,
+                                        modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                     )
                                 }
                                 PlayerAspectRatioChip(
                                     label = aspectRatioLabel, 
                                     onClick = onToggleAspectRatio,
-                                    onInteraction = onInteraction
+                                    onInteraction = onInteraction,
+                                    modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                 )
                                 PlayerTopIconButton(
                                     icon = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
@@ -295,7 +344,8 @@ fun MobilePlayerControls(
                                     onClick = onToggleMute,
                                     onInteraction = onInteraction,
                                     isActive = isMuted,
-                                    activeColor = Color(0xFFFF5252)
+                                    activeColor = Color(0xFFFF5252),
+                                    modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                 )
                                 if (!isTv) {
                                     PlayerTopIconButton(
@@ -404,7 +454,10 @@ fun MobilePlayerControls(
                                         onClick = onPreviousEpisode,
                                         onInteraction = onInteraction,
                                         containerColor = Color(0x2200E5FF),
-                                        size = 38.dp
+                                        size = 38.dp,
+                                        modifier = Modifier
+                                            .focusRequester(liveChannelSwitchFocusRequester)
+                                            .focusProperties { up = audioSyncFocusRequester }
                                     )
                                     PlayerControlButton(
                                         icon = Icons.Default.SkipNext,
@@ -412,7 +465,8 @@ fun MobilePlayerControls(
                                         onClick = onNextEpisode,
                                         onInteraction = onInteraction,
                                         containerColor = Color(0x2200E5FF),
-                                        size = 38.dp
+                                        size = 38.dp,
+                                        modifier = Modifier.focusProperties { up = audioSyncFocusRequester }
                                     )
                                 }
                             }
@@ -511,7 +565,9 @@ fun MobilePlayerControls(
                                             onInteraction = onInteraction,
                                             containerColor = Color(0xFF00E5FF),
                                             size = 52.dp,
-                                            modifier = Modifier.focusRequester(playPauseFocusRequester)
+                                            modifier = Modifier
+                                                .focusRequester(playPauseFocusRequester)
+                                                .focusProperties { up = audioSyncFocusRequester }
                                         )
 
                                         PlayerControlButton(
@@ -692,13 +748,18 @@ private fun VideoQualityChips(fmt: VideoFormat) {
 }
 
 @Composable
-private fun PlayerAspectRatioChip(label: String, onClick: () -> Unit, onInteraction: () -> Unit) {
+private fun PlayerAspectRatioChip(
+    label: String,
+    onClick: () -> Unit,
+    onInteraction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val isTv = LocalContext.current.isTelevisionDevice()
     if (isTv) {
         var isFocused by remember { mutableStateOf(false) }
         TvSurface(
             onClick = onClick,
-            modifier = Modifier.onFocusChanged { 
+            modifier = modifier.onFocusChanged { 
                 isFocused = it.isFocused 
                 if (it.isFocused) onInteraction()
             },
@@ -722,6 +783,7 @@ private fun PlayerAspectRatioChip(label: String, onClick: () -> Unit, onInteract
     } else {
         Surface(
             onClick = onClick,
+            modifier = modifier,
             color = Color(0xFF131824).copy(alpha = 0.85f),
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f))
@@ -963,6 +1025,7 @@ private fun PlayerTopIconButton(
     contentDescription: String?,
     onClick: () -> Unit,
     onInteraction: () -> Unit,
+    modifier: Modifier = Modifier,
     isActive: Boolean = false,
     activeColor: Color = Color(0xFF00E5FF)
 ) {
@@ -971,7 +1034,7 @@ private fun PlayerTopIconButton(
         var isFocused by remember { mutableStateOf(false) }
         TvSurface(
             onClick = onClick,
-            modifier = Modifier.size(42.dp).onFocusChanged { 
+            modifier = modifier.size(42.dp).onFocusChanged { 
                 isFocused = it.isFocused 
                 if (it.isFocused) onInteraction()
             },
@@ -995,7 +1058,7 @@ private fun PlayerTopIconButton(
     } else {
         IconButton(
             onClick = onClick,
-            modifier = Modifier
+            modifier = modifier
                 .size(42.dp)
                 .background(
                     if (isActive) activeColor.copy(alpha = 0.22f) else Color(0xFF131824).copy(alpha = 0.85f),

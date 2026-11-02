@@ -27,6 +27,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
+import com.eliteprime.app.data.model.CommentaryAudioSource
+import com.eliteprime.app.player.LiveAudioInjectorManager
 import java.util.Date
 import javax.inject.Inject
 
@@ -40,8 +42,36 @@ class PlayerViewModel @Inject constructor(
     private val downloadManager: DownloadManager,
     private val xtreamRepository: XtreamRepository,
     val preferenceRepository: PreferenceRepository,
+    val liveAudioInjectorManager: LiveAudioInjectorManager,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
+
+    val commentarySources: StateFlow<List<CommentaryAudioSource>> = liveAudioInjectorManager.availableSources
+    val selectedCommentarySource: StateFlow<CommentaryAudioSource> = liveAudioInjectorManager.selectedSource
+    val isCommentaryInjecting: StateFlow<Boolean> = liveAudioInjectorManager.isInjecting
+
+    val currentAudioSourceUrl: StateFlow<String> = liveAudioInjectorManager.selectedSource
+        .map { it.streamUrl }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    val commentaryAudioDelayMs: StateFlow<Long> = liveAudioInjectorManager.audioDelayMs
+
+    fun switchAudioSource(url: String) {
+        liveAudioInjectorManager.switchAudioSource(url)
+    }
+
+    fun setAudioDelay(delay: Long) {
+        liveAudioInjectorManager.setAudioDelay(delay)
+    }
+
+    fun resetAudioToOriginal() {
+        liveAudioInjectorManager.resetAudioToOriginal()
+    }
+
+    fun setCommentaryDelay(delayMs: Long) {
+        liveAudioInjectorManager.setAudioDelay(delayMs)
+    }
+
 
     private val streamId: Long = savedStateHandle.get<Long>("id") ?: 0
     val type: String = savedStateHandle.get<String>("type") ?: "live"
@@ -359,6 +389,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun navigateToEpisode(episode: Episode) {
+        liveAudioInjectorManager.release()
         viewModelScope.launch {
             val account = xtreamRepository.getAccount()
             if (account != null) {
@@ -393,6 +424,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun navigateToLive(channel: LiveStream) {
+        liveAudioInjectorManager.release()
         viewModelScope.launch {
             val account = xtreamRepository.getAccount()
             if (account != null) {
@@ -412,6 +444,7 @@ class PlayerViewModel @Inject constructor(
                     }
                 Log.w("PlayerVM", "navigateToLive: ${fallbacks.size} fallbacks from ${allHostUrls.size} hosts. Account=$accountBase. Hosts=$allHostUrls")
                 
+                liveAudioInjectorManager.initSources(primaryUrl)
                 playerEngine.prepare(StreamInfo(
                     streamId = channel.id,
                     name = channel.name,
@@ -523,6 +556,10 @@ class PlayerViewModel @Inject constructor(
                         result
                     } else emptyList()
 
+                    liveAudioInjectorManager.release()
+                    if (type == "live") {
+                        liveAudioInjectorManager.initSources(url)
+                    }
                     playerEngine.prepare(StreamInfo(
                         streamId = targetStreamId, 
                         name = targetTitle, 
@@ -626,6 +663,9 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleMute() {
         playerEngine.toggleMute()
+        if (liveAudioInjectorManager.isInjecting.value) {
+            liveAudioInjectorManager.setMuted(isMuted.value)
+        }
     }
 
     fun selectAudioTrack(trackId: String) {
@@ -695,6 +735,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun retry() {
+        liveAudioInjectorManager.release()
         val currentPos = currentPosition.value
         Log.i("PlayerVM", "User triggered manual retry for $activeStreamId ($type) at pos $currentPos")
         resolveAndPlay(activeStreamId, _displayTitle.value, resumeAt = if (currentPos > 1000 && type != "live") currentPos else null)
@@ -702,6 +743,7 @@ class PlayerViewModel @Inject constructor(
 
     fun onPlayerScreenDisposed() {
         Log.d("FullscreenTransition", "Player screen disposed (leaving fullscreen) at elapsed=${SystemClock.elapsedRealtime()} | type=$type | from=$from")
+        liveAudioInjectorManager.release()
         
         // Direct transition from FULLSCREEN to PREVIEW for Live TV only when returning to an inline live preview/guide
         // Keeps playerEngine active so the inline preview resumes seamlessly without freezing or rebuffering.
@@ -720,6 +762,7 @@ class PlayerViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        liveAudioInjectorManager.release()
         val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide" || from == "live_portrait")
         if (!isReturningToLivePreview) {
             playerEngine.stop()

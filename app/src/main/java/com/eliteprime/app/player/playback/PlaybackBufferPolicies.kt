@@ -64,13 +64,13 @@ object PlaybackBufferPolicies {
         // Lite mode uses smaller buffers for faster channel switching on TV sticks
         val minBuffer = when {
             isLiteMode -> LITE_LIVE_MIN_BUFFER_MS
-            isMpegTs -> 5_000 // Was 8,000 - reduced for faster start
+            isMpegTs -> 5_000 // Fast and smooth startup for MPEG-TS live
             else -> LIVE_MIN_BUFFER_MS
         }
         
         val maxBuffer = if (isLiteMode) LITE_LIVE_MAX_BUFFER_MS else if (isMpegTs) 30_000 else LIVE_MAX_BUFFER_MS
-        val playbackBuffer = if (isLiteMode) LITE_PLAYBACK_BUFFER_MS else PLAYBACK_BUFFER_MS
-        val rebuffer = if (isLiteMode) LITE_REBUFFER_MS else REBUFFER_MS
+        val playbackBuffer = if (isLiteMode) LITE_PLAYBACK_BUFFER_MS else 1_000
+        val rebuffer = if (isLiteMode) LITE_REBUFFER_MS else 2_000
 
         return PlaybackBufferPolicy(
             label = if (isLiteMode) "lite-live" else if (isMpegTs) "mpeg-ts-live" else "stable-live",
@@ -78,7 +78,7 @@ object PlaybackBufferPolicies {
             maxBufferMs = maxBuffer,
             playbackBufferMs = playbackBuffer,
             rebufferMs = rebuffer,
-            targetBufferBytes = if (isMpegTs) MPEG_TS_LIVE_TARGET_BUFFER_BYTES else DEFAULT_TARGET_BUFFER_BYTES,
+            targetBufferBytes = -1, // STABILITY FIX: Use C.LENGTH_UNSET (-1) to prevent size-based buffering stalls on MPEG-TS live streams
             prioritizeTimeOverSizeThresholds = true
         )
     }

@@ -17,6 +17,8 @@ import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
+import com.eliteprime.app.data.model.CommentaryAudioSource
+import com.eliteprime.app.player.LiveAudioInjectorManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
@@ -39,6 +41,7 @@ class LiveViewModel @Inject constructor(
     val globalPlayerState: GlobalPlayerState,
     private val xtreamRepository: XtreamRepository,
     val preferenceRepository: PreferenceRepository,
+    val liveAudioInjectorManager: LiveAudioInjectorManager,
     private val application: Application,
     private val savedHandle: SavedStateHandle
 ) : ViewModel() {
@@ -47,6 +50,29 @@ class LiveViewModel @Inject constructor(
         const val CAT_ID_FAVORITES = -1L
         const val CAT_ID_RECENT = -2L
     }
+
+    val commentarySources: StateFlow<List<CommentaryAudioSource>> = liveAudioInjectorManager.availableSources
+    val selectedCommentarySource: StateFlow<CommentaryAudioSource> = liveAudioInjectorManager.selectedSource
+    val isCommentaryInjecting: StateFlow<Boolean> = liveAudioInjectorManager.isInjecting
+
+    val currentAudioSourceUrl: StateFlow<String> = liveAudioInjectorManager.selectedSource
+        .map { it.streamUrl }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    val audioDelayMs: StateFlow<Long> = liveAudioInjectorManager.audioDelayMs
+
+    fun switchAudioSource(url: String) {
+        liveAudioInjectorManager.switchAudioSource(url)
+    }
+
+    fun setAudioDelay(delay: Long) {
+        liveAudioInjectorManager.setAudioDelay(delay)
+    }
+
+    fun resetAudioToOriginal() {
+        liveAudioInjectorManager.resetAudioToOriginal()
+    }
+
 
     private val categoryBox = boxStore.boxFor(Category::class.java)
     private val liveBox = boxStore.boxFor(LiveStream::class.java)
@@ -376,6 +402,7 @@ class LiveViewModel @Inject constructor(
 
     fun stopPlayback() {
         zapRevertJob?.cancel()
+        liveAudioInjectorManager.release()
         playerEngine.stop()
         _previewChannel.value = null
     }
@@ -394,6 +421,8 @@ class LiveViewModel @Inject constructor(
     fun previewChannel(channel: LiveStream) {
         if (_previewChannel.value?.id == channel.id && playerEngine.isPlaying.value) return
         
+        // Ensure previous commentary stream is released and HTTP connections are closed on channel switch
+        liveAudioInjectorManager.release()
         _previewChannel.value = channel
         
         // Update last watched timestamp so it shows in Recents immediately
@@ -427,6 +456,7 @@ class LiveViewModel @Inject constructor(
                     kind = "live",
                     streamId = channel.id
                 )
+                liveAudioInjectorManager.initSources(url)
                 playerEngine.prepare(StreamInfo(channel.id, channel.name, url, StreamType.MPEG_TS, isLive = true))
                 playerEngine.play()
             }
@@ -667,12 +697,15 @@ class LiveViewModel @Inject constructor(
     }
 
     fun clearPreview() {
+        zapRevertJob?.cancel()
+        liveAudioInjectorManager.release()
         _previewChannel.value = null
         playerEngine.stop()
     }
 
     override fun onCleared() {
         super.onCleared()
+        liveAudioInjectorManager.release()
         if (globalPlayerState.mode.value != PlayerViewMode.FULLSCREEN) {
             playerEngine.stop()
         }

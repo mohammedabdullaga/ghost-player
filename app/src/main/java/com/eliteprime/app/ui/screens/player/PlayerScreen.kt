@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eliteprime.app.R
+import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -209,20 +210,18 @@ fun PlayerScreen(
                 false
             }
     ) {
-        // Direct video surface on mobile
-        if (!isTv) {
-            val resizeMode = when (aspectRatio) {
-                AspectRatio.FIT.modeName -> PlayerSurfaceResizeMode.FIT
-                AspectRatio.FILL.modeName -> PlayerSurfaceResizeMode.FILL
-                AspectRatio.ZOOM.modeName -> PlayerSurfaceResizeMode.ZOOM
-                else -> PlayerSurfaceResizeMode.MATCH_PARENT
-            }
-            PlayerRenderView(
-                playerEngine = playerEngine,
-                resizeMode = resizeMode,
-                modifier = Modifier.fillMaxSize()
-            )
+        // Video surface for both TV and Mobile
+        val resizeMode = when (aspectRatio) {
+            AspectRatio.FIT.modeName -> PlayerSurfaceResizeMode.FIT
+            AspectRatio.FILL.modeName -> PlayerSurfaceResizeMode.FILL
+            AspectRatio.ZOOM.modeName -> PlayerSurfaceResizeMode.ZOOM
+            else -> PlayerSurfaceResizeMode.MATCH_PARENT
         }
+        PlayerRenderView(
+            playerEngine = playerEngine,
+            resizeMode = resizeMode,
+            modifier = Modifier.fillMaxSize()
+        )
 
         // 1. Background Key Trap (TV only, when UI is hidden)
         // D-pad Left/Right: seek, Center: show controls, Up/Down/CH+/CH-: channel switch for live
@@ -422,12 +421,28 @@ fun PlayerScreen(
             }
 
             if (showAudioSyncDialog) {
-                PlayerAudioSyncDialog(
-                    currentDelayMs = audioDelayMs,
-                    onAdjustDelay = { viewModel.adjustAudioDelay(it) },
-                    onResetDelay = { viewModel.resetAudioDelay() },
-                    onDismissRequest = { showAudioSyncDialog = false }
-                )
+                if (viewModel.type == "live") {
+                    val commentarySources by viewModel.commentarySources.collectAsState()
+                    val currentUrl by viewModel.currentAudioSourceUrl.collectAsState()
+                    val audioDelayMs by viewModel.commentaryAudioDelayMs.collectAsState()
+
+                    MatchAudioSyncControllerDialog(
+                        currentSelectedUrl = currentUrl,
+                        sources = commentarySources,
+                        currentDelayMs = audioDelayMs,
+                        onSourceSelected = { viewModel.switchAudioSource(it) },
+                        onDelayChanged = { viewModel.setAudioDelay(it) },
+                        onApply = { showAudioSyncDialog = false },
+                        onClose = { showAudioSyncDialog = false }
+                    )
+                } else {
+                    PlayerAudioSyncDialog(
+                        currentDelayMs = audioDelayMs,
+                        onAdjustDelay = { viewModel.adjustAudioDelay(it) },
+                        onResetDelay = { viewModel.resetAudioDelay() },
+                        onDismissRequest = { showAudioSyncDialog = false }
+                    )
+                }
             }
 
             if (showSubtitleDialog) {

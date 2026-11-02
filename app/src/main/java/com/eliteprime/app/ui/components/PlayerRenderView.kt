@@ -12,6 +12,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.PlayerView
 import com.eliteprime.app.player.*
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
 @Composable
 fun PlayerRenderView(
     playerEngine: PlayerEngine,
@@ -30,7 +33,15 @@ fun PlayerRenderView(
     val globalModeState = globalPlayerState?.mode?.collectAsStateWithLifecycle()
     val globalMode = globalModeState?.value ?: PlayerViewMode.HIDDEN
     
-    val videoFormat by playerEngine.videoFormat.collectAsStateWithLifecycle()
+    // PERFORMANCE FIX: Only observe aspect ratio changes (width/height), NOT frameRate or bitrate.
+    // Measuring FPS every 1000ms previously caused PlayerRenderView to recompose every second,
+    // firing AndroidView.update, thrashing SurfaceView bindings and dropping frames on TV hardware!
+    val videoAspect by remember(playerEngine) {
+        playerEngine.videoFormat
+            .map { if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height.toFloat() else null }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+
     val currentEngineType by playerEngine.engineType.collectAsStateWithLifecycle()
 
     // STABILITY FIX: libVLC REQUIRES a SurfaceView for zero-copy hardware decoding.
@@ -44,9 +55,8 @@ fun PlayerRenderView(
     // PRE-SIZE: Apply aspect ratio before AndroidView is measured if we know it.
     // PERFORMANCE: We ONLY apply this for non-global views (e.g. if we ever go back to embedded).
     // For the Global Host, we want it to stay fillMaxSize so the transform math is simple.
-    val aspectModifier = if (!isGlobalHost && videoFormat.width > 0 && videoFormat.height > 0 && resizeMode == PlayerSurfaceResizeMode.FIT) {
-        val aspect = (videoFormat.width.toFloat() / videoFormat.height)
-        Modifier.aspectRatio(aspect)
+    val aspectModifier = if (!isGlobalHost && videoAspect != null && resizeMode == PlayerSurfaceResizeMode.FIT) {
+        Modifier.aspectRatio(videoAspect!!)
     } else {
         Modifier
     }

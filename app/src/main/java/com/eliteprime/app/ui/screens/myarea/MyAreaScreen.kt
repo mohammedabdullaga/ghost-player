@@ -431,19 +431,6 @@ fun MyAreaScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(Color(0x26FFFFFF), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                         Text(
                             text = "منطقتي",
                             color = Color.White,
@@ -880,41 +867,25 @@ private fun FavoritesTabContent(
     } else {
         when (favoriteFilter) {
             FavoriteSubFilter.CHANNELS -> {
-                if (isPortrait) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(channels, key = { "ch_${it.id}" }) { channel ->
-                            ChannelRow(
-                                channel = channel,
-                                isSelected = false,
-                                onClick = { onChannelClick(channel) }
-                            )
-                        }
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(channels, key = { "ch_${it.id}" }) { channel ->
-                            ChannelRow(
-                                channel = channel,
-                                isSelected = false,
-                                onClick = { onChannelClick(channel) }
-                            )
-                        }
+                val channelCols = if (isPortrait) GridCells.Fixed(1) else GridCells.Fixed(2)
+                LazyVerticalGrid(
+                    columns = channelCols,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(channels, key = { "ch_${it.id}" }) { channel ->
+                        MyAreaFavoriteChannelCard(
+                            channel = channel,
+                            onClick = { onChannelClick(channel) }
+                        )
                     }
                 }
             }
 
             FavoriteSubFilter.MOVIES -> {
-                val movieColumns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(minSize = 115.dp)
+                val movieColumns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(minSize = 130.dp)
                 LazyVerticalGrid(
                     columns = movieColumns,
                     modifier = Modifier.fillMaxSize(),
@@ -923,17 +894,21 @@ private fun FavoritesTabContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(movies, key = { "m_${it.id}" }) { movie ->
-                        VodPosterCard(
-                            movie = movie,
-                            onClick = { onMovieClick(movie) },
-                            onToggleFavorite = { onToggleMovieFavorite(it) }
+                        MyAreaFavoriteMediaCard(
+                            title = movie.name,
+                            posterUrl = movie.streamIcon,
+                            rating = movie.rating,
+                            badgeText = "فيلم",
+                            badgeColor = Color(0xFF00E5FF),
+                            onCardClick = { onMovieClick(movie) },
+                            onRemoveFavorite = { onToggleMovieFavorite(movie) }
                         )
                     }
                 }
             }
 
             FavoriteSubFilter.SERIES -> {
-                val seriesColumns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(minSize = 115.dp)
+                val seriesColumns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(minSize = 130.dp)
                 LazyVerticalGrid(
                     columns = seriesColumns,
                     modifier = Modifier.fillMaxSize(),
@@ -942,10 +917,14 @@ private fun FavoritesTabContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(series, key = { "s_${it.id}" }) { item ->
-                        SeriesPosterCard(
-                            series = item,
-                            onClick = { onSeriesClick(item) },
-                            onToggleFavorite = { onToggleSeriesFavorite(it) }
+                        MyAreaFavoriteMediaCard(
+                            title = item.name,
+                            posterUrl = item.cover,
+                            rating = item.rating,
+                            badgeText = "مسلسل",
+                            badgeColor = Color(0xFFB388FF),
+                            onCardClick = { onSeriesClick(item) },
+                            onRemoveFavorite = { onToggleSeriesFavorite(item) }
                         )
                     }
                 }
@@ -961,7 +940,7 @@ private fun FavoritesTabContent(
                         item {
                             MyAreaSectionHeader(title = "قنوات البث المباشر", count = channels.size)
                         }
-                        val channelChunks = channels.take(10).chunked(if (isPortrait) 1 else 2)
+                        val channelChunks = channels.take(8).chunked(if (isPortrait) 1 else 2)
                         items(channelChunks) { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -969,9 +948,8 @@ private fun FavoritesTabContent(
                             ) {
                                 for (channel in pair) {
                                     Box(modifier = Modifier.weight(1f)) {
-                                        ChannelRow(
+                                        MyAreaFavoriteChannelCard(
                                             channel = channel,
-                                            isSelected = false,
                                             onClick = { onChannelClick(channel) }
                                         )
                                     }
@@ -992,11 +970,15 @@ private fun FavoritesTabContent(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(movies, key = { "all_m_${it.id}" }) { movie ->
-                                    Box(modifier = Modifier.width(115.dp)) {
-                                        VodPosterCard(
-                                            movie = movie,
-                                            onClick = { onMovieClick(movie) },
-                                            onToggleFavorite = { onToggleMovieFavorite(it) }
+                                    Box(modifier = Modifier.width(if (isPortrait) 120.dp else 135.dp)) {
+                                        MyAreaFavoriteMediaCard(
+                                            title = movie.name,
+                                            posterUrl = movie.streamIcon,
+                                            rating = movie.rating,
+                                            badgeText = "فيلم",
+                                            badgeColor = Color(0xFF00E5FF),
+                                            onCardClick = { onMovieClick(movie) },
+                                            onRemoveFavorite = { onToggleMovieFavorite(movie) }
                                         )
                                     }
                                 }
@@ -1013,11 +995,15 @@ private fun FavoritesTabContent(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(series, key = { "all_s_${it.id}" }) { item ->
-                                    Box(modifier = Modifier.width(115.dp)) {
-                                        SeriesPosterCard(
-                                            series = item,
-                                            onClick = { onSeriesClick(item) },
-                                            onToggleFavorite = { onToggleSeriesFavorite(it) }
+                                    Box(modifier = Modifier.width(if (isPortrait) 120.dp else 135.dp)) {
+                                        MyAreaFavoriteMediaCard(
+                                            title = item.name,
+                                            posterUrl = item.cover,
+                                            rating = item.rating,
+                                            badgeText = "مسلسل",
+                                            badgeColor = Color(0xFFB388FF),
+                                            onCardClick = { onSeriesClick(item) },
+                                            onRemoveFavorite = { onToggleSeriesFavorite(item) }
                                         )
                                     }
                                 }
@@ -1026,6 +1012,222 @@ private fun FavoritesTabContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MyAreaFavoriteMediaCard(
+    title: String,
+    posterUrl: String?,
+    rating: Double,
+    badgeText: String,
+    badgeColor: Color,
+    onCardClick: () -> Unit,
+    onRemoveFavorite: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onCardClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF131824),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+            ) {
+                SubcomposeAsyncImage(
+                    model = posterUrl,
+                    contentDescription = title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                    error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                )
+
+                // Gradient Scrim
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.45f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.85f)
+                                )
+                            )
+                        )
+                )
+
+                // Top badges row: Rating & Remove from Fav
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (rating > 0.0) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Black.copy(alpha = 0.7f),
+                            border = BorderStroke(0.5.dp, Color(0xFFFFD700).copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFD700),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = String.format(java.util.Locale.US, "%.1f", rating),
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+
+                    // Direct 1-tap unfavorite button
+                    IconButton(
+                        onClick = onRemoveFavorite,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "إزالة من المفضلة",
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                // Type Badge on bottom-left
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .background(badgeColor.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = Color.Black,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+
+            // Title below poster
+            Text(
+                text = cleanStreamName(title),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MyAreaFavoriteChannelCard(
+    channel: LiveStream,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF131824),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                // Channel Logo
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.4f),
+                    border = BorderStroke(0.5.dp, Color(0xFF00E5FF).copy(alpha = 0.3f)),
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    SubcomposeAsyncImage(
+                        model = channel.streamIcon,
+                        contentDescription = channel.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                        loading = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Tv, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp)) } },
+                        error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Tv, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp)) } }
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = channel.name,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(3.dp),
+                            color = Color(0xFF00E5FF).copy(alpha = 0.15f)
+                        ) {
+                            Text(
+                                text = "LIVE",
+                                color = Color(0xFF00E5FF),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Icon(
+                imageVector = Icons.Default.PlayCircle,
+                contentDescription = "تشغيل",
+                tint = Color(0xFF00E5FF),
+                modifier = Modifier.size(28.dp)
+            )
         }
     }
 }

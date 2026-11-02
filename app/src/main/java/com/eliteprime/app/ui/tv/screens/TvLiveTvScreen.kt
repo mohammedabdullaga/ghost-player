@@ -47,6 +47,7 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +59,8 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Surface as TvSurface
 import coil3.compose.AsyncImage
+import com.eliteprime.app.ui.components.PlayerRenderView
+import com.eliteprime.app.ui.components.AudioSyncBottomSheet
 import coil3.request.ImageRequest
 import coil3.size.Precision
 import coil3.size.Size
@@ -136,8 +139,16 @@ fun TvLiveTvScreen(
     val addGroupFocusRequester = remember { FocusRequester() }
     val fsButtonRequester = remember { FocusRequester() }
     val favButtonRequester = remember { FocusRequester() }
+    val audioSyncButtonRequester = remember { FocusRequester() }
 
-    val isAnyPopupOpen = showAddGroupDialog || selectedChannelForOptions != null || selectedCategoryForOptions != null
+    var showAudioSyncDialog by remember { mutableStateOf(false) }
+    val commentarySources by viewModel.commentarySources.collectAsState()
+    val selectedCommentarySource by viewModel.selectedCommentarySource.collectAsState()
+    val currentUrl by viewModel.currentAudioSourceUrl.collectAsState()
+    val audioDelayMs by viewModel.audioDelayMs.collectAsState()
+    val isCommentaryInjecting by viewModel.isCommentaryInjecting.collectAsState()
+
+    val isAnyPopupOpen = showAddGroupDialog || selectedChannelForOptions != null || selectedCategoryForOptions != null || showAudioSyncDialog
     val isLiteMode = DeviceRenderProfile.isLiteMode()
     var showExitDialog by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
@@ -173,7 +184,9 @@ fun TvLiveTvScreen(
     }
 
     BackHandler {
-        if (isAnyPopupOpen) {
+        if (showAudioSyncDialog) {
+            showAudioSyncDialog = false
+        } else if (isAnyPopupOpen) {
             showAddGroupDialog = false
             selectedChannelForOptions = null
             selectedCategoryForOptions = null
@@ -518,6 +531,13 @@ fun TvLiveTvScreen(
                                     viewModel.globalPlayerState.enterPreview(viewModel.playerEngine)
                                 }
 
+                                if (globalMode != PlayerViewMode.FULLSCREEN) {
+                                    PlayerRenderView(
+                                        playerEngine = viewModel.playerEngine,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -565,8 +585,10 @@ fun TvLiveTvScreen(
                             
                             TvPreviewActionButtons(
                                 isFavorite = previewChannel?.isFavorite == true,
+                                isCommentaryInjecting = isCommentaryInjecting,
                                 fsFocusRequester = fsButtonRequester,
                                 favFocusRequester = favButtonRequester,
+                                audioFocusRequester = audioSyncButtonRequester,
                                 onFullScreen = {
                                     previewChannel?.let {
                                         viewModel.confirmChannel(it)
@@ -576,6 +598,9 @@ fun TvLiveTvScreen(
                                 },
                                 onToggleFavorite = {
                                     previewChannel?.let { viewModel.toggleFavorite(it) }
+                                },
+                                onOpenAudioSync = {
+                                    showAudioSyncDialog = true
                                 }
                             )
                         }
@@ -598,6 +623,18 @@ fun TvLiveTvScreen(
     }
 
     // --- DIALOGS ---
+
+    if (showAudioSyncDialog) {
+        MatchAudioSyncControllerDialog(
+            currentSelectedUrl = currentUrl,
+            sources = commentarySources,
+            currentDelayMs = audioDelayMs,
+            onSourceSelected = { viewModel.switchAudioSource(it) },
+            onDelayChanged = { viewModel.setAudioDelay(it) },
+            onApply = { showAudioSyncDialog = false },
+            onClose = { showAudioSyncDialog = false }
+        )
+    }
 
     if (showAddGroupDialog) {
         val inputRequester = remember { FocusRequester() }
@@ -1253,10 +1290,13 @@ private fun TvStreamInfoCard(format: VideoFormat, stats: PlayerStats) {
 @Composable
 private fun TvPreviewActionButtons(
     isFavorite: Boolean,
+    isCommentaryInjecting: Boolean,
     fsFocusRequester: FocusRequester,
     favFocusRequester: FocusRequester,
+    audioFocusRequester: FocusRequester,
     onFullScreen: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    onOpenAudioSync: () -> Unit
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Row(
@@ -1273,7 +1313,7 @@ private fun TvPreviewActionButtons(
                 .focusRequester(fsFocusRequester)
                 .onFocusChanged { isFsFocused = it.isFocused }
                 .focusProperties {
-                    if (isRtl) left = favFocusRequester else right = favFocusRequester
+                    if (isRtl) left = audioFocusRequester else right = audioFocusRequester
                 },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             colors = ClickableSurfaceDefaults.colors(
@@ -1282,11 +1322,11 @@ private fun TvPreviewActionButtons(
             )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Default.Fullscreen, null, tint = if (isFsFocused) Color.Black else Color.White, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     stringResource(R.string.player_fullscreen),
                     color = if (isFsFocused) Color.Black else Color.White,
@@ -1296,7 +1336,50 @@ private fun TvPreviewActionButtons(
             }
         }
 
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(8.dp))
+
+        var isAudioFocused by remember { mutableStateOf(false) }
+        TvSurfaceCard(
+            onClick = onOpenAudioSync,
+            modifier = Modifier
+                .focusRequester(audioFocusRequester)
+                .onFocusChanged { isAudioFocused = it.isFocused }
+                .focusProperties {
+                    if (isRtl) {
+                        left = favFocusRequester
+                        right = fsFocusRequester
+                    } else {
+                        left = fsFocusRequester
+                        right = favFocusRequester
+                    }
+                },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = if (isCommentaryInjecting) Color(0x3300E5FF) else Color.White.copy(alpha = 0.05f),
+                focusedContainerColor = if (isCommentaryInjecting) Color(0xFF00E5FF) else Color.White
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.GraphicEq,
+                    null,
+                    tint = if (isAudioFocused) Color.Black else if (isCommentaryInjecting) Color(0xFF00E5FF) else Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "التعليق البديل",
+                    color = if (isAudioFocused) Color.Black else if (isCommentaryInjecting) Color(0xFF00E5FF) else Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Spacer(Modifier.width(8.dp))
 
         var isFavFocused by remember { mutableStateOf(false) }
         TvSurfaceCard(
@@ -1305,7 +1388,7 @@ private fun TvPreviewActionButtons(
                 .focusRequester(favFocusRequester)
                 .onFocusChanged { isFavFocused = it.isFocused }
                 .focusProperties {
-                    if (isRtl) right = fsFocusRequester else left = fsFocusRequester
+                    if (isRtl) right = audioFocusRequester else left = audioFocusRequester
                 },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             colors = ClickableSurfaceDefaults.colors(
@@ -1314,7 +1397,7 @@ private fun TvPreviewActionButtons(
             )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -1323,7 +1406,7 @@ private fun TvPreviewActionButtons(
                     tint = if (isFavFocused) Color.Black else if (isFavorite) AppColors.ArenaOrange else Color.White,
                     modifier = Modifier.size(16.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     if (isFavorite) stringResource(R.string.fav_remove) else stringResource(R.string.fav_add),
                     color = if (isFavFocused) Color.Black else Color.White,

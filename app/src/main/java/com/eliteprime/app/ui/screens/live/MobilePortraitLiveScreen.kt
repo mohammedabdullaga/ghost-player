@@ -11,15 +11,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,6 +80,7 @@ fun MobilePortraitLiveScreen(
     val playerStats by viewModel.playerEngine.playerStats.collectAsState()
     val expandedCategoryIds = remember { mutableStateMapOf<String, Boolean>() }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var showAudioSyncSheet by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val activity = context as? Activity
@@ -184,22 +188,51 @@ fun MobilePortraitLiveScreen(
                 )
             }
 
-            // Fullscreen overlay icon (Bottom End)
-            IconButton(
-                onClick = {
-                    val stream = previewChannel
-                        ?: activeChannel?.let { ch -> viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L) }
-                    if (stream != null) {
-                        viewModel.previewChannel(stream)
-                        openingFullscreen.value = true
-                        onPlayChannelInternal(stream, onNavigate)
-                    }
-                },
+            // Player overlay buttons (Bottom End)
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(8.dp)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White)
+                // Audio Commentary Sync Button
+                val isCommentaryInjecting by viewModel.isCommentaryInjecting.collectAsState()
+                IconButton(
+                    onClick = { showAudioSyncSheet = true },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(
+                            if (isCommentaryInjecting) Color(0xFF00E5FF).copy(alpha = 0.25f)
+                            else Color.Black.copy(alpha = 0.5f),
+                            CircleShape
+                        )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GraphicEq,
+                        contentDescription = "الصوتيات والتعليق",
+                        tint = if (isCommentaryInjecting) Color(0xFF00E5FF) else Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // Fullscreen Overlay Icon
+                IconButton(
+                    onClick = {
+                        val stream = previewChannel
+                            ?: activeChannel?.let { ch -> viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L) }
+                        if (stream != null) {
+                            viewModel.previewChannel(stream)
+                            openingFullscreen.value = true
+                            onPlayChannelInternal(stream, onNavigate)
+                        }
+                    },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
             }
         }
 
@@ -378,6 +411,22 @@ fun MobilePortraitLiveScreen(
                     }
                 }
             }
+        }
+
+        if (showAudioSyncSheet) {
+            val commentarySources by viewModel.commentarySources.collectAsState()
+            val currentUrl by viewModel.currentAudioSourceUrl.collectAsState()
+            val audioDelayMs by viewModel.audioDelayMs.collectAsState()
+
+            MatchAudioSyncControllerDialog(
+                currentSelectedUrl = currentUrl,
+                sources = commentarySources,
+                currentDelayMs = audioDelayMs,
+                onSourceSelected = { viewModel.switchAudioSource(it) },
+                onDelayChanged = { viewModel.setAudioDelay(it) },
+                onApply = { showAudioSyncSheet = false },
+                onClose = { showAudioSyncSheet = false }
+            )
         }
     }
 

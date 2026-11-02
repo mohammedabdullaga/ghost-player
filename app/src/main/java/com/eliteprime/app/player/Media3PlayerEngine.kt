@@ -181,32 +181,14 @@ class Media3PlayerEngine @Inject constructor(
             .addNetworkInterceptor { chain ->
                 val request = chain.request()
                 val url = request.url.toString()
-                val isTs = url.contains(".ts") || url.contains("ext=ts")
                 val response = chain.proceed(request)
-                if (isTs && response.body != null) {
-                    val body = response.body!!
-                    val progressBody = object : ResponseBody() {
-                        private var totalRead = 0L
-                        private var lastLog = 0L
-                        override fun contentType() = body.contentType()
-                        override fun contentLength() = body.contentLength()
-                        override fun source(): BufferedSource = (object : ForwardingSource(body.source()) {
-                            override fun read(sink: Buffer, byteCount: Long): Long {
-                                val read = super.read(sink, byteCount)
-                                if (read != -1L) {
-                                    totalRead += read
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastLog > 5000) {
-                                        Log.d("NetworkWatchdog", "TS Progress: ${totalRead / 1024} KB")
-                                        lastLog = now
-                                    }
-                                }
-                                return read
-                            }
-                        } as Source).buffer()
-                    }
-                    response.newBuilder().body(progressBody).build()
-                } else response
+                val code = response.code
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "Primary Stream HTTP ERROR [$code] ${response.message} for $url")
+                } else {
+                    Log.d(TAG, "Primary Stream HTTP [$code] for $url (Content-Type: ${response.header("Content-Type")})")
+                }
+                response
             }
             .build()
 
@@ -279,8 +261,13 @@ class Media3PlayerEngine @Inject constructor(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink? {
-                // Enable float output for all devices to support FFmpeg PCM float output & wide audio compatibility
-                return super.buildAudioSink(context, true, enableAudioTrackPlaybackParams)
+                return try {
+                    DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(true)
+                        .build()
+                } catch (e: Exception) {
+                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                }
             }
         }.setMediaCodecSelector(codecSelector)
          .setEnableDecoderFallback(true)
@@ -288,7 +275,6 @@ class Media3PlayerEngine @Inject constructor(
              DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER 
              else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
-        // FIX: Ensure AudioTrack playback params and clock sync are fully enabled for real-time live TS streams
         renderersFactory.setEnableAudioTrackPlaybackParams(true)
 
         val playerToRelease = exoPlayer
@@ -305,10 +291,10 @@ class Media3PlayerEngine @Inject constructor(
             }
         }
 
-        // Live speed control without artificial slow down
+        // Live speed control locked at 1.0f to avoid draining live MPEG-TS buffers and stuttering
         val speedControl = DefaultLivePlaybackSpeedControl.Builder()
             .setFallbackMinPlaybackSpeed(1.0f)
-            .setFallbackMaxPlaybackSpeed(1.05f)
+            .setFallbackMaxPlaybackSpeed(1.0f)
             .build()
 
         val audioAttributes = AudioAttributes.Builder()
@@ -406,7 +392,6 @@ class Media3PlayerEngine @Inject constructor(
     }
     override fun setVolume(volume: Float) {
         exoPlayer?.volume = volume
-        _isMuted.value = volume == 0f
     }
     override fun setMuted(muted: Boolean) {
         _isMuted.value = muted
@@ -955,26 +940,14 @@ class Media3PlayerEngine @Inject constructor(
     }
 
     private fun promoteBufferIfNeeded(observed: VideoFormat) {
+        // STABILITY FIX: Never recreate or tear down the player mid-stream during playback.
+        // Doing so drops surface buffers and causes endless black screen and buffering loops.
         val info = activeStreamInfo ?: return
         val isLite = preferenceRepository.isLiteModeEnabled.value
         val next = PlaybackBufferPolicies.forPlayback(activeStreamType, observed, info, isLite)
         if (currentBufferPolicy?.label != next.label) {
-            Log.i(TAG, "PROMOTING: ${currentBufferPolicy?.label} -> ${next.label} (${next.qualityReason})")
-            val pos = exoPlayer?.currentPosition ?: 0L
-            val playing = exoPlayer?.isPlaying == true
-            
-            // For 4K streams, we try to AVOID player recreation if already playing 
-            // unless the buffer gap is dangerous.
-            if (observed.width >= 3840 && playing) {
-                Log.w(TAG, "Skipping mid-stream recreation for 4K to prevent freeze")
-                currentBufferPolicy = next // SILENT PROMOTE (won't take effect until next prepare)
-                return
-            }
-            
-            initializePlayer(next)
-            prepare(info)
-            if (activeStreamType != ResolvedStreamType.MPEG_TS_LIVE) exoPlayer?.seekTo(pos)
-            if (playing) exoPlayer?.play()
+            Log.i(TAG, "Buffer policy updated silently: ${currentBufferPolicy?.label} -> ${next.label}")
+            currentBufferPolicy = next
         }
     }
 }
