@@ -61,7 +61,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setAudioDelay(delay: Long) {
-        liveAudioInjectorManager.setAudioDelay(delay)
+        liveAudioInjectorManager.setAudioDelay(delay, viewModelScope)
     }
 
     fun resetAudioToOriginal() {

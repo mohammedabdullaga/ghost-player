@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eliteprime.app.R
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
+import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,6 +72,7 @@ fun PlayerScreen(
     val retryStatus by viewModel.retryStatus.collectAsStateWithLifecycle()
 
     var showAudioSyncDialog by remember { mutableStateOf(false) }
+    var showTimeshiftWelcomeStudio by remember { mutableStateOf(false) }
 
     val isInPip by (activity as? MainActivity)?.pictureInPictureModeFlow?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
     val videoFormat by viewModel.videoFormat.collectAsStateWithLifecycle()
@@ -219,6 +221,7 @@ fun PlayerScreen(
         }
         PlayerRenderView(
             playerEngine = playerEngine,
+            globalPlayerState = viewModel.globalPlayerState,
             resizeMode = resizeMode,
             modifier = Modifier.fillMaxSize()
         )
@@ -289,7 +292,7 @@ fun PlayerScreen(
                 onSeekToPosition = { viewModel.seekTo(it) },
                 onOpenSubtitleTracks = { showSubtitleDialog = true },
                 onOpenAudioTracks = { showAudioDialog = true },
-                onOpenAudioSync = { showAudioSyncDialog = true },
+                onOpenAudioSync = { showTimeshiftWelcomeStudio = true },
                 onToggleAspectRatio = { viewModel.toggleAspectRatio() },
                 onEnterPiP = { viewModel.enterPip(activity) },
                 onToggleVisibility = { viewModel.toggleControls() },
@@ -417,6 +420,18 @@ fun PlayerScreen(
                     tracks = audioTracks,
                     onTrackSelected = { viewModel.selectAudioTrack(it.id) },
                     onDismissRequest = { showAudioDialog = false }
+                )
+            }
+
+            if (showTimeshiftWelcomeStudio) {
+                TimeshiftWelcomeStudioDialog(
+                    onReady = {
+                        showTimeshiftWelcomeStudio = false
+                        showAudioSyncDialog = true
+                    },
+                    onDismiss = {
+                        showTimeshiftWelcomeStudio = false
+                    }
                 )
             }
 

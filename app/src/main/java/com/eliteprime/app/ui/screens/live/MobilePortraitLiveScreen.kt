@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
+import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,6 +82,7 @@ fun MobilePortraitLiveScreen(
     val expandedCategoryIds = remember { mutableStateMapOf<String, Boolean>() }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
     var showAudioSyncSheet by remember { mutableStateOf(false) }
+    var showTimeshiftWelcomeStudio by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val activity = context as? Activity
@@ -199,7 +201,7 @@ fun MobilePortraitLiveScreen(
                 // Audio Commentary Sync Button
                 val isCommentaryInjecting by viewModel.isCommentaryInjecting.collectAsState()
                 IconButton(
-                    onClick = { showAudioSyncSheet = true },
+                    onClick = { showTimeshiftWelcomeStudio = true },
                     modifier = Modifier
                         .size(36.dp)
                         .background(
@@ -411,6 +413,18 @@ fun MobilePortraitLiveScreen(
                     }
                 }
             }
+        }
+
+        if (showTimeshiftWelcomeStudio) {
+            TimeshiftWelcomeStudioDialog(
+                onReady = {
+                    showTimeshiftWelcomeStudio = false
+                    showAudioSyncSheet = true
+                },
+                onDismiss = {
+                    showTimeshiftWelcomeStudio = false
+                }
+            )
         }
 
         if (showAudioSyncSheet) {

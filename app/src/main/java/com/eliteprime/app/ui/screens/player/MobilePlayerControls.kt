@@ -214,17 +214,13 @@ fun MobilePlayerControls(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.35f))
+                        .background(Color.Transparent)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent)
-                                )
-                            )
+                            .background(Color.Transparent)
                             .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
                         Row(

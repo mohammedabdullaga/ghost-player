@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +33,110 @@ import androidx.media3.ui.PlayerView
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
+
+@Composable
+fun TimeshiftWelcomeStudioDialog(
+    onReady: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isTv = LocalContext.current.isTelevisionDevice()
+    val readyButtonRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        if (isTv) {
+            delay(150)
+            try {
+                readyButtonRequester.requestFocus()
+            } catch (_: Exception) {}
+        }
+    }
+
+    BackHandler {
+        onDismiss()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xCC000000)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .wrapContentHeight()
+                .padding(24.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xF00B0E14),
+            border = BorderStroke(1.5.dp, Color(0xFF00E5FF))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0x2200E5FF),
+                    border = BorderStroke(1.dp, Color(0xFF00E5FF))
+                ) {
+                    Box(
+                        modifier = Modifier.size(52.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("🎙️", fontSize = 24.sp)
+                    }
+                }
+
+                Text(
+                    text = "استوديو التايم شفت المباشر",
+                    color = Color(0xFF00E5FF),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = "أهلاً بك في استوديو التايم شفت للتحكم بالتعليق الصوتي المباشر. هذه الخدمة الحصرية متوفرة خصيصاً في تطبيق Arena Live لمطابقة التعليق الصوتي مع الصورة بدقة فائقة... هل أنت جاهز؟",
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                var isReadyFocused by remember { mutableStateOf(false) }
+                Surface(
+                    onClick = onReady,
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isReadyFocused) Color.White else Color(0xFF00E5FF),
+                    border = BorderStroke(
+                        width = if (isReadyFocused) 2.dp else 1.dp,
+                        color = if (isReadyFocused) Color.Yellow else Color(0xFF00E5FF)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .height(44.dp)
+                        .focusRequester(readyButtonRequester)
+                        .onFocusChanged { isReadyFocused = it.isFocused }
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "جاهز - ابدأ التزامن",
+                            color = Color.Black,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -59,7 +165,6 @@ fun TopLeftZoomedPreviewPlayer(
         onDispose { previewPlayer.release() }
     }
 
-    // CRITICAL: .clip(RoundedCornerShape(8.dp)) applied FIRST before background/border to strictly mask overflow
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -86,6 +191,23 @@ fun TopLeftZoomedPreviewPlayer(
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        if (streamUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "ذاكرة مؤقتة (5 ثوانٍ)",
+                    color = Color(0xFF00E5FF),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 
@@ -127,7 +249,7 @@ fun MatchAudioSyncControllerOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xF0080B11)) // Frosted dark glass
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 // Cyan top accent line
@@ -149,7 +271,7 @@ fun MatchAudioSyncControllerOverlay(
                     // LEFT SIDE: CONTROL PANEL
                     Column(
                         modifier = Modifier.weight(0.6f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = "MATCH AUDIO SYNC CONTROLLER",
@@ -161,9 +283,7 @@ fun MatchAudioSyncControllerOverlay(
 
                         // Audio Sources Chips (Top row - trap focus up)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusProperties { up = FocusRequester.Cancel },
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             sources.forEachIndexed { index, source ->
@@ -182,24 +302,26 @@ fun MatchAudioSyncControllerOverlay(
                                     isSelected = isSelected,
                                     focusRequester = req,
                                     onClick = { onSourceSelected(source.streamUrl) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusProperties { up = FocusRequester.Cancel }
                                 )
                             }
                         }
 
-                        // Delay Controller Row
+                        // Delay Controller Row (Middle row - natural 2D spatial focus)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "${currentDelayMs / 1000f}s (Audio Delay)",
                                 color = Color.White,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
@@ -228,7 +350,7 @@ fun MatchAudioSyncControllerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -258,9 +380,7 @@ fun MatchAudioSyncControllerOverlay(
 
                         // Action Buttons (Bottom row - trap focus down)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusProperties { down = FocusRequester.Cancel },
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             var isApplyFocused by remember { mutableStateOf(false) }
@@ -276,6 +396,7 @@ fun MatchAudioSyncControllerOverlay(
                                     .weight(1f)
                                     .height(34.dp)
                                     .onFocusChanged { isApplyFocused = it.isFocused }
+                                    .focusProperties { down = FocusRequester.Cancel }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
@@ -300,6 +421,7 @@ fun MatchAudioSyncControllerOverlay(
                                     .weight(1f)
                                     .height(34.dp)
                                     .onFocusChanged { isCloseFocused = it.isFocused }
+                                    .focusProperties { down = FocusRequester.Cancel }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(

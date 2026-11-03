@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
@@ -93,23 +94,36 @@ class LiveAudioInjectorManager @Inject constructor(
     }
 
     /**
-     * Native ExoPlayer Syncing:
-     * - delayMs > 0: Delay audio (commentary is ahead of video -> seek secondary player backward)
-     * - delayMs < 0: Forward audio (commentary is behind video -> seek secondary player forward)
+     * Live HLS Audio Syncing:
+     * - delayMs > 0: Delay commentary audio by pausing the secondary player briefly or seeking backward.
+     * - delayMs < 0: Forward commentary audio by seeking forward on the secondary player.
      */
-    fun setAudioDelay(delayMs: Long) {
+    fun setAudioDelay(delayMs: Long, scope: CoroutineScope? = null) {
         _audioDelayMs.value = delayMs
-        val primaryPos = playerEngine.currentPosition.value
-        val targetPos = (primaryPos + delayMs).coerceAtLeast(0L)
-        secondaryExoPlayer?.seekTo(targetPos)
-        Log.i(TAG, "Applied native ExoPlayer audio sync offset: ${delayMs}ms | primaryPos=$primaryPos | targetPos=$targetPos")
+        val player = secondaryExoPlayer
+        if (player != null) {
+            val currentPos = player.currentPosition.coerceAtLeast(0L)
+            val targetPos = (currentPos + delayMs).coerceAtLeast(0L)
+
+            if (delayMs > 0 && scope != null) {
+                scope.launch {
+                    Log.i(TAG, "Delaying commentary audio by pausing secondary stream for ${delayMs}ms...")
+                    player.pause()
+                    kotlinx.coroutines.delay(delayMs.coerceAtMost(5000L))
+                    player.play()
+                }
+            } else {
+                player.seekTo(targetPos)
+            }
+            Log.i(TAG, "Applied live audio sync offset: ${delayMs}ms | currentPos=$currentPos | targetPos=$targetPos")
+        }
     }
 
     /**
      * Pauses/holds the primary live video stream for [holdMs] milliseconds (OBS Studio style timeshift),
      * allowing delayed live audio commentary feeds to catch up perfectly.
      */
-    fun holdPrimaryStream(holdMs: Long, scope: kotlinx.coroutines.CoroutineScope) {
+    fun holdPrimaryStream(holdMs: Long, scope: CoroutineScope) {
         scope.launch {
             Log.i(TAG, "Holding primary video stream for ${holdMs}ms...")
             playerEngine.pause()
@@ -139,7 +153,7 @@ class LiveAudioInjectorManager @Inject constructor(
             return
         }
 
-        Log.i(TAG, "Initializing audio-only secondary commentary player: $url")
+        Log.i(TAG, "Initializing audio-only secondary commentary player with 5s RAM buffer: $url")
         try {
             val renderersFactory = object : DefaultRenderersFactory(context) {
                 override fun buildAudioSink(
@@ -174,6 +188,17 @@ class LiveAudioInjectorManager @Inject constructor(
                     .build()
             }
 
+            // 5 to 15 second RAM buffer for instant 0ms memory syncing
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    5_000,   // Min buffer: 5s
+                    15_000,  // Max buffer: 15s
+                    2_000,   // Playback start buffer: 2s
+                    3_000    // Re-buffer duration: 3s
+                )
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+
             val audioAttributes = AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -181,6 +206,7 @@ class LiveAudioInjectorManager @Inject constructor(
 
             val player = ExoPlayer.Builder(context, renderersFactory)
                 .setTrackSelector(trackSelector)
+                .setLoadControl(loadControl)
                 .build()
                 .apply {
                     setAudioAttributes(audioAttributes, false)
