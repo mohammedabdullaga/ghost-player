@@ -1,13 +1,16 @@
 package com.eliteprime.app.ui.tv.core
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.ColorScheme
+import androidx.tv.material3.LocalTextStyle as TvLocalTextStyle
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.theme.CairoFontFamily
+import com.eliteprime.app.ui.theme.TvAppTypography
 
 object TvColors {
     val Primary = Color(0xFF00E5FF) // Modern Cyan matching Mobile Landscape
@@ -41,6 +44,13 @@ fun ElitPrimeTvTheme(
 ) {
     MaterialTheme(
         colorScheme = TvColorScheme,
-        content = content
-    )
+        typography = TvAppTypography
+    ) {
+        CompositionLocalProvider(
+            TvLocalTextStyle provides TvLocalTextStyle.current.copy(fontFamily = CairoFontFamily),
+            androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = CairoFontFamily)
+        ) {
+            content()
+        }
+    }
 }

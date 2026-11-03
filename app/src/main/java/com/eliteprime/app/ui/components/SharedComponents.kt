@@ -50,9 +50,13 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
+import com.eliteprime.app.ui.tv.screens.cleanStreamName
+import com.eliteprime.app.ui.tv.screens.extractLanguageTag
+import com.eliteprime.app.ui.tv.screens.extractQualityTag
 import coil3.size.Precision
 import coil3.size.Size
 import coil3.compose.SubcomposeAsyncImage
@@ -587,21 +591,6 @@ private fun VodPosterCardContent(
             ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Favorite star badge
-        if (isFavorite) {
-            Surface(
-                modifier = Modifier.align(Alignment.Start).padding(start = 4.dp, top = 4.dp),
-                color = AppColors.ArenaOrange,
-                shape = RoundedCornerShape(4.dp)
-            ) {
-                Icon(
-                    Icons.Default.Star,
-                    contentDescription = "Favorite",
-                    tint = Color.White,
-                    modifier = Modifier.size(12.dp).padding(2.dp)
-                )
-            }
-        }
         // 1. Poster Image Area
         Box(
             modifier = Modifier
@@ -621,6 +610,26 @@ private fun VodPosterCardContent(
                 loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
                 error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
             )
+
+            // Favorite star badge inside poster top-start
+            if (isFavorite) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                    color = AppColors.ArenaOrange,
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = "Favorite",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .padding(2.dp)
+                    )
+                }
+            }
 
             if (rating > 0) {
                 Surface(
@@ -653,13 +662,13 @@ private fun VodPosterCardContent(
             }
         }
         
-        // 2. Title Card Area — always visible, high-contrast footer for clear readability on TV & Mobile
+        // 2. Title Card Area — always visible, high-contrast footer with consistent height
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (isTv) 46.dp else 40.dp)
+                .height(if (isTv) 46.dp else 42.dp)
                 .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26))
-                .padding(vertical = 6.dp, horizontal = 8.dp),
+                .padding(vertical = 5.dp, horizontal = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -669,7 +678,7 @@ private fun VodPosterCardContent(
                 fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-                lineHeight = if (isTv) 16.sp else 15.sp,
+                lineHeight = if (isTv) 15.5.sp else 14.5.sp,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -779,7 +788,11 @@ fun ContinueWatchingCard(
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     var isFocused by remember { mutableStateOf(false) }
-    
+
+    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val languageTag = remember(history.name) { extractLanguageTag(history.name) }
+    val qualityTag = remember(history.name) { extractQualityTag(history.name) }
+
     val progress = if (history.durationMs > 0) {
         (history.lastPositionMs.toFloat() / history.durationMs).coerceIn(0f, 1f)
     } else 0f
@@ -788,13 +801,32 @@ fun ContinueWatchingCard(
         Box(modifier = Modifier.fillMaxSize()) {
             SubcomposeAsyncImage(
                 model = history.backdropUrl ?: history.posterUrl,
-                contentDescription = history.name,
+                contentDescription = cleanTitle,
                 modifier = Modifier.fillMaxSize().alpha(0.8f),
                 contentScale = ContentScale.Crop,
                 loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
                 error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
             )
-            
+
+            // 4K / Quality Orange Tag
+            if (qualityTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = qualityTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    )
+                }
+            }
+
             // Bottom Scrim
             Box(
                 modifier = Modifier
@@ -803,20 +835,40 @@ fun ContinueWatchingCard(
                     .align(Alignment.BottomCenter)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
             )
-            
+
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(12.dp)
             ) {
-                Text(
-                    text = history.name,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (languageTag != null) {
+                        Surface(
+                            color = Color(0x3300E5FF),
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, Color(0xFF00E5FF)),
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Text(
+                                text = languageTag,
+                                color = Color(0xFF00E5FF),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = cleanTitle,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if ((history.type == "series" || history.type == "series_episode") && history.seasonNumber != null) {
                     Text(
                         text = "S${history.seasonNumber} E${history.episodeNumber}",
@@ -825,7 +877,7 @@ fun ContinueWatchingCard(
                     )
                 }
             }
-            
+
             // Progress Bar at bottom
             if (progress > 0) {
                 LinearProgressIndicator(
@@ -907,14 +959,128 @@ fun ContinueWatchingCard(
                 onLongClick()
             },
             modifier = modifier
-                .width(220.dp)
-                .aspectRatio(16f / 9f)
+                .then(if (modifier == Modifier) Modifier.width(220.dp) else Modifier.fillMaxWidth())
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = Color(0xFF131822),
+                focusedContainerColor = Color(0xFF131822)
+            ),
+            border = ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))),
+                focusedBorder = Border(BorderStroke(2.5.dp, Color(0xFF00D2C4)))
+            )
         ) {
-            content()
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                ) {
+                    SubcomposeAsyncImage(
+                        model = history.backdropUrl ?: history.posterUrl,
+                        contentDescription = cleanTitle,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                        error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                    )
+
+                    // Episode badge on top-start
+                    if ((history.type == "series" || history.type == "series_episode") && history.seasonNumber != null) {
+                        Surface(
+                            color = Color(0xD90B0E14),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(6.dp)
+                        ) {
+                            Text(
+                                text = "S${history.seasonNumber} E${history.episodeNumber}",
+                                color = Color(0xFF00E5FF),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    // 4K / Quality Orange Tag on top-end
+                    if (qualityTag != null) {
+                        Surface(
+                            color = Color(0xFFFF6D00),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                        ) {
+                            Text(
+                                text = qualityTag,
+                                color = Color.Black,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            )
+                        }
+                    }
+
+                    if (progress > 0f) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .align(Alignment.BottomCenter),
+                            color = Color(0xFF00E5FF),
+                            trackColor = Color.Black.copy(alpha = 0.65f)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (languageTag != null) {
+                            Surface(
+                                color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
+                                modifier = Modifier.padding(end = 4.dp)
+                            ) {
+                                Text(
+                                    text = languageTag,
+                                    color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = cleanTitle,
+                            color = if (isFocused) Color(0xFF080A0F) else Color.White,
+                            fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     } else {
         Surface(

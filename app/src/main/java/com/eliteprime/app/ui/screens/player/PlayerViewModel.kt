@@ -523,13 +523,19 @@ class PlayerViewModel @Inject constructor(
                 val streamType = StreamType.fromContainerExtension(episode.containerExtension)
 
                 withContext(Dispatchers.IO) {
+                    val parentSeries = if (episode.seriesId != 0L) {
+                        boxStore.boxFor(Series::class.java).get(episode.seriesId)
+                    } else null
+                    val resolvedPoster = parentSeries?.cover?.takeIf { it.isNotBlank() } ?: episode.coverUrl
+                    val resolvedBackdrop = episode.coverUrl?.takeIf { it.isNotBlank() } ?: parentSeries?.backdropUrl
                     playbackHistoryRepository.recordPlayback(
                         PlaybackHistory(
                             streamId = episode.id,
                             providerId = account.id,
                             name = episode.title,
                             type = "series",
-                            posterUrl = episode.coverUrl,
+                            posterUrl = resolvedPoster,
+                            backdropUrl = resolvedBackdrop,
                             seriesId = episode.seriesId,
                             seasonNumber = episode.seasonNumber,
                             episodeNumber = episode.episodeNumber
@@ -651,8 +657,10 @@ class PlayerViewModel @Inject constructor(
                                 "series" -> {
                                     val episode = boxStore.boxFor(Episode::class.java).get(targetStreamId)
                                     if (episode != null && (episode.seriesId != 0L)) {
+                                        val parentSeries = boxStore.boxFor(Series::class.java).get(episode.seriesId)
                                         extension = episode.containerExtension
-                                        poster = episode.coverUrl
+                                        poster = parentSeries?.cover?.takeIf { it.isNotBlank() } ?: episode.coverUrl
+                                        backdrop = episode.coverUrl?.takeIf { it.isNotBlank() } ?: parentSeries?.backdropUrl
                                         sId = episode.seriesId
                                         seasonNum = episode.seasonNumber
                                         epNum = episode.episodeNumber

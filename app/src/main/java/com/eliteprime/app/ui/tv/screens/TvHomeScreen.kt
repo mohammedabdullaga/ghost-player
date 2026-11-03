@@ -7,6 +7,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -91,17 +92,65 @@ private val REGEX_MULTI_TAG = Regex("(?i)^(\\s*(\\|[A-Z0-9_-]+\\||[A-Z0-9_-]+-AR
 private val REGEX_YEAR_PAREN = Regex("\\(\\d{4}\\)")
 private val REGEX_SUFFIX_TAG = Regex("(?i)\\s*\\|\\s*(4K|FHD|HD|SD|HEVC|VIP|AR)\\s*$")
 
+// Helper to extract language tag (AR, EN, TR, FR, etc.) from raw IPTV stream titles
+fun extractLanguageTag(rawName: String): String? {
+    if (rawName.isBlank()) return null
+    val upper = rawName.uppercase()
+    return when {
+        upper.matches(Regex(".*(\\b|[-_\\|:])(AR|ARABIC|ARA)(\\b|[-_\\|:]).*")) ||
+        upper.startsWith("AR-") || upper.startsWith("AR ") || upper.startsWith("AR_") || upper.startsWith("AR:") ||
+        upper.contains("-AR-") || upper.contains("|AR|") || upper.contains("[AR]") -> "AR"
+
+        upper.matches(Regex(".*(\\b|[-_\\|:])(EN|ENGLISH|ENG)(\\b|[-_\\|:]).*")) ||
+        upper.startsWith("EN-") || upper.startsWith("EN ") || upper.startsWith("EN_") || upper.startsWith("EN:") ||
+        upper.contains("-EN-") || upper.contains("|EN|") || upper.contains("[EN]") -> "EN"
+
+        upper.matches(Regex(".*(\\b|[-_\\|:])(TR|TURKISH|TURK)(\\b|[-_\\|:]).*")) ||
+        upper.startsWith("TR-") || upper.startsWith("TR ") || upper.contains("-TR-") || upper.contains("|TR|") || upper.contains("[TR]") -> "TR"
+
+        upper.matches(Regex(".*(\\b|[-_\\|:])(FR|FRENCH)(\\b|[-_\\|:]).*")) ||
+        upper.startsWith("FR-") || upper.startsWith("FR ") || upper.contains("-FR-") || upper.contains("|FR|") || upper.contains("[FR]") -> "FR"
+
+        else -> null
+    }
+}
+
+// Helper to extract quality tag (4K, FHD, HD, etc.) from raw IPTV stream titles
+fun extractQualityTag(rawName: String): String? {
+    if (rawName.isBlank()) return null
+    val upper = rawName.uppercase()
+    return when {
+        upper.contains("4K") || upper.contains("UHD") -> "4K"
+        upper.contains("FHD") || upper.contains("1080P") -> "FHD"
+        upper.contains("HD") || upper.contains("720P") -> "HD"
+        upper.contains("SD") -> "SD"
+        else -> null
+    }
+}
+
+// Backward-compatible helper returning all stream badges
+fun extractStreamBadges(rawName: String): List<String> {
+    return listOfNotNull(extractLanguageTag(rawName), extractQualityTag(rawName))
+}
+
 // Helper to strip technical IPTV stream prefixes and suffixes
 fun cleanStreamName(rawName: String): String {
     if (rawName.isBlank()) return rawName
-    return rawName
-        .replace(REGEX_PREFIX_CODE, "")
-        .replace(REGEX_LANG_TAG, "")
-        .replace(REGEX_MULTI_TAG, "")
-        .replace(REGEX_YEAR_PAREN, "")
-        .replace(REGEX_SUFFIX_TAG, "")
-        .trim()
-        .ifBlank { rawName }
+    var name = rawName
+    var prev = ""
+    var iterations = 0
+    while (name != prev && iterations < 5) {
+        prev = name
+        iterations++
+        name = name
+            .replace(REGEX_PREFIX_CODE, "")
+            .replace(REGEX_LANG_TAG, "")
+            .replace(REGEX_MULTI_TAG, "")
+            .replace(REGEX_YEAR_PAREN, "")
+            .replace(REGEX_SUFFIX_TAG, "")
+            .trim()
+    }
+    return name.ifBlank { rawName }
 }
 
 private data class TvHeroDetails(
@@ -833,26 +882,71 @@ private fun MoviePosterCard(
                 loading = { ShimmerBox(Modifier.fillMaxSize()) },
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
+
+            // 4K / Quality Orange Tag on top-start corner
+            val qualityTag = remember(rawTitle) { extractQualityTag(rawTitle) }
+            if (qualityTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = qualityTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    )
+                }
+            }
         }
 
+        val languageTag = remember(rawTitle) { extractLanguageTag(rawTitle) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
                 .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = cleanTitle,
-                color = if (isFocused) Color(0xFF080B10) else Color.White,
-                fontSize = 12.sp,
-                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
-                lineHeight = 14.5.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = if (isFocused) Color(0xFF080B10) else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                    lineHeight = 14.5.sp,
+                    maxLines = if (isFocused) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -868,37 +962,46 @@ private fun ContinueWatchingCard(
     val scope = rememberCoroutineScope()
 
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val progress = remember(history.lastPositionMs, history.durationMs) {
+        if (history.durationMs > 0L) {
+            (history.lastPositionMs.toFloat() / history.durationMs.toFloat()).coerceIn(0.02f, 1f)
+        } else 0f
+    }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
-        animationSpec = tween(250),
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
         label = "cwScale"
     )
 
-    Box(
+    Column(
         modifier = Modifier
-            .width(200.dp)
-            .aspectRatio(16f / 9f)
+            .width(220.dp)
             .scale(scale)
             .then(
                 if (isFocused) {
                     Modifier
                         .shadow(
-                            elevation = 14.dp,
-                            shape = RoundedCornerShape(10.dp),
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
                             ambientColor = ArenaTheme.PrimaryTeal,
                             spotColor = ArenaTheme.PrimaryTeal
                         )
                         .border(
                             width = 2.5.dp,
                             color = ArenaTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         )
                 } else {
-                    Modifier
+                    Modifier.border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
                 }
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF131822))
             .onFocusChanged {
                 isFocused = it.isFocused
             }
@@ -924,49 +1027,136 @@ private fun ContinueWatchingCard(
             }
             .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = history.backdropUrl ?: history.posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(0.88f),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
-
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                    )
-                ),
-            contentAlignment = Alignment.BottomStart
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
         ) {
-            Text(
-                text = cleanTitle,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(8.dp)
+            SubcomposeAsyncImage(
+                model = history.backdropUrl ?: history.posterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
+            )
+
+            // Series Episode Badge on top-start
+            if ((history.type == "series" || history.type == "series_episode") &&
+                history.seasonNumber != null && history.episodeNumber != null
+            ) {
+                Surface(
+                    color = Color(0xD90B0E14),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = "S${history.seasonNumber} E${history.episodeNumber}",
+                        color = ArenaTheme.PrimaryTeal,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            // 4K / Quality Orange Tag on top-end
+            val qualityTag = remember(history.name) { extractQualityTag(history.name) }
+            if (qualityTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = qualityTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    )
+                }
+            }
+
+            // Play badge on bottom-end
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = 8.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xD9080A0F))
+                    .border(1.dp, ArenaTheme.PrimaryTeal, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = ArenaTheme.PrimaryTeal,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            // Progress bar at the bottom of the thumbnail
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.5.dp),
+                color = ArenaTheme.PrimaryTeal,
+                trackColor = Color.Black.copy(alpha = 0.65f)
             )
         }
 
-        // Linear Progress Bar in Teal indicating watched percentage
-        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
+        val languageTag = remember(history.name) { extractLanguageTag(history.name) }
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(3.5.dp),
-            color = ArenaTheme.PrimaryTeal,
-            trackColor = Color.White.copy(alpha = 0.2f)
-        )
+                .height(42.dp)
+                .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = if (isFocused) Color(0xFF080B10) else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                    lineHeight = 14.5.sp,
+                    maxLines = if (isFocused) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
     }
 }
 

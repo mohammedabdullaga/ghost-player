@@ -7,6 +7,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -1112,6 +1113,8 @@ private fun MoviePosterCard(
 
     val posterUrl = movie.streamIcon ?: movie.backdropUrl
     val cleanTitle = remember(movie.name) { cleanStreamName(movie.name) }
+    val qualityTag = remember(movie.name) { extractQualityTag(movie.name) }
+    val languageTag = remember(movie.name) { extractLanguageTag(movie.name) }
 
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.06f else 1.0f,
@@ -1169,6 +1172,24 @@ private fun MoviePosterCard(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
+            if (qualityTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = qualityTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    )
+                }
+            }
+
             if (movie.rating > 0) {
                 Surface(
                     color = Color(0xD90B0E14),
@@ -1193,19 +1214,43 @@ private fun MoviePosterCard(
                 .fillMaxWidth()
                 .height(44.dp)
                 .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = cleanTitle,
-                color = if (isFocused) Color(0xFF080B10) else Color.White,
-                fontSize = 12.5.sp,
-                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
-                lineHeight = 15.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = if (isFocused) Color(0xFF080B10) else Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                    lineHeight = 15.sp,
+                    maxLines = if (isFocused) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -1219,17 +1264,23 @@ private fun MovieContinueWatchingCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val qualityTag = remember(history.name) { extractQualityTag(history.name) }
+    val languageTag = remember(history.name) { extractLanguageTag(history.name) }
+    val progress = remember(history.lastPositionMs, history.durationMs) {
+        if (history.durationMs > 0L) {
+            (history.lastPositionMs.toFloat() / history.durationMs.toFloat()).coerceIn(0.02f, 1f)
+        } else 0f
+    }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
-        animationSpec = tween(250),
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
         label = "cwMovieScale"
     )
 
-    Box(
+    Column(
         modifier = Modifier
             .width(220.dp)
-            .aspectRatio(16f / 9f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1238,68 +1289,134 @@ private fun MovieContinueWatchingCard(
                 if (isFocused) {
                     Modifier
                         .shadow(
-                            elevation = 14.dp,
-                            shape = RoundedCornerShape(10.dp),
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
                             ambientColor = MovieTheme.PrimaryTeal,
                             spotColor = MovieTheme.PrimaryTeal
                         )
                         .border(
                             width = 2.5.dp,
                             color = MovieTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         )
                 } else {
-                    Modifier
+                    Modifier.border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
                 }
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF131822))
             .onFocusChanged {
                 isFocused = it.isFocused
             }
             .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = history.backdropUrl ?: history.posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(0.88f),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
-
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                    )
-                ),
-            contentAlignment = Alignment.BottomStart
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
         ) {
-            Text(
-                text = cleanTitle,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(8.dp)
+            SubcomposeAsyncImage(
+                model = history.backdropUrl ?: history.posterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
+            )
+
+            if (qualityTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = qualityTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 7.dp, bottom = 9.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xD9080A0F))
+                    .border(1.dp, MovieTheme.PrimaryTeal, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = MovieTheme.PrimaryTeal,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(4.dp),
+                color = MovieTheme.PrimaryTeal,
+                trackColor = Color.Black.copy(alpha = 0.65f)
             )
         }
 
-        // Linear Progress Bar in Teal indicating watched percentage
-        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(3.5.dp),
-            color = MovieTheme.PrimaryTeal,
-            trackColor = Color.White.copy(alpha = 0.2f)
-        )
+                .height(44.dp)
+                .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = if (isFocused) Color(0xFF080B10) else Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                    lineHeight = 15.sp,
+                    maxLines = if (isFocused) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
     }
 }

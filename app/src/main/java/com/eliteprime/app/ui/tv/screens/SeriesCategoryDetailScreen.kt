@@ -3,7 +3,9 @@ package com.eliteprime.app.ui.tv.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -187,6 +189,8 @@ private fun SeriesCategoryDetailPosterCard(
 
     val posterUrl = series.cover ?: series.backdropUrl
     val cleanTitle = remember(series.name) { cleanStreamName(series.name) }
+    val qualityTag = remember(series.name) { extractQualityTag(series.name) }
+    val languageTag = remember(series.name) { extractLanguageTag(series.name) }
 
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.06f else 1.0f,
@@ -242,6 +246,24 @@ private fun SeriesCategoryDetailPosterCard(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
+            if (qualityTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp)
+                ) {
+                    Text(
+                        text = qualityTag,
+                        color = Color.Black,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
             if (series.rating > 0) {
                 Surface(
                     color = Color(0xD90B0E14),
@@ -261,7 +283,7 @@ private fun SeriesCategoryDetailPosterCard(
             }
         }
 
-        // Always-visible high-contrast title bar below poster
+        // Always-visible high-contrast title bar below poster with language tag
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -269,19 +291,43 @@ private fun SeriesCategoryDetailPosterCard(
                 .background(
                     if (isFocused) SeriesCategoryDetailTheme.PrimaryTeal else Color(0xFF151B26)
                 )
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = cleanTitle,
-                color = if (isFocused) Color(0xFF080B10) else Color.White,
-                fontSize = 13.sp,
-                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
-                lineHeight = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = if (isFocused) Color(0xFF080B10) else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                    lineHeight = 16.sp,
+                    maxLines = if (isFocused) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
         }
     }
 }

@@ -610,11 +610,11 @@ fun TvTrendingScreen(
 
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(5),
+                            columns = GridCells.Fixed(4),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             if (showChannels && channels.isNotEmpty()) {
                                 if (favoriteFilter == FavoriteSubFilter.ALL) {
@@ -648,6 +648,7 @@ fun TvTrendingScreen(
                                 itemsIndexed(movies, key = { _, m -> "fav_mv_${m.id}" }) { _, movie ->
                                     TvMyAreaVodCard(
                                         title = cleanStreamName(movie.name),
+                                        rawTitle = movie.name,
                                         posterUrl = movie.streamIcon ?: movie.backdropUrl,
                                         rating = movie.rating,
                                         badgeText = "فيلم",
@@ -670,6 +671,7 @@ fun TvTrendingScreen(
                                 itemsIndexed(series, key = { _, s -> "fav_sr_${s.id}" }) { _, seriesItem ->
                                     TvMyAreaVodCard(
                                         title = cleanStreamName(seriesItem.name),
+                                        rawTitle = seriesItem.name,
                                         posterUrl = seriesItem.cover ?: seriesItem.backdropUrl,
                                         rating = seriesItem.rating,
                                         badgeText = "مسلسل",
@@ -690,11 +692,11 @@ fun TvTrendingScreen(
 
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(5),
+                            columns = GridCells.Fixed(3),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             itemsIndexed(filteredHistory, key = { index, h -> "hist_${h.type}_${h.streamId}_$index" }) { _, history ->
                                 val progressFraction = remember(history.lastPositionMs, history.durationMs) {
@@ -703,11 +705,15 @@ fun TvTrendingScreen(
                                     } else 0f
                                 }
                                 val isSeriesItem = history.type == "series" || history.type == "series_episode"
-                                TvMyAreaVodCard(
+                                val episodeBadge = if (isSeriesItem && history.seasonNumber != null && history.episodeNumber != null) {
+                                    "S${history.seasonNumber} E${history.episodeNumber}"
+                                } else null
+                                TvMyAreaContinueWatchingCard(
                                     title = cleanStreamName(history.name),
-                                    posterUrl = history.posterUrl ?: history.backdropUrl,
-                                    rating = null,
+                                    rawTitle = history.name,
+                                    thumbnailUrl = history.backdropUrl ?: history.posterUrl,
                                     badgeText = if (isSeriesItem) "مسلسل" else "فيلم",
+                                    episodeBadge = episodeBadge,
                                     progressFraction = progressFraction,
                                     onClick = {
                                         if (isSeriesItem) {
@@ -918,20 +924,26 @@ private fun TvMyAreaSectionHeader(
 @Composable
 private fun TvMyAreaVodCard(
     title: String,
+    rawTitle: String? = null,
     posterUrl: String?,
     rating: Double?,
     badgeText: String,
-    progressFraction: Float = 0f,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val qualityTag = remember(rawTitle) {
+        if (!rawTitle.isNullOrBlank()) extractQualityTag(rawTitle) else null
+    }
+    val languageTag = remember(rawTitle) {
+        if (!rawTitle.isNullOrBlank()) extractLanguageTag(rawTitle) else null
+    }
 
     val imageRequest = remember(posterUrl) {
         ImageRequest.Builder(context)
             .data(posterUrl)
-            .size(Size(300, 450))
+            .size(Size(320, 480))
             .precision(Precision.INEXACT)
             .build()
     }
@@ -941,7 +953,6 @@ private fun TvMyAreaVodCard(
         onLongClick = onLongClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(232.dp)
             .onFocusChanged { isFocused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
@@ -954,11 +965,12 @@ private fun TvMyAreaVodCard(
             focusedBorder = Border(BorderStroke(2.5.dp, MyAreaTvTheme.PrimaryTeal))
         )
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .aspectRatio(2f / 3f)
+                    .background(Color(0xFF101622))
             ) {
                 SubcomposeAsyncImage(
                     model = imageRequest,
@@ -969,21 +981,41 @@ private fun TvMyAreaVodCard(
                     error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
-                // Type badge top-left
-                Box(
+                // Type badge & BOLD 4K Orange tag top-start
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(7.dp)
-                        .background(Color(0xCC0B0E14), RoundedCornerShape(6.dp))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = badgeText,
-                        color = MyAreaTvTheme.AccentCyan,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xCC0B0E14), RoundedCornerShape(6.dp))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = MyAreaTvTheme.AccentCyan,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    if (qualityTag != null) {
+                        Surface(
+                            color = Color(0xFFFF6D00),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = qualityTag,
+                                color = Color.Black,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            )
+                        }
+                    }
                 }
 
                 // Rating badge top-right
@@ -1004,6 +1036,191 @@ private fun TvMyAreaVodCard(
                         )
                     }
                 }
+            }
+
+            // Always-visible high-contrast bottom title bar with language tag before title
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(if (isFocused) MyAreaTvTheme.PrimaryTeal else MyAreaTvTheme.CardTitleBg)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (languageTag != null) {
+                        Surface(
+                            color = if (isFocused) Color(0xFF080A0F).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF)),
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Text(
+                                text = languageTag,
+                                color = if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = title,
+                        color = if (isFocused) Color(0xFF080A0F) else MyAreaTvTheme.TextWhite,
+                        fontSize = 13.sp,
+                        fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                        maxLines = if (isFocused) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 15.5.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvMyAreaContinueWatchingCard(
+    title: String,
+    rawTitle: String? = null,
+    thumbnailUrl: String?,
+    badgeText: String,
+    episodeBadge: String? = null,
+    progressFraction: Float = 0f,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val qualityTag = remember(rawTitle) {
+        if (!rawTitle.isNullOrBlank()) extractQualityTag(rawTitle) else null
+    }
+    val languageTag = remember(rawTitle) {
+        if (!rawTitle.isNullOrBlank()) extractLanguageTag(rawTitle) else null
+    }
+
+    val imageRequest = remember(thumbnailUrl) {
+        ImageRequest.Builder(context)
+            .data(thumbnailUrl)
+            .size(Size(480, 270))
+            .precision(Precision.INEXACT)
+            .build()
+    }
+
+    TvSurfaceCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = MyAreaTvTheme.CardTitleBg,
+            focusedContainerColor = MyAreaTvTheme.CardTitleBg
+        ),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))),
+            focusedBorder = Border(BorderStroke(2.5.dp, MyAreaTvTheme.PrimaryTeal))
+        )
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(Color(0xFF101622))
+            ) {
+                SubcomposeAsyncImage(
+                    model = imageRequest,
+                    contentDescription = title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                    error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                )
+
+                // Type badge & BOLD 4K Orange tag top-start
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xCC0B0E14), RoundedCornerShape(6.dp))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = MyAreaTvTheme.AccentCyan,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    if (qualityTag != null) {
+                        Surface(
+                            color = Color(0xFFFF6D00),
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = qualityTag,
+                                color = Color.Black,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Episode badge top-right
+                if (episodeBadge != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(7.dp)
+                            .background(Color(0xD90B0E14), RoundedCornerShape(6.dp))
+                            .border(0.5.dp, Color(0x6600E5FF), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = episodeBadge,
+                            color = MyAreaTvTheme.AccentCyan,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                // Resume Play Badge on bottom-end
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = 10.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xD9080A0F))
+                        .border(1.dp, MyAreaTvTheme.AccentCyan, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = MyAreaTvTheme.AccentCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
 
                 // Progress bar for Continue Watching
                 if (progressFraction > 0f) {
@@ -1011,8 +1228,8 @@ private fun TvMyAreaVodCard(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .background(Color.Black.copy(alpha = 0.65f))
+                            .height(4.5.dp)
+                            .background(Color.Black.copy(alpha = 0.70f))
                     ) {
                         Box(
                             modifier = Modifier
@@ -1024,28 +1241,49 @@ private fun TvMyAreaVodCard(
                 }
             }
 
-            // Always-visible high-contrast bottom title bar
+            // Always-visible high-contrast bottom title bar with language tag before title
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .height(44.dp)
                     .background(if (isFocused) MyAreaTvTheme.PrimaryTeal else MyAreaTvTheme.CardTitleBg)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = title,
-                    color = if (isFocused) Color(0xFF080A0F) else MyAreaTvTheme.TextWhite,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
-                    maxLines = if (isFocused) 1 else 2,
-                    overflow = if (isFocused) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 15.sp,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
-                )
+                        .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (languageTag != null) {
+                        Surface(
+                            color = if (isFocused) Color(0xFF080A0F).copy(alpha = 0.20f) else Color(0x3300E5FF),
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF)),
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Text(
+                                text = languageTag,
+                                color = if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = title,
+                        color = if (isFocused) Color(0xFF080A0F) else MyAreaTvTheme.TextWhite,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                        maxLines = if (isFocused) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 15.sp
+                    )
+                }
             }
         }
     }
@@ -1073,7 +1311,6 @@ private fun TvMyAreaChannelCard(
         onLongClick = onLongClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(164.dp)
             .onFocusChanged { isFocused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
@@ -1086,11 +1323,11 @@ private fun TvMyAreaChannelCard(
             focusedBorder = Border(BorderStroke(2.5.dp, MyAreaTvTheme.PrimaryTeal))
         )
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .aspectRatio(16f / 10f)
                     .background(Color(0xFF101622)),
                 contentAlignment = Alignment.Center
             ) {

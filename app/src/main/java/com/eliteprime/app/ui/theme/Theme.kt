@@ -1,9 +1,11 @@
 package com.eliteprime.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 
 private val DarkColorScheme = darkColorScheme(
     primary = Primary,
@@ -26,6 +28,12 @@ fun ArenaLiveTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
-        content = content
-    )
+        typography = AppTypography
+    ) {
+        CompositionLocalProvider(
+            LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = CairoFontFamily)
+        ) {
+            content()
+        }
+    }
 }

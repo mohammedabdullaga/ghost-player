@@ -99,7 +99,7 @@ class SearchViewModel @Inject constructor(
             
             entity to score
         }
-        .filter { it.second >= 50 } // Ignore results where keyword is only in the prefix (score 10)
+        .filter { it.second > 0 }
         .sortedWith(compareByDescending<Pair<T, Int>> { it.second }
             .thenBy { getEntityName(it.first).getSearchablePart().length } // Prefer shorter matches
             .thenBy { getEntityName(it.first) })
