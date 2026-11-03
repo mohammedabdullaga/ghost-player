@@ -3,10 +3,10 @@ package com.eliteprime.app.player.playback
 import com.eliteprime.app.player.PlaybackState
 
 internal fun shouldRecoverReadyStalls(resolvedStreamType: ResolvedStreamType): Boolean =
-    true
+    resolvedStreamType.isLive
 
 internal fun shouldRecoverPositionAdvancingReadyStalls(resolvedStreamType: ResolvedStreamType): Boolean =
-    !resolvedStreamType.isLive
+    false
 
 internal fun shouldRecoverFrameSilentReadyStalls(resolvedStreamType: ResolvedStreamType): Boolean =
     resolvedStreamType.isLive

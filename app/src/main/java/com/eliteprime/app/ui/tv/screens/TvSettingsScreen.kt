@@ -67,7 +67,18 @@ private object STRadius {
     val sm = 10.dp
     val md = 14.dp
     val lg = 18.dp
-    val xl = 20.dp
+    val xl = 18.dp
+}
+
+private object SettingsTvTheme {
+    val Background = Color(0xFF0B0E14)
+    val PanelTop = Color(0xFF131926)
+    val PanelBottom = Color(0xFF0E131D)
+    val CardBg = Color(0xFF161D2B)
+    val PrimaryTeal = Color(0xFF00D2C4)
+    val AccentCyan = Color(0xFF00E5FF)
+    val TextWhite = Color(0xFFF2F5FA)
+    val TextMuted = Color(0xFF8A94A6)
 }
 
 private enum class SettingCategory(val labelRes: Int, val icon: ImageVector) {
@@ -99,55 +110,90 @@ fun TvSettingsScreen(
         try { firstTabRequester.requestFocus() } catch (_: Exception) {}
     }
 
-    AppBackground {
+    val panelBrush = remember {
+        Brush.verticalGradient(listOf(SettingsTvTheme.PanelTop, SettingsTvTheme.PanelBottom))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SettingsTvTheme.Background)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(STSpacing.md),
-            horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
+                .padding(horizontal = 36.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // --- SIDEBAR (Back button only — no logo) ---
-            Surface(
-                modifier = Modifier.weight(0.26f).fillMaxHeight(),
-                color = Color.Black.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(STRadius.xl),
-                border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+            // --- MODERN GLASSMORPHIC SIDEBAR ---
+            Column(
+                modifier = Modifier
+                    .weight(0.27f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(STRadius.xl))
+                    .background(panelBrush)
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(STRadius.xl))
             ) {
-                Column(
-                    modifier = Modifier.padding(STSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(STSpacing.xs)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .background(Color.White.copy(alpha = 0.03f))
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = STSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically
+                    var isBackFocused by remember { mutableStateOf(false) }
+                    TvSurface(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .onFocusChanged { isBackFocused = it.isFocused },
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = Color(0x1A00E5FF),
+                            focusedContainerColor = SettingsTvTheme.PrimaryTeal
+                        ),
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(11.dp)),
+                        border = ClickableSurfaceDefaults.border(
+                            border = Border(BorderStroke(1.dp, Color(0x4000E5FF))),
+                            focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                        )
                     ) {
-                        var isBackFocused by remember { mutableStateOf(false) }
-                        TvSurface(
-                            onClick = onBack,
-                            modifier = Modifier.size(44.dp).onFocusChanged { isBackFocused = it.isFocused },
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = Color.White.copy(alpha = 0.05f),
-                                focusedContainerColor = Color.White
-                            ),
-                            shape = ClickableSurfaceDefaults.shape(CircleShape),
-                            border = ClickableSurfaceDefaults.border(
-                                focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = if (isBackFocused) Color(0xFF080A0F) else SettingsTvTheme.AccentCyan,
+                                modifier = Modifier.size(18.dp)
                             )
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = if (isBackFocused) Color.Black else Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
                         }
                     }
 
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.nav_settings),
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "إعدادات التطبيق والحساب",
+                            color = SettingsTvTheme.TextMuted,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
 
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     SettingCategory.entries.forEachIndexed { index, category ->
                         TvSidebarItem(
                             label = stringResource(category.labelRes),
@@ -160,35 +206,55 @@ fun TvSettingsScreen(
                 }
             }
 
-            // --- CONTENT (Starts from Top Edge) ---
-            Surface(
-                modifier = Modifier.weight(0.74f).fillMaxHeight(),
-                color = Color.Black.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(STRadius.xl),
-                border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+            // --- MODERN GLASSMORPHIC CONTENT PANE ---
+            Column(
+                modifier = Modifier
+                    .weight(0.73f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(STRadius.xl))
+                    .background(panelBrush)
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(STRadius.xl))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(STSpacing.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .background(Color.White.copy(alpha = 0.03f))
+                            .padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                            Icon(selectedCategory.icon, contentDescription = null, tint = AppColors.ArenaOrange, modifier = Modifier.size(18.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0x1F00E5FF))
+                                    .border(1.dp, Color(0x4000E5FF), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    selectedCategory.icon,
+                                    contentDescription = null,
+                                    tint = SettingsTvTheme.AccentCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Text(
                                 text = stringResource(selectedCategory.labelRes).uppercase(),
                                 color = Color.White,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 13.sp,
-                                letterSpacing = 1.sp
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                letterSpacing = 0.5.sp
                             )
                         }
 
                         if (selectedCategory == SettingCategory.ACCOUNT && uiState.isSyncing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = AppColors.ArenaOrange, strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = SettingsTvTheme.AccentCyan, strokeWidth = 2.dp)
                         }
                     }
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
 
                     when (selectedCategory) {
                         SettingCategory.ACCOUNT -> {
@@ -329,13 +395,13 @@ private fun TvNetworkSettingsContent(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .background(if (isEnabled) AppColors.ArenaOrange.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
+                                .background(if (isEnabled) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 if (isEnabled) Icons.Default.Shield else Icons.Default.ShieldMoon,
                                 null,
-                                tint = if (isRowFocused) Color.Black else if (isEnabled) AppColors.ArenaOrange else Color.White.copy(alpha = 0.4f),
+                                tint = if (isRowFocused) Color.Black else if (isEnabled) SettingsTvTheme.PrimaryTeal else Color.White.copy(alpha = 0.4f),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -360,7 +426,7 @@ private fun TvNetworkSettingsContent(
                             onCheckedChange = null,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = AppColors.ArenaOrange,
+                                checkedTrackColor = SettingsTvTheme.PrimaryTeal,
                                 uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
                                 uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
                             )
@@ -396,7 +462,7 @@ private fun TvNetworkSettingsContent(
                                 if (speedResult != null) {
                                     Text(
                                         text = "${"%.2f".format(speedResult.megabitsPerSecond)} Mbps",
-                                        color = AppColors.ArenaOrange,
+                                        color = SettingsTvTheme.PrimaryTeal,
                                         fontWeight = FontWeight.Black,
                                         fontSize = 20.sp
                                     )
@@ -404,14 +470,14 @@ private fun TvNetworkSettingsContent(
                             }
 
                             if (isTestingSpeed) {
-                                CircularProgressIndicator(color = AppColors.ArenaOrange, modifier = Modifier.size(28.dp))
+                                CircularProgressIndicator(color = SettingsTvTheme.PrimaryTeal, modifier = Modifier.size(28.dp))
                             } else {
                                 var isRunFocused by remember { mutableStateOf(false) }
                                 TvSurface(
                                     onClick = onRunSpeedTest,
                                     modifier = Modifier.height(40.dp).onFocusChanged { isRunFocused = it.isFocused },
                                     colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = AppColors.ArenaOrange,
+                                        containerColor = SettingsTvTheme.PrimaryTeal,
                                         focusedContainerColor = Color.White
                                     ),
                                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.sm)),
@@ -422,7 +488,7 @@ private fun TvNetworkSettingsContent(
                                             stringResource(R.string.settings_speed_test_run),
                                             fontWeight = FontWeight.Black,
                                             fontSize = 13.sp,
-                                            color = if (isRunFocused) AppColors.ArenaOrange else Color.Black
+                                            color = if (isRunFocused) SettingsTvTheme.PrimaryTeal else Color.Black
                                         )
                                     }
                                 }
@@ -451,7 +517,7 @@ private fun TvNetworkSettingsContent(
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.xs)) {
-                                        Icon(Icons.Default.Recommend, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.Recommend, null, tint = SettingsTvTheme.PrimaryTeal, modifier = Modifier.size(15.dp))
                                         Text(text = recommendation, color = Color.White.copy(alpha = 0.95f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -553,13 +619,13 @@ private fun TvGeneralSettingsContent(
                     },
                     modifier = Modifier.onFocusChanged { isRowFocused = it.isFocused },
                     colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (isLiteMode) AppColors.ArenaOrange.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f),
+                        containerColor = if (isLiteMode) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f),
                         focusedContainerColor = Color.White
                     ),
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.lg)),
                     border = ClickableSurfaceDefaults.border(
                         focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                        border = Border(BorderStroke(1.dp, if (isLiteMode) AppColors.ArenaOrange.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.1f)))
+                        border = Border(BorderStroke(1.dp, if (isLiteMode) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.1f)))
                     ),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f)
                 ) {
@@ -589,7 +655,7 @@ private fun TvGeneralSettingsContent(
                             onCheckedChange = null,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = AppColors.ArenaOrange,
+                                checkedTrackColor = SettingsTvTheme.PrimaryTeal,
                                 uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
                                 uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
                             )
@@ -616,13 +682,13 @@ private fun TvLanguageChip(
             .onFocusChanged { isFocused = it.isFocused },
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
+            containerColor = if (isActive) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
             focusedContainerColor = Color.White
         ),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.sm)),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-            border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+            border = Border(BorderStroke(2.dp, if (isActive) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.85f) else Color.Transparent))
         )
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -937,7 +1003,7 @@ private fun TvSettingClickableItem(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, color = if (isFocused) Color.Black else Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(text = subtitle, color = if (isFocused) Color.Black.copy(alpha = 0.7f) else AppColors.ArenaOrange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(text = subtitle, color = if (isFocused) Color.Black.copy(alpha = 0.7f) else SettingsTvTheme.PrimaryTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
 
             Icon(
@@ -989,13 +1055,13 @@ private fun TvRadioOptionRow(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().onFocusChanged { isFocused = it.isFocused },
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Transparent,
+            containerColor = if (isSelected) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.25f) else Color.Transparent,
             focusedContainerColor = Color.White
         ),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-            border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+            border = Border(BorderStroke(2.dp, if (isSelected) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.85f) else Color.Transparent))
         )
     ) {
         Row(
@@ -1013,7 +1079,7 @@ private fun TvRadioOptionRow(
                 selected = isSelected,
                 onClick = null,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = if (isFocused) Color.Black else AppColors.ArenaOrange,
+                    selectedColor = if (isFocused) Color.Black else SettingsTvTheme.PrimaryTeal,
                     unselectedColor = (if (isFocused) Color.Black else Color.White).copy(alpha = 0.2f)
                 )
             )
@@ -1049,10 +1115,10 @@ private fun TvSettingToggleItem(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(if (checked) AppColors.ArenaOrange.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
+                    .background(if (checked) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, null, tint = if (isFocused) Color.Black else if (checked) AppColors.ArenaOrange else Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp))
+                Icon(icon, null, tint = if (isFocused) Color.Black else if (checked) SettingsTvTheme.PrimaryTeal else Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp))
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -1065,7 +1131,7 @@ private fun TvSettingToggleItem(
                 onCheckedChange = null,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = AppColors.ArenaOrange,
+                    checkedTrackColor = SettingsTvTheme.PrimaryTeal,
                     uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
                     uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
                 )
@@ -1087,13 +1153,13 @@ private fun TvSubFilterChip(
         onClick = onClick,
         modifier = modifier.onFocusChanged { isFocused = it.isFocused },
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
+            containerColor = if (isActive) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
             focusedContainerColor = Color.White
         ),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-            border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+            border = Border(BorderStroke(2.dp, if (isActive) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.85f) else Color.Transparent))
         )
     ) {
         Row(
@@ -1126,13 +1192,13 @@ private fun TvSubtitleColorChip(
         modifier = modifier.onFocusChanged { isFocused = it.isFocused },
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
+            containerColor = if (isActive) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
             focusedContainerColor = Color.White
         ),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-            border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+            border = Border(BorderStroke(2.dp, if (isActive) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.85f) else Color.Transparent))
         )
     ) {
         Row(
@@ -1170,58 +1236,75 @@ private fun TvSidebarItem(
     onFocused: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val containerBg = when {
+        isFocused -> SettingsTvTheme.PrimaryTeal
+        isSelected -> Color(0x2900E5FF)
+        else -> Color(0x0DFFFFFF)
+    }
+
     TvSurface(
         onClick = { onFocused() },
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(52.dp)
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
             },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Transparent,
-            focusedContainerColor = Color.White
+            containerColor = containerBg,
+            focusedContainerColor = SettingsTvTheme.PrimaryTeal
         ),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.md)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(13.dp)),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-            border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+            border = if (isSelected) {
+                Border(BorderStroke(1.5.dp, Color(0x8000E5FF)))
+            } else {
+                Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)))
+            }
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = STSpacing.sm, vertical = STSpacing.sm),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(24.dp)
-                    .background(if (isSelected || isFocused) AppColors.ArenaOrange else Color.Transparent, RoundedCornerShape(50))
+                    .height(22.dp)
+                    .background(
+                        when {
+                            isFocused -> Color(0xFF080A0F)
+                            isSelected -> SettingsTvTheme.AccentCyan
+                            else -> Color.Transparent
+                        },
+                        RoundedCornerShape(50)
+                    )
             )
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = when {
-                    isFocused -> Color.Black
-                    isSelected -> Color.White
-                    else -> Color.White.copy(alpha = 0.6f)
+                    isFocused -> Color(0xFF080A0F)
+                    isSelected -> SettingsTvTheme.AccentCyan
+                    else -> SettingsTvTheme.TextMuted
                 },
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
             Text(
                 text = label,
                 color = when {
-                    isFocused -> Color.Black
-                    isSelected -> Color.White
-                    else -> Color.White.copy(alpha = 0.6f)
+                    isFocused -> Color(0xFF080A0F)
+                    isSelected -> SettingsTvTheme.TextWhite
+                    else -> Color(0xFFCBD5E1)
                 },
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 15.sp,
+                fontWeight = if (isSelected || isFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
+                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1243,7 +1326,7 @@ private fun TvAccountSettingsCard(
 ) {
     val cardBackground = remember {
         Brush.linearGradient(
-            colors = listOf(Color(0xFF1A1C1E), Color(0xFF0D0E10))
+            colors = listOf(SettingsTvTheme.CardBg, Color(0xFF101622))
         )
     }
 
@@ -1252,7 +1335,7 @@ private fun TvAccountSettingsCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(STRadius.xl))
             .background(cardBackground)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(STRadius.xl))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(STRadius.xl))
     ) {
         Box(
             modifier = Modifier
@@ -1262,7 +1345,7 @@ private fun TvAccountSettingsCard(
                 .background(
                     remember {
                         Brush.radialGradient(
-                            colors = listOf(AppColors.ArenaOrange.copy(alpha = 0.16f), Color.Transparent)
+                            colors = listOf(SettingsTvTheme.AccentCyan.copy(alpha = 0.14f), Color.Transparent)
                         )
                     }
                 )
@@ -1307,13 +1390,13 @@ private fun TvAccountSettingsCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(STSpacing.xs)
                         ) {
-                            Icon(Icons.Default.Event, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Event, null, tint = SettingsTvTheme.PrimaryTeal, modifier = Modifier.size(15.dp))
                             Text(stringResource(R.string.settings_account_expires, expirationDate), color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
-                StatusPill(label = stringResource(R.string.generic_status_active), containerColor = AppColors.ArenaOrange, horizontalPadding = 10.dp, verticalPadding = 4.dp)
+                StatusPill(label = stringResource(R.string.generic_status_active), containerColor = SettingsTvTheme.PrimaryTeal, horizontalPadding = 10.dp, verticalPadding = 4.dp)
             }
 
             Row(
@@ -1417,24 +1500,26 @@ private fun TvSettingsActionButton(
     TvSurface(
         onClick = onClick,
         modifier = modifier.onFocusChanged { isFocused = it.isFocused },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isPrimary) AppColors.ArenaOrange else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = Color.White
+            containerColor = if (isPrimary) SettingsTvTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
+            focusedContainerColor = if (isPrimary) Color.White else SettingsTvTheme.PrimaryTeal
         ),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.sm)),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, if (isPrimary) SettingsTvTheme.AccentCyan else Color.White.copy(alpha = 0.10f))),
+            focusedBorder = Border(BorderStroke(2.dp, Color.White))
+        )
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = label.uppercase(),
                 color = when {
-                    isPrimary && isFocused -> AppColors.ArenaOrange
-                    isFocused -> Color.Black
+                    isFocused || isPrimary -> Color(0xFF080A0F)
                     else -> Color.White
                 },
-                fontWeight = FontWeight.Black,
-                fontSize = 11.sp
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 11.5.sp
             )
         }
     }
@@ -1530,7 +1615,7 @@ private fun TvAboutSettingsContent(
                         TvAboutInfoRow(
                             label = stringResource(R.string.settings_about_update_status),
                             value = uiState.updateStatus,
-                            valueColor = if (uiState.updateStatus.contains("available", ignoreCase = true)) AppColors.ArenaOrange else Color.Green.copy(alpha = 0.8f)
+                            valueColor = if (uiState.updateStatus.contains("available", ignoreCase = true)) SettingsTvTheme.PrimaryTeal else Color.Green.copy(alpha = 0.8f)
                         )
 
                         val lastChecked = if (uiState.lastUpdateCheckTimestamp > 0) {
@@ -1597,7 +1682,7 @@ private fun TvEditAccountDialog(
                 text = stringResource(R.string.settings_edit_account),
                 fontWeight = FontWeight.Black,
                 fontSize = 18.sp,
-                color = AppColors.ArenaOrange
+                color = SettingsTvTheme.PrimaryTeal
             )
         },
         text = {
@@ -1620,11 +1705,11 @@ private fun TvEditAccountDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = AppColors.ArenaOrange,
+                        focusedBorderColor = SettingsTvTheme.PrimaryTeal,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
                         focusedContainerColor = Color.White.copy(alpha = 0.05f),
                         unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        cursorColor = AppColors.ArenaOrange
+                        cursorColor = SettingsTvTheme.PrimaryTeal
                     )
                 )
 
@@ -1651,11 +1736,11 @@ private fun TvEditAccountDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = AppColors.ArenaOrange,
+                        focusedBorderColor = SettingsTvTheme.PrimaryTeal,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
                         focusedContainerColor = Color.White.copy(alpha = 0.05f),
                         unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        cursorColor = AppColors.ArenaOrange
+                        cursorColor = SettingsTvTheme.PrimaryTeal
                     )
                 )
             }
@@ -1663,7 +1748,7 @@ private fun TvEditAccountDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(account.copy(username = username, password = password)) },
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.ArenaOrange),
+                colors = ButtonDefaults.buttonColors(containerColor = SettingsTvTheme.PrimaryTeal),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(stringResource(R.string.generic_save_changes), fontWeight = FontWeight.Black)

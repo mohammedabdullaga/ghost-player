@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.URLDecoder
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.player.LiveAudioInjectorManager
@@ -62,6 +63,14 @@ class PlayerViewModel @Inject constructor(
 
     fun setAudioDelay(delay: Long) {
         liveAudioInjectorManager.setAudioDelay(delay, viewModelScope)
+    }
+
+    fun adjustAudioSync(deltaMs: Long) {
+        liveAudioInjectorManager.adjustAudioSync(deltaMs, viewModelScope)
+    }
+
+    fun resetAudioSync() {
+        liveAudioInjectorManager.resetSync()
     }
 
     fun resetAudioToOriginal() {
@@ -135,6 +144,15 @@ class PlayerViewModel @Inject constructor(
     private val _hasPreviousEpisode = MutableStateFlow(false)
     val hasPreviousEpisode = _hasPreviousEpisode.asStateFlow()
 
+    private val _nextEpisode = MutableStateFlow<Episode?>(null)
+    val nextEpisode: StateFlow<Episode?> = _nextEpisode.asStateFlow()
+
+    private val _autoNextCountdownSec = MutableStateFlow<Int?>(null)
+    val autoNextCountdownSec: StateFlow<Int?> = _autoNextCountdownSec.asStateFlow()
+
+    private var autoNextCancelledForStreamId: Long = -1L
+    private var lastAutoAdvancedFromStreamId: Long = -1L
+
     val preventStandby = preferenceRepository.preventStandby
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -175,7 +193,7 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadActiveProvider() {
+    private suspend fun loadActiveProvider() = withContext(Dispatchers.IO) {
         val account = runCatching {
             boxStore.boxFor(XtreamAccount::class.java).query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() }
         }.getOrNull()
@@ -284,86 +302,154 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun loadSeriesContext() {
-        viewModelScope.launch {
-            val currentEp = boxStore.boxFor(Episode::class.java).get(activeStreamId)
-            if (currentEp != null) {
-                val allEpisodes = boxStore.boxFor(Episode::class.java)
-                    .query()
-                    .equal(Episode_.seriesId, currentEp.seriesId)
-                    .build()
-                    .find()
-                    .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
-                
-                currentEpisodes = allEpisodes
-                updateEpisodeNavigation(currentEp)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val epBox = boxStore.boxFor(Episode::class.java)
+                var currentEp: Episode? = null
+                var attempts = 0
+                while (currentEp == null && attempts < 5) {
+                    currentEp = runCatching { epBox.get(activeStreamId) }.getOrNull()
+                    if (currentEp == null) {
+                        attempts++
+                        delay(200)
+                    }
+                }
+                if (currentEp != null) {
+                    val resolvedSeriesId = if (currentEp.seriesId != 0L) {
+                        currentEp.seriesId
+                    } else {
+                        runCatching { currentEp.season.target?.seriesId ?: 0L }.getOrDefault(0L)
+                    }
+
+                    val directEpisodes = if (resolvedSeriesId != 0L) {
+                        runCatching {
+                            epBox.query()
+                                .equal(Episode_.seriesId, resolvedSeriesId)
+                                .build()
+                                .use { it.find() }
+                        }.getOrDefault(emptyList())
+                    } else emptyList()
+
+                    val seasonEpisodes = if (resolvedSeriesId != 0L) {
+                        runCatching {
+                            boxStore.boxFor(Season::class.java)
+                                .query()
+                                .equal(Season_.seriesId, resolvedSeriesId)
+                                .build()
+                                .use { it.find() }
+                                .flatMap { season ->
+                                    season.episodes.map { ep ->
+                                        if (ep.seasonNumber == 0 && season.seasonNumber > 0) {
+                                            ep.seasonNumber = season.seasonNumber
+                                        }
+                                        if (ep.seriesId == 0L) {
+                                            ep.seriesId = resolvedSeriesId
+                                        }
+                                        ep
+                                    }
+                                }
+                        }.getOrDefault(emptyList())
+                    } else emptyList()
+
+                    val combined = (directEpisodes + seasonEpisodes + listOf(currentEp))
+                        .distinctBy { it.id }
+                        .sortedWith(compareBy<Episode> { it.seasonNumber }.thenBy { it.episodeNumber }.thenBy { it.id })
+
+                    currentEpisodes = combined
+                    updateEpisodeNavigation(currentEp)
+                }
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
             }
         }
     }
 
     private fun loadLiveContext() {
         viewModelScope.launch(Dispatchers.IO) {
-            val liveBox = boxStore.boxFor(LiveStream::class.java)
-            val currentChannel = runCatching { liveBox.get(activeStreamId) }.getOrNull()
-            if (currentChannel != null) {
-                _channelLogoUrl.value = currentChannel.streamIcon
-                
-                // If the channel is marked as favorite, channel switching (D-pad up/down / CH+/CH-)
-                // cycles through all favorite channels.
-                val allChannels = runCatching {
-                    if (currentChannel.isFavorite) {
-                        liveBox.query()
-                            .equal(LiveStream_.isFavorite, true)
-                            .order(LiveStream_.order)
-                            .build()
-                            .use { it.find().filter { stream -> !stream.isHidden } }
-                    } else {
-                        val catId = currentChannel.remoteCategoryId
-                        if (!catId.isNullOrEmpty()) {
+            try {
+                val liveBox = boxStore.boxFor(LiveStream::class.java)
+                val currentChannel = runCatching { liveBox.get(activeStreamId) }.getOrNull()
+                if (currentChannel != null) {
+                    _channelLogoUrl.value = currentChannel.streamIcon
+                    
+                    // If the channel is marked as favorite, channel switching (D-pad up/down / CH+/CH-)
+                    // cycles through all favorite channels.
+                    val allChannels = runCatching {
+                        if (currentChannel.isFavorite) {
                             liveBox.query()
-                                .equal(LiveStream_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+                                .equal(LiveStream_.isFavorite, true)
+                                .equal(LiveStream_.isHidden, false)
                                 .order(LiveStream_.order)
                                 .build()
-                                .use { it.find().filter { stream -> !stream.isHidden } }
-                        } else emptyList()
+                                .use { it.find() }
+                        } else {
+                            val catId = currentChannel.remoteCategoryId
+                            if (!catId.isNullOrEmpty()) {
+                                liveBox.query()
+                                    .equal(LiveStream_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+                                    .equal(LiveStream_.isHidden, false)
+                                    .order(LiveStream_.order)
+                                    .build()
+                                    .use { it.find() }
+                            } else emptyList()
+                        }
+                    }.getOrDefault(emptyList())
+
+                    // Fallback: If category query produced an empty list or doesn't contain current channel,
+                    // fetch all non-hidden live channels so navigation never breaks.
+                    val finalChannels = if (allChannels.none { it.id == currentChannel.id }) {
+                        runCatching {
+                            liveBox.query()
+                                .equal(LiveStream_.isHidden, false)
+                                .order(LiveStream_.order)
+                                .build()
+                                .use { it.find() }
+                        }.getOrDefault(listOf(currentChannel))
+                    } else {
+                        allChannels
                     }
-                }.getOrDefault(emptyList())
 
-                // Fallback: If category query produced an empty list or doesn't contain current channel,
-                // fetch all non-hidden live channels so navigation never breaks.
-                val finalChannels = if (allChannels.none { it.id == currentChannel.id }) {
-                    runCatching {
-                        liveBox.query()
-                            .equal(LiveStream_.isHidden, false)
-                            .order(LiveStream_.order)
-                            .build()
-                            .use { it.find() }
-                    }.getOrDefault(listOf(currentChannel))
-                } else {
-                    allChannels
+                    currentChannels = finalChannels
+                    updateLiveNavigation(currentChannel)
                 }
-
-                currentChannels = finalChannels
-                updateLiveNavigation(currentChannel)
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
             }
         }
     }
 
+    private fun findEpisodeIndex(targetId: Long): Int {
+        val byId = currentEpisodes.indexOfFirst { it.id == targetId }
+        if (byId >= 0) return byId
+        return -1
+    }
+
     private fun updateEpisodeNavigation(currentEp: Episode) {
-        val index = currentEpisodes.indexOfFirst { it.id == currentEp.id }
-        _hasNextEpisode.value = index >= 0 && index < currentEpisodes.size - 1
+        val index = findEpisodeIndex(currentEp.id)
+        val hasNext = index >= 0 && index < currentEpisodes.size - 1
+        _hasNextEpisode.value = hasNext
         _hasPreviousEpisode.value = index > 0
+        _nextEpisode.value = if (hasNext) currentEpisodes[index + 1] else null
     }
 
     private fun updateLiveNavigation(currentChannel: LiveStream) {
         _hasNextEpisode.value = currentChannels.size > 1
         _hasPreviousEpisode.value = currentChannels.size > 1
+        _nextEpisode.value = null
+    }
+
+    fun cancelAutoNextEpisode() {
+        autoNextCancelledForStreamId = activeStreamId
+        _autoNextCountdownSec.value = null
     }
 
     fun playNextEpisode() {
         if (type == "series") {
-            val index = currentEpisodes.indexOfFirst { it.id == activeStreamId }
+            val index = findEpisodeIndex(activeStreamId)
             if (index >= 0 && index < currentEpisodes.size - 1) {
                 val nextEp = currentEpisodes[index + 1]
+                _autoNextCountdownSec.value = null
+                autoNextCancelledForStreamId = -1L
                 activeStreamId = nextEp.id
                 _displayTitle.value = nextEp.title
                 navigateToEpisode(nextEp)
@@ -381,9 +467,11 @@ class PlayerViewModel @Inject constructor(
 
     fun playPreviousEpisode() {
         if (type == "series") {
-            val index = currentEpisodes.indexOfFirst { it.id == activeStreamId }
+            val index = findEpisodeIndex(activeStreamId)
             if (index > 0) {
                 val prevEp = currentEpisodes[index - 1]
+                _autoNextCountdownSec.value = null
+                autoNextCancelledForStreamId = -1L
                 activeStreamId = prevEp.id
                 _displayTitle.value = prevEp.title
                 navigateToEpisode(prevEp)
@@ -401,9 +489,15 @@ class PlayerViewModel @Inject constructor(
 
     private fun navigateToEpisode(episode: Episode) {
         liveAudioInjectorManager.release()
+        autoResumeJob?.cancel()
+        _resumePrompt.value = ResumePromptState(show = false)
+        _autoNextCountdownSec.value = null
+        updateEpisodeNavigation(episode)
+
         viewModelScope.launch {
-            val account = xtreamRepository.getAccount()
+            val account = withContext(Dispatchers.IO) { xtreamRepository.getAccount() }
             if (account != null) {
+                activeProviderId = account.id
                 val url = XtreamUrlFactory.buildPlaybackUrl(
                     serverUrl = account.serverUrl,
                     username = account.username,
@@ -412,24 +506,49 @@ class PlayerViewModel @Inject constructor(
                     streamId = episode.id,
                     extension = episode.containerExtension
                 )
-                
-                playbackHistoryRepository.recordPlayback(
-                    PlaybackHistory(
+                val allHostUrls = withContext(Dispatchers.IO) { xtreamRepository.getActiveHostUrls() }
+                val accountBase = account.serverUrl.trimEnd('/') + "/"
+                val fallbackUrls = allHostUrls
+                    .filter { it != accountBase }
+                    .map { hostUrl ->
+                        XtreamUrlFactory.buildPlaybackUrl(
+                            hostUrl,
+                            account.username,
+                            account.password,
+                            "series",
+                            episode.id,
+                            episode.containerExtension
+                        )
+                    }
+                val streamType = StreamType.fromContainerExtension(episode.containerExtension)
+
+                withContext(Dispatchers.IO) {
+                    playbackHistoryRepository.recordPlayback(
+                        PlaybackHistory(
+                            streamId = episode.id,
+                            providerId = account.id,
+                            name = episode.title,
+                            type = "series",
+                            posterUrl = episode.coverUrl,
+                            seriesId = episode.seriesId,
+                            seasonNumber = episode.seasonNumber,
+                            episodeNumber = episode.episodeNumber
+                        )
+                    )
+                }
+
+                playerEngine.prepare(
+                    StreamInfo(
                         streamId = episode.id,
-                        providerId = account.id,
                         name = episode.title,
-                        type = "series",
-                        posterUrl = episode.coverUrl,
-                        seriesId = episode.seriesId,
-                        seasonNumber = episode.seasonNumber,
-                        episodeNumber = episode.episodeNumber
+                        url = url,
+                        streamType = streamType,
+                        isLive = false,
+                        fallbackUrls = fallbackUrls
                     )
                 )
-
-                playerEngine.prepare(StreamInfo(episode.id, episode.title, url, StreamType.PROGRESSIVE, isLive = false))
+                playerEngine.seekTo(0L)
                 playerEngine.play()
-                
-                updateEpisodeNavigation(episode)
             }
         }
     }
@@ -472,10 +591,38 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun resolveAndPlay(targetStreamId: Long, targetTitle: String, resumeAt: Long? = null) {
-        Log.e("PlayerVM", "resolveAndPlay CALLED: id=$targetStreamId type=$type overrideUrl=$overrideUrl")
+        val currentStream = playerEngine.prepareStatus.value
+        val currentState = playerEngine.playbackState.value
+        val isAlreadyActiveLiveStream = type == "live" &&
+            currentStream?.streamId == targetStreamId &&
+            currentState != PlaybackState.IDLE &&
+            currentState != PlaybackState.ERROR
+
+        if (isAlreadyActiveLiveStream && currentStream != null) {
+            Log.i("PlayerVM", "Instant handoff: Already streaming live channel $targetStreamId, skipping re-prepare!")
+            if (liveAudioInjectorManager.availableSources.value.isEmpty() && currentStream.url.isNotEmpty()) {
+                liveAudioInjectorManager.initSources(currentStream.url)
+            }
+            playerEngine.play()
+            viewModelScope.launch(Dispatchers.IO) {
+                val account = xtreamRepository.getAccount()
+                if (account != null) {
+                    activeProviderId = account.id
+                    playbackHistoryRepository.recordPlayback(
+                        PlaybackHistory(
+                            streamId = targetStreamId,
+                            providerId = account.id,
+                            name = targetTitle,
+                            type = type
+                        )
+                    )
+                }
+            }
+            return
+        }
+
         viewModelScope.launch {
-            val account = xtreamRepository.getAccount()
-            Log.e("PlayerVM", "resolveAndPlay account=$account")
+            val account = withContext(Dispatchers.IO) { xtreamRepository.getAccount() }
             if (account != null) {
                 activeProviderId = account.id
                 var extension: String? = null
@@ -487,49 +634,51 @@ class PlayerViewModel @Inject constructor(
                 var epNum: Int? = null
 
                 if (type == "movie" || type == "series") {
-                    var attempts = 0
-                    while (attempts < 5) {
-                        when (type) {
-                            "movie" -> {
-                                val movie = boxStore.boxFor(Movie::class.java).get(targetStreamId)
-                                if (movie != null) {
-                                    extension = movie.containerExtension
-                                    directUrl = movie.directSource
-                                    poster = movie.streamIcon
-                                    backdrop = movie.backdropUrl
+                    withContext(Dispatchers.IO) {
+                        var attempts = 0
+                        while (attempts < 5) {
+                            when (type) {
+                                "movie" -> {
+                                    val movie = boxStore.boxFor(Movie::class.java).get(targetStreamId)
+                                    if (movie != null) {
+                                        extension = movie.containerExtension
+                                        directUrl = movie.directSource
+                                        poster = movie.streamIcon
+                                        backdrop = movie.backdropUrl
+                                        attempts = 99
+                                    }
+                                }
+                                "series" -> {
+                                    val episode = boxStore.boxFor(Episode::class.java).get(targetStreamId)
+                                    if (episode != null && (episode.seriesId != 0L)) {
+                                        extension = episode.containerExtension
+                                        poster = episode.coverUrl
+                                        sId = episode.seriesId
+                                        seasonNum = episode.seasonNumber
+                                        epNum = episode.episodeNumber
+                                        attempts = 99
+                                    }
+                                }
+                            }
+                            
+                            if (attempts < 99) {
+                                val dl = downloadManager.observeAllDownloads().first().find { 
+                                    it.contentId == targetStreamId && it.contentType.name.lowercase().contains(type) 
+                                }
+                                if (dl != null) {
+                                    extension = dl.containerExtension
+                                    poster = dl.posterUrl
+                                    sId = dl.seriesId
+                                    seasonNum = dl.seasonNumber
+                                    epNum = dl.episodeNumber
                                     attempts = 99
                                 }
                             }
-                            "series" -> {
-                                val episode = boxStore.boxFor(Episode::class.java).get(targetStreamId)
-                                if (episode != null && (episode.seriesId != 0L)) {
-                                    extension = episode.containerExtension
-                                    poster = episode.coverUrl
-                                    sId = episode.seriesId
-                                    seasonNum = episode.seasonNumber
-                                    epNum = episode.episodeNumber
-                                    attempts = 99
-                                }
-                            }
-                        }
-                        
-                        if (attempts < 99) {
-                            val dl = downloadManager.observeAllDownloads().first().find { 
-                                it.contentId == targetStreamId && it.contentType.name.lowercase().contains(type) 
-                            }
-                            if (dl != null) {
-                                extension = dl.containerExtension
-                                poster = dl.posterUrl
-                                sId = dl.seriesId
-                                seasonNum = dl.seasonNumber
-                                epNum = dl.episodeNumber
-                                attempts = 99
-                            }
-                        }
 
-                        if (attempts < 99) {
-                            attempts++
-                            delay(200)
+                            if (attempts < 99) {
+                                attempts++
+                                delay(200)
+                            }
                         }
                     }
                 }
@@ -551,55 +700,38 @@ class PlayerViewModel @Inject constructor(
 
                 if (url.isNotEmpty()) {
                     val streamType = if (type == "live") StreamType.MPEG_TS else StreamType.fromContainerExtension(extension)
-                    // Build fallback URLs directly from all active hosts
-                    Log.e("PlayerVM", "BUILDING FALLBACKS overrideUrl=$overrideUrl directUrl=$directUrl")
                     val fallbackUrls = if (overrideUrl.isNullOrBlank() && directUrl.isNullOrBlank()) {
-                        val allHostUrls = xtreamRepository.getActiveHostUrls()
-                        Log.e("PlayerVM", "Hosts from repo: ${allHostUrls.size} -> $allHostUrls")
+                        val allHostUrls = withContext(Dispatchers.IO) { xtreamRepository.getActiveHostUrls() }
                         val accountBase = account.serverUrl.trimEnd('/') + "/"
                         val kind = if (type == "series") "series" else type
-                        val result = allHostUrls
+                        allHostUrls
                             .filter { it != accountBase }
                             .map { hostUrl ->
                                 XtreamUrlFactory.buildPlaybackUrl(hostUrl, account.username, account.password, kind, targetStreamId, extension)
                             }
-                        Log.e("PlayerVM", "Fallback URLs: ${result.size} (filtered from ${allHostUrls.size})")
-                        result
                     } else emptyList()
 
                     liveAudioInjectorManager.release()
                     if (type == "live") {
                         liveAudioInjectorManager.initSources(url)
                     }
-                    
-                    // SEAMLESS INSTANT RESIZE: If already playing the exact same live stream,
-                    // do NOT prepare or reconnect! Keep the active playback stream uninterrupted,
-                    // behaving seamlessly like YouTube when expanding from preview to fullscreen.
-                    val currentStream = playerEngine.prepareStatus.value
-                    val isAlreadyPlayingThisLiveStream = type == "live" &&
-                        currentStream?.streamId == targetStreamId &&
-                        playerEngine.isPlaying.value
 
-                    if (!isAlreadyPlayingThisLiveStream) {
-                        playerEngine.prepare(StreamInfo(
-                            streamId = targetStreamId, 
-                            name = targetTitle, 
-                            url = url, 
-                            streamType = streamType,
-                            isLive = (type == "live"),
-                            fallbackUrls = fallbackUrls
-                        ))
-                        
-                        if (resumeAt != null) {
-                            playerEngine.seekTo(resumeAt)
-                        }
-                        playerEngine.play()
-                    } else {
-                        Log.i("PlayerVM", "Seamless handoff: Already streaming $targetStreamId, skipping re-prepare!")
+                    playerEngine.prepare(StreamInfo(
+                        streamId = targetStreamId, 
+                        name = targetTitle, 
+                        url = url, 
+                        streamType = streamType,
+                        isLive = (type == "live"),
+                        fallbackUrls = fallbackUrls
+                    ))
+                    
+                    if (resumeAt != null) {
+                        playerEngine.seekTo(resumeAt)
                     }
+                    playerEngine.play()
                 }
 
-                launch {
+                launch(Dispatchers.IO) {
                     playbackHistoryRepository.recordPlayback(
                         PlaybackHistory(
                             streamId = targetStreamId,
@@ -622,8 +754,12 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackState.collectLatest { state ->
                 if (state == PlaybackState.ENDED && type == "series" && _hasNextEpisode.value) {
-                    if (preferenceRepository.autoPlayNextEpisode.value) {
-                        playNextEpisode()
+                    if (preferenceRepository.autoPlayNextEpisode.value && autoNextCancelledForStreamId != activeStreamId) {
+                        if (lastAutoAdvancedFromStreamId != activeStreamId) {
+                            lastAutoAdvancedFromStreamId = activeStreamId
+                            _autoNextCountdownSec.value = null
+                            playNextEpisode()
+                        }
                     }
                 }
             }
@@ -631,17 +767,45 @@ class PlayerViewModel @Inject constructor(
 
         viewModelScope.launch {
             if (type == "live") {
-                val liveBox = boxStore.boxFor(LiveStream::class.java)
-                val channel = liveBox.get(activeStreamId)
-                if (channel != null) {
-                    channel.lastWatchedAt = System.currentTimeMillis()
-                    liveBox.put(channel)
+                withContext(Dispatchers.IO) {
+                    val liveBox = boxStore.boxFor(LiveStream::class.java)
+                    val channel = liveBox.get(activeStreamId)
+                    if (channel != null) {
+                        channel.lastWatchedAt = System.currentTimeMillis()
+                        liveBox.put(channel)
+                    }
                 }
             }
 
             currentPosition.collectLatest { pos ->
                 if (type != "live" && pos > 0) {
                     savePlaybackProgress(pos)
+
+                    if (type == "series" &&
+                        _hasNextEpisode.value &&
+                        preferenceRepository.autoPlayNextEpisode.value &&
+                        autoNextCancelledForStreamId != activeStreamId
+                    ) {
+                        val dur = duration.value
+                        if (dur > 60_000L && pos > 15_000L) {
+                            val remainingMs = dur - pos
+                            if (remainingMs in 1000L..15_000L) {
+                                _autoNextCountdownSec.value = ((remainingMs + 999L) / 1000L).toInt().coerceIn(1, 15)
+                            } else if (remainingMs in 0L until 1000L && isPlaying.value) {
+                                if (lastAutoAdvancedFromStreamId != activeStreamId) {
+                                    lastAutoAdvancedFromStreamId = activeStreamId
+                                    _autoNextCountdownSec.value = null
+                                    playNextEpisode()
+                                }
+                            } else {
+                                _autoNextCountdownSec.value = null
+                            }
+                        } else {
+                            _autoNextCountdownSec.value = null
+                        }
+                    } else {
+                        _autoNextCountdownSec.value = null
+                    }
                 }
             }
         }
@@ -740,7 +904,10 @@ class PlayerViewModel @Inject constructor(
         _showDiagnostics.value = !_showDiagnostics.value
     }
 
+    private var hasDisposedScreen = false
+
     fun claimFullScreen() {
+        hasDisposedScreen = false
         Log.d("FullscreenTransition", "User requested fullscreen at elapsed=${SystemClock.elapsedRealtime()}")
         globalPlayerState.enterFullScreen(playerEngine)
     }
@@ -766,6 +933,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onPlayerScreenDisposed() {
+        if (hasDisposedScreen) return
+        hasDisposedScreen = true
         Log.d("FullscreenTransition", "Player screen disposed (leaving fullscreen) at elapsed=${SystemClock.elapsedRealtime()} | type=$type | from=$from")
         liveAudioInjectorManager.release()
         
@@ -776,22 +945,18 @@ class PlayerViewModel @Inject constructor(
             globalPlayerState.enterPreview(playerEngine)
             playerEngine.play()
         } else {
-            // Stop the engine and clear its surface so audio/video stops
-            // completely when returning to Sports, Home, Search, VOD, etc.
-            playerEngine.stop()
-            playerEngine.clearRenderBinding()
-            globalPlayerState.hide()
+            val activeEngineStreamId = playerEngine.prepareStatus.value?.streamId
+            // Only stop and unbind if this ViewModel's stream is still the active one on the singleton PlayerEngine
+            if (activeEngineStreamId == null || activeEngineStreamId == activeStreamId) {
+                playerEngine.stop()
+                playerEngine.clearRenderBinding()
+                globalPlayerState.hide()
+            }
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        liveAudioInjectorManager.release()
-        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide" || from == "live_portrait")
-        if (!isReturningToLivePreview) {
-            playerEngine.stop()
-            playerEngine.clearRenderBinding()
-            globalPlayerState.hide()
-        }
+        onPlayerScreenDisposed()
     }
 }

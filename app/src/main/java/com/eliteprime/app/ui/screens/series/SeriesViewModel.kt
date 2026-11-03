@@ -341,6 +341,9 @@ class SeriesViewModel @Inject constructor(
         }
     }
 
+    private val _categoryCountsByRemoteId = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val categoryCountsByRemoteId: StateFlow<Map<String, Int>> = _categoryCountsByRemoteId.asStateFlow()
+
     fun loadSeriesShelves(forceRefresh: Boolean = false) {
         if (!forceRefresh && _seriesCategoryRows.value.isNotEmpty() && _seriesCategories.value.isNotEmpty()) {
             Log.d("SeriesVM", "loadSeriesShelves: Using cached shelves (${_seriesCategoryRows.value.size} categories)")
@@ -374,7 +377,7 @@ class SeriesViewModel @Inject constructor(
 
             // 4. INSTANT DISTINCT INDEX LOOKUP (Takes ~3ms on ObjectBox instead of 18 seconds!)
             val activeCatIds = runCatching {
-                seriesBox.query().build().property(Series_.remoteCategoryId).distinct().findStrings().toSet()
+                seriesBox.query().build().use { it.property(Series_.remoteCategoryId).distinct().findStrings().toSet() }
             }.getOrDefault(emptySet())
 
             val nonEmptyCats = providerCats.filter { cat ->
@@ -386,20 +389,31 @@ class SeriesViewModel @Inject constructor(
             _seriesCategories.value = targetCategories
             Log.d("SeriesVM", "Emitted ${targetCategories.size} categories to باقات المسلسلات in ${System.currentTimeMillis() - startTime}ms")
 
-            // 5. Fast query for category rows
+            // 5. Fast query for category rows (capped at 25 shelves to keep UI and DB snappy)
             val rows = mutableListOf<SeriesCategoryRow>()
+            val countsMap = mutableMapOf<String, Int>()
             for (cat in targetCategories) {
-                val seriesInCat = runCatching {
-                    val qb = seriesBox.query()
-                    qb.equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                    qb.build().use { it.find(0, 20) }
-                }.getOrDefault(emptyList())
+                val count = runCatching {
+                    seriesBox.query()
+                        .equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                        .build().use { it.count().toInt() }
+                }.getOrDefault(0)
+                countsMap[cat.categoryId] = count
 
-                if (seriesInCat.isNotEmpty()) {
-                    rows.add(SeriesCategoryRow(cat.categoryId, cat.categoryName, seriesInCat.size, seriesInCat))
+                if (rows.size < 25 && count > 0) {
+                    val seriesInCat = runCatching {
+                        seriesBox.query()
+                            .equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                            .build().use { it.find(0, 20) }
+                    }.getOrDefault(emptyList())
+
+                    if (seriesInCat.isNotEmpty()) {
+                        rows.add(SeriesCategoryRow(cat.categoryId, cat.categoryName, count.coerceAtLeast(seriesInCat.size), seriesInCat))
+                    }
                 }
             }
 
+            _categoryCountsByRemoteId.value = countsMap
             _seriesCategoryRows.value = rows
             Log.d("SeriesVM", "All ${rows.size} category shelves completed in ${System.currentTimeMillis() - startTime}ms")
         }
@@ -407,17 +421,22 @@ class SeriesViewModel @Inject constructor(
 
     fun getSeriesForCategory(catId: String): List<Series> {
         return runCatching {
-            val qb = seriesBox.query()
-            qb.equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
-            qb.build().use { it.find(0, 500) }
+            seriesBox.query()
+                .equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+                .build().use { it.find(0, 500) }
         }.getOrDefault(emptyList())
     }
 
+    suspend fun loadSeriesForCategory(catId: String): List<Series> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        getSeriesForCategory(catId)
+    }
+
     fun getCategoryCount(catId: String): Int {
+        _categoryCountsByRemoteId.value[catId]?.let { return it }
         return runCatching {
-            val qb = seriesBox.query()
-            qb.equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
-            qb.build().count().toInt()
+            seriesBox.query()
+                .equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+                .build().use { it.count().toInt() }
         }.getOrDefault(0)
     }
 

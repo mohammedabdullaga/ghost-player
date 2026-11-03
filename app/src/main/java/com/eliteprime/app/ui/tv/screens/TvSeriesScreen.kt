@@ -151,7 +151,13 @@ fun TvSeriesScreen(
     }
 
     val scrollState = rememberLazyListState()
+    val topBarFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     var showCategoriesPopup by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(50)
+        runCatching { topBarFocusRequester.requestFocus() }
+    }
 
     val recentlyAdded by viewModel.recentlyAddedSeries.collectAsState()
     val topRated by viewModel.topRatedSeries.collectAsState()
@@ -161,7 +167,7 @@ fun TvSeriesScreen(
 
     // --- TMDB-ENRICHED BANNER POOL (Zero Empty Metadata Safeguard) ---
     val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
-        val candidates = (recentlyAdded + topRated + categoryRows.flatMap { it.items })
+        val candidates = (recentlyAdded + topRated + categoryRows.take(3).flatMap { it.items })
             .map { it.toHeroDetails() }
 
         val enriched = candidates.filter { item ->
@@ -289,6 +295,7 @@ fun TvSeriesScreen(
                 ArenaTopBar(
                     activeTab = TvNavTab.SERIES,
                     isScrolled = !isTopScrolled.value,
+                    topBarFocusRequester = topBarFocusRequester,
                     onTabSelected = { tab ->
                         when (tab) {
                             TvNavTab.HOME -> onNavigateToHome()
@@ -569,6 +576,7 @@ private fun SeriesCategoriesPopupDialog(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
+                val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
                 // Vertical List: Each Category in One Line
                 LazyColumn(
                     modifier = Modifier
@@ -577,9 +585,7 @@ private fun SeriesCategoriesPopupDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
-                        val count = remember(category.categoryId) {
-                            viewModel.getCategoryCount(category.categoryId)
-                        }
+                        val count = categoryCounts[category.categoryId] ?: 0
                         val modifier = if (index == 0) Modifier.focusRequester(initialRequester) else Modifier
 
                         SeriesCategoryLineItem(
@@ -681,6 +687,7 @@ private fun Top10SeriesCategoriesRow(
     onShowAllClick: () -> Unit
 ) {
     val top10Categories = remember(categories) { categories.take(10) }
+    val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
 
     TvContentRowSection(
         title = "باقات المسلسلات"
@@ -691,9 +698,7 @@ private fun Top10SeriesCategoriesRow(
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
-                val count = remember(category.categoryId) {
-                    viewModel.getCategoryCount(category.categoryId)
-                }
+                val count = categoryCounts[category.categoryId] ?: 0
 
                 NeonCategoryChip(
                     categoryName = category.categoryName,
@@ -904,15 +909,14 @@ private fun SeriesPosterCard(
     val cleanTitle = remember(series.name) { cleanStreamName(series.name) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
-        animationSpec = tween(250),
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
         label = "seriesPosterScale"
     )
 
-    Box(
+    Column(
         modifier = Modifier
-            .width(138.dp)
-            .aspectRatio(2f / 3f)
+            .width(146.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -921,56 +925,82 @@ private fun SeriesPosterCard(
                 if (isFocused) {
                     Modifier
                         .shadow(
-                            elevation = 14.dp,
-                            shape = RoundedCornerShape(10.dp),
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
                             ambientColor = SeriesTheme.PrimaryTeal,
                             spotColor = SeriesTheme.PrimaryTeal
                         )
                         .border(
                             width = 2.5.dp,
                             color = SeriesTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         )
                 } else {
-                    Modifier
+                    Modifier.border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
                 }
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF131822))
             .onFocusChanged {
                 isFocused = it.isFocused
             }
             .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+        ) {
+            SubcomposeAsyncImage(
+                model = posterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
+            )
 
-        if (isFocused) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                        )
-                    ),
-                contentAlignment = Alignment.BottomStart
-            ) {
-                Text(
-                    text = cleanTitle,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(8.dp)
-                )
+            if (series.rating > 0) {
+                Surface(
+                    color = Color(0xD90B0E14),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = String.format(java.util.Locale.US, "★ %.1f", series.rating),
+                        color = SeriesTheme.PrimaryTeal,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .background(if (isFocused) SeriesTheme.PrimaryTeal else Color(0xFF151B26))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = cleanTitle,
+                color = if (isFocused) Color(0xFF080B10) else Color.White,
+                fontSize = 12.5.sp,
+                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 }

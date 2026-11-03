@@ -142,55 +142,89 @@ fun TimeshiftWelcomeStudioDialog(
 @Composable
 fun TopLeftZoomedPreviewPlayer(
     streamUrl: String,
+    liveAudioInjectorManager: com.eliteprime.app.player.LiveAudioInjectorManager? = null,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val previewPlayer = remember(context) {
-        ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
-            volume = 0f // MUTED: Secondary audio is managed exclusively by LiveAudioInjectorManager
+    val secondaryPlayer = liveAudioInjectorManager?.secondaryPlayerFlow?.collectAsState()?.value
+    val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+
+    DisposableEffect(liveAudioInjectorManager) {
+        onDispose {
+            playerViewRef?.let { view ->
+                liveAudioInjectorManager?.unbindPreviewPlayerView(view)
+            }
         }
     }
 
-    LaunchedEffect(streamUrl) {
-        previewPlayer.volume = 0f
-        if (streamUrl.isNotBlank() && !com.eliteprime.app.util.VpnSecurityGuard.isSecurityViolated(context)) {
-            previewPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
-            previewPlayer.prepare()
-            previewPlayer.play()
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { previewPlayer.release() }
-    }
-
+    // CRITICAL: .clip(RoundedCornerShape(8.dp)) applied FIRST before background/border to strictly mask overflow
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(Color.Black)
             .border(1.5.dp, Color(0xFF00E5FF), RoundedCornerShape(8.dp))
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = previewPlayer
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    // 2x scale (50% zoom) anchored to top-left corner with downward offset
-                    scaleX = 2.0f
-                    scaleY = 2.0f
-                    pivotX = 0f
-                    pivotY = 0f
-                    translationY = 58f
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        if (streamUrl.isNotBlank() && liveAudioInjectorManager != null) {
+            AndroidView(
+                factory = { ctx ->
+                    (android.view.LayoutInflater.from(ctx).inflate(com.eliteprime.app.R.layout.player_texture, null) as PlayerView).apply {
+                        useController = false
+                        setKeepContentOnPlayerReset(true)
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        // 2x scale (50% zoom) anchored to top-left corner with downward offset
+                        scaleX = 2.0f
+                        scaleY = 2.0f
+                        pivotX = 0f
+                        pivotY = 0f
+                        translationY = 58f
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        playerViewRef = this
+                        liveAudioInjectorManager.bindPreviewPlayerView(this)
+                    }
+                },
+                update = { view ->
+                    playerViewRef = view
+                    if (secondaryPlayer != null) {
+                        liveAudioInjectorManager.bindPreviewPlayerView(view)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "اختر قناة التعليق (beIN 1-4) لمعاينة ساعة المباراة ومزامنة الصوت والصورة معاً",
+                    color = Color(0xFFA0A5B5),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        if (activeHoldStatus != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp)
+                    .background(Color(0xE6000000), RoundedCornerShape(6.dp))
+                    .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = activeHoldStatus,
+                    color = Color(0xFF00E5FF),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
 
         if (streamUrl.isNotBlank()) {
             Box(
@@ -201,7 +235,7 @@ fun TopLeftZoomedPreviewPlayer(
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "ذاكرة مؤقتة (5 ثوانٍ)",
+                    text = "صوت + صورة التعليق متزامنان (RAM 30s)",
                     color = Color(0xFF00E5FF),
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold
@@ -218,12 +252,16 @@ fun MatchAudioSyncControllerOverlay(
     currentDelayMs: Long,
     onSourceSelected: (String) -> Unit,
     onDelayChanged: (Long) -> Unit,
+    onAdjustAudioSync: (Long) -> Unit = {},
+    onResetAudioSync: () -> Unit = {},
     onHoldPrimaryStream: (Long) -> Unit = {},
+    liveAudioInjectorManager: com.eliteprime.app.player.LiveAudioInjectorManager? = null,
     onApply: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
+    val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
 
     BackHandler {
         onClose()
@@ -273,17 +311,33 @@ fun MatchAudioSyncControllerOverlay(
                         modifier = Modifier.weight(0.6f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "MATCH AUDIO SYNC CONTROLLER",
-                            color = Color(0xFF00E5FF),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "MATCH AUDIO & VIDEO SYNC STUDIO",
+                                color = Color(0xFF00E5FF),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            if (activeHoldStatus != null) {
+                                Text(
+                                    text = activeHoldStatus,
+                                    color = Color.Yellow,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
 
                         // Audio Sources Chips (Top row - trap focus up)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusProperties { up = FocusRequester.Cancel },
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             sources.forEachIndexed { index, source ->
@@ -302,9 +356,7 @@ fun MatchAudioSyncControllerOverlay(
                                     isSelected = isSelected,
                                     focusRequester = req,
                                     onClick = { onSourceSelected(source.streamUrl) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .focusProperties { up = FocusRequester.Cancel }
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -318,21 +370,24 @@ fun MatchAudioSyncControllerOverlay(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val sign = if (currentDelayMs > 0) "+" else ""
                             Text(
-                                text = "${currentDelayMs / 1000f}s (Audio Delay)",
+                                text = "$sign${String.format(java.util.Locale.US, "%.2f", currentDelayMs / 1000f)}s (Sync Offset)",
                                 color = Color.White,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
                             val stepActions = listOf(
-                                "-5s" to { onDelayChanged(currentDelayMs - 5000) },
-                                "-1s" to { onDelayChanged(currentDelayMs - 1000) },
-                                "-0.5s" to { onDelayChanged(currentDelayMs - 500) },
-                                "0s" to { onDelayChanged(0L) },
-                                "+0.5s" to { onDelayChanged(currentDelayMs + 500) },
-                                "+1s" to { onDelayChanged(currentDelayMs + 1000) },
-                                "+5s" to { onDelayChanged(currentDelayMs + 5000) }
+                                "-5s" to { onAdjustAudioSync(-5000L) },
+                                "-1s" to { onAdjustAudioSync(-1000L) },
+                                "-0.5s" to { onAdjustAudioSync(-500L) },
+                                "-0.25s" to { onAdjustAudioSync(-250L) },
+                                "0s" to { onResetAudioSync() },
+                                "+0.25s" to { onAdjustAudioSync(+250L) },
+                                "+0.5s" to { onAdjustAudioSync(+500L) },
+                                "+1s" to { onAdjustAudioSync(+1000L) },
+                                "+5s" to { onAdjustAudioSync(+5000L) }
                             )
 
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -380,7 +435,9 @@ fun MatchAudioSyncControllerOverlay(
 
                         // Action Buttons (Bottom row - trap focus down)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusProperties { down = FocusRequester.Cancel },
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             var isApplyFocused by remember { mutableStateOf(false) }
@@ -396,7 +453,6 @@ fun MatchAudioSyncControllerOverlay(
                                     .weight(1f)
                                     .height(34.dp)
                                     .onFocusChanged { isApplyFocused = it.isFocused }
-                                    .focusProperties { down = FocusRequester.Cancel }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
@@ -421,7 +477,6 @@ fun MatchAudioSyncControllerOverlay(
                                     .weight(1f)
                                     .height(34.dp)
                                     .onFocusChanged { isCloseFocused = it.isFocused }
-                                    .focusProperties { down = FocusRequester.Cancel }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
@@ -435,7 +490,7 @@ fun MatchAudioSyncControllerOverlay(
                         }
                     }
 
-                    // RIGHT SIDE: PREVIEW PLAYER
+                    // RIGHT SIDE: ENLARGED ZOOMED PREVIEW PLAYER (40% WEIGHT)
                     Box(
                         modifier = Modifier
                             .weight(0.4f)
@@ -443,6 +498,7 @@ fun MatchAudioSyncControllerOverlay(
                     ) {
                         TopLeftZoomedPreviewPlayer(
                             streamUrl = currentSelectedUrl,
+                            liveAudioInjectorManager = liveAudioInjectorManager,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -460,7 +516,10 @@ fun MatchAudioSyncControllerDialog(
     currentDelayMs: Long,
     onSourceSelected: (String) -> Unit,
     onDelayChanged: (Long) -> Unit,
+    onAdjustAudioSync: (Long) -> Unit = {},
+    onResetAudioSync: () -> Unit = {},
     onHoldPrimaryStream: (Long) -> Unit = {},
+    liveAudioInjectorManager: com.eliteprime.app.player.LiveAudioInjectorManager? = null,
     onApply: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -471,7 +530,10 @@ fun MatchAudioSyncControllerDialog(
         currentDelayMs = currentDelayMs,
         onSourceSelected = onSourceSelected,
         onDelayChanged = onDelayChanged,
+        onAdjustAudioSync = onAdjustAudioSync,
+        onResetAudioSync = onResetAudioSync,
         onHoldPrimaryStream = onHoldPrimaryStream,
+        liveAudioInjectorManager = liveAudioInjectorManager,
         onApply = onApply,
         onClose = onClose,
         modifier = modifier

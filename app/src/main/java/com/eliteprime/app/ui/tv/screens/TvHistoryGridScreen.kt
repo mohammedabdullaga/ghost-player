@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +34,16 @@ fun TvHistoryGridScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val isLite = DeviceRenderProfile.isLiteMode()
+    val firstItemFocusRequester = remember { FocusRequester() }
+    var hasFocusedFirst by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.continueWatching.isNotEmpty()) {
+        if (uiState.continueWatching.isNotEmpty() && !hasFocusedFirst) {
+            hasFocusedFirst = true
+            kotlinx.coroutines.delay(50)
+            runCatching { firstItemFocusRequester.requestFocus() }
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -59,18 +71,23 @@ fun TvHistoryGridScreen(
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
-                        items(uiState.continueWatching) { history ->
-                            ContinueWatchingCard(
-                                history = history,
-                                onClick = {
-                                    if (history.type == "movie") {
-                                        onNavigateToMovieDetails(history.streamId)
-                                    } else {
-                                        val seriesId = history.seriesId ?: history.streamId
-                                        onNavigateToSeriesDetails(seriesId)
+                        items(uiState.continueWatching.size) { index ->
+                            val history = uiState.continueWatching[index]
+                            Box(
+                                modifier = if (index == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier
+                            ) {
+                                ContinueWatchingCard(
+                                    history = history,
+                                    onClick = {
+                                        if (history.type == "movie") {
+                                            onNavigateToMovieDetails(history.streamId)
+                                        } else {
+                                            val seriesId = history.seriesId ?: history.streamId
+                                            onNavigateToSeriesDetails(seriesId)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }

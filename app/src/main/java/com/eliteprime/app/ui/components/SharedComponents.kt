@@ -653,23 +653,23 @@ private fun VodPosterCardContent(
             }
         }
         
-        // 2. Title Card Area — fixed min height so all cards match, short titles center vertically
+        // 2. Title Card Area — always visible, high-contrast footer for clear readability on TV & Mobile
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 32.dp)
-                .background(Color(0xFF222222))
-                .padding(vertical = 4.dp, horizontal = 4.dp),
+                .heightIn(min = if (isTv) 46.dp else 40.dp)
+                .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26))
+                .padding(vertical = 6.dp, horizontal = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = name,
-                color = if (isFocused) Color.White else Color.White.copy(alpha = 0.9f),
-                fontSize = 10.sp,
-                fontWeight = if (isFocused) FontWeight.Black else FontWeight.Bold,
+                color = if (isFocused) Color(0xFF080B10) else Color.White,
+                fontSize = if (isTv) 13.sp else 12.sp,
+                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-                lineHeight = 12.sp,
+                lineHeight = if (isTv) 16.sp else 15.sp,
                 overflow = TextOverflow.Ellipsis
             )
         }

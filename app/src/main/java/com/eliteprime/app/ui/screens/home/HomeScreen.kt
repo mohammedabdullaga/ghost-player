@@ -179,7 +179,7 @@ fun HomeScreen(
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToSeries = onNavigateToSeries,
-            onNavigateToFavorites = { onNavigateToSearch() },
+            onNavigateToFavorites = onNavigateToFavorites,
             onNavigateToSearch = onNavigateToSearch,
             onNavigateToSettings = onNavigateToSettings,
             onNavigateToTrending = onNavigateToTrending,

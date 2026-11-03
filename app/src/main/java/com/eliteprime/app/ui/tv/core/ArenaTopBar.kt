@@ -150,16 +150,11 @@ fun TvNavTabItem(
         label = "neonUnderlineAnim"
     )
 
-    val baseModifier = modifier
+    val finalModifier = modifier
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .onFocusChanged { isFocused = it.isFocused }
         .clickable { onSelect() }
         .padding(horizontal = 10.dp, vertical = 6.dp)
-
-    val finalModifier = if (focusRequester != null) {
-        baseModifier.focusRequester(focusRequester)
-    } else {
-        baseModifier
-    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,

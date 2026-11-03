@@ -53,13 +53,20 @@ class TvLiteHubViewModel @Inject constructor(
     private val _isSyncing = MutableStateFlow(false)
     private val _syncMessage = MutableStateFlow<String?>(null)
 
+    private val _countsRefreshTrigger = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val countsFlow = _countsRefreshTrigger.mapLatest {
+        Triple(
+            boxStore.boxFor(LiveStream::class.java).count().toInt(),
+            boxStore.boxFor(Movie::class.java).count().toInt(),
+            boxStore.boxFor(Series::class.java).count().toInt()
+        )
+    }.flowOn(kotlinx.coroutines.Dispatchers.IO)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<LiteHubUiState> = combine(
-        combine(
-            boxStore.boxFor(LiveStream::class.java).query().build().flow().map { it.size },
-            boxStore.boxFor(Movie::class.java).query().build().flow().map { it.size },
-            boxStore.boxFor(Series::class.java).query().build().flow().map { it.size }
-        ) { live, movies, series -> Triple(live, movies, series) },
+        countsFlow,
         accountBox.query().equal(XtreamAccount_.isActive, true).build().flow().map { it.firstOrNull() },
         combine(
             _isSyncing,
@@ -96,7 +103,7 @@ class TvLiteHubViewModel @Inject constructor(
 
     fun reloadData(onFinished: ((Boolean) -> Unit)? = null) {
         if (_isSyncing.value) return
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _isSyncing.value = true
             var success = false
             try {
@@ -107,6 +114,7 @@ class TvLiteHubViewModel @Inject constructor(
                     onSeriesProgress = {}
                 )
                 preferenceRepository.setLastSyncTimestamp(System.currentTimeMillis())
+                _countsRefreshTrigger.value++
                 success = true
             } catch (e: Exception) {
                 success = false

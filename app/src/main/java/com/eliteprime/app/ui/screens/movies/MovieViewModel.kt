@@ -301,6 +301,9 @@ class MovieViewModel @Inject constructor(
     private val _movieCategories = MutableStateFlow<List<Category>>(emptyList())
     val movieCategories: StateFlow<List<Category>> = _movieCategories.asStateFlow()
 
+    private val _categoryCountsByRemoteId = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val categoryCountsByRemoteId: StateFlow<Map<String, Int>> = _categoryCountsByRemoteId.asStateFlow()
+
     fun loadMovieShelves(forceRefresh: Boolean = false) {
         if (!forceRefresh && _movieCategoryRows.value.isNotEmpty() && _movieCategories.value.isNotEmpty()) {
             Log.d("MovieVM", "loadMovieShelves: Using cached shelves (${_movieCategoryRows.value.size} categories)")
@@ -332,53 +335,66 @@ class MovieViewModel @Inject constructor(
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
 
-            // 4. Calculate content counts per category in 1 fast pass (~3ms)
-            val allMovies = runCatching { movieBox.all }.getOrDefault(emptyList())
-            val catCountMap = mutableMapOf<String, Int>()
-            for (m in allMovies) {
-                val catKey = m.remoteCategoryId?.lowercase()?.trim() ?: continue
-                catCountMap[catKey] = (catCountMap[catKey] ?: 0) + 1
+            // 4. Instant distinct index lookup instead of loading movieBox.all into RAM
+            val activeCatIds = runCatching {
+                movieBox.query().build().use { it.property(Movie_.remoteCategoryId).distinct().findStrings().toSet() }
+            }.getOrDefault(emptySet())
+
+            val nonEmptyCats = providerCats.filter { cat ->
+                activeCatIds.contains(cat.categoryId)
             }
+            val targetCategories = if (nonEmptyCats.isNotEmpty()) nonEmptyCats else providerCats
+            _movieCategories.value = targetCategories
 
-            // Emit ALL provider categories to باقات الأفلام INSTANTLY (< 5ms total!)
-            _movieCategories.value = providerCats
-            Log.d("MovieVM", "Emitted ${providerCats.size} categories to باقات الأفلام in ${System.currentTimeMillis() - startTime}ms")
-
-            // 5. Fast query for category rows
+            // 5. Fast query for category rows (capped at 25 shelves to keep UI and DB snappy)
             val rows = mutableListOf<MovieCategoryRow>()
-            for (cat in providerCats) {
-                val catKey = cat.categoryId.lowercase().trim()
-                val totalCount = catCountMap[catKey] ?: 0
-                val moviesInCat = runCatching {
-                    val qb = movieBox.query()
-                    qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                    qb.build().use { it.find(0, 20) }
-                }.getOrDefault(emptyList())
+            val countsMap = mutableMapOf<String, Int>()
+            for (cat in targetCategories) {
+                val count = runCatching {
+                    movieBox.query()
+                        .equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                        .build().use { it.count().toInt() }
+                }.getOrDefault(0)
+                countsMap[cat.categoryId] = count
 
-                if (moviesInCat.isNotEmpty()) {
-                    rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, totalCount.coerceAtLeast(moviesInCat.size), moviesInCat))
+                if (rows.size < 25 && count > 0) {
+                    val moviesInCat = runCatching {
+                        movieBox.query()
+                            .equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                            .build().use { it.find(0, 20) }
+                    }.getOrDefault(emptyList())
+
+                    if (moviesInCat.isNotEmpty()) {
+                        rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, count.coerceAtLeast(moviesInCat.size), moviesInCat))
+                    }
                 }
             }
 
+            _categoryCountsByRemoteId.value = countsMap
             _movieCategoryRows.value = rows
             Log.d("MovieVM", "All ${rows.size} category shelves completed in ${System.currentTimeMillis() - startTime}ms")
         }
     }
 
     fun getCategoryCount(catId: String): Int {
+        _categoryCountsByRemoteId.value[catId]?.let { return it }
         return runCatching {
-            val qb = movieBox.query()
-            qb.equal(Movie_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
-            qb.build().count().toInt()
+            movieBox.query()
+                .equal(Movie_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+                .build().use { it.count().toInt() }
         }.getOrDefault(0)
     }
 
     fun getMoviesForCategory(catId: String): List<Movie> {
         return runCatching {
-            val qb = movieBox.query()
-            qb.equal(Movie_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
-            qb.build().use { it.find(0, 500) }
+            movieBox.query()
+                .equal(Movie_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
+                .build().use { it.find(0, 500) }
         }.getOrDefault(emptyList())
+    }
+
+    suspend fun loadMoviesForCategory(catId: String): List<Movie> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        getMoviesForCategory(catId)
     }
 
     fun clearFocusedItem() {

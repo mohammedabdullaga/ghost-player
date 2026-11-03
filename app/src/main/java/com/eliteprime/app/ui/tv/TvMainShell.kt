@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,19 +61,20 @@ fun TvMainShell(
     val isLiteMode = DeviceRenderProfile.isLiteMode()
 
     // Screens that should have the Navbar available (In Lite Mode, NO shared navbar exists - true hub & spoke)
+    // Note: "home", "movies", "series", "trending" (My Area), and "search" render their own ArenaTopBar,
+    // and "settings" uses its own full-height dual-pane layout.
     val navBarRoutes = if (isLiteMode) {
         emptyList()
     } else {
         listOf(
-            "home", "sports", "live", "movies", "series", "search", "settings", 
-            "trending", "continue_watching", "downloads",
+            "sports", "live", "downloads",
             "movie_details/{id}", "series_details/{id}"
         )
     }
     val showNavBar = currentRoute in navBarRoutes && currentRoute != "home"
 
     // Screens that use the Cinematic (Collapsible) Navbar
-    val isCinematicRoute = currentRoute in listOf("movies", "series", "movie_details/{id}", "series_details/{id}")
+    val isCinematicRoute = currentRoute in listOf("movie_details/{id}", "series_details/{id}")
     
     // Advanced UI state: Collapsible Navbar control
     var isNavBarCollapsed by remember(currentRoute) { mutableStateOf(isCinematicRoute) }
@@ -88,7 +90,7 @@ fun TvMainShell(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(currentRoute) {
-        if (currentRoute == "home" || currentRoute == "live" || currentRoute == "login") {
+        if (currentRoute == "home" || currentRoute == "login") {
             delay(800)
             try { navHomeFocusRequester.requestFocus() } catch (e: Exception) {}
         }
@@ -97,24 +99,46 @@ fun TvMainShell(
     val mode by globalPlayerState.mode.collectAsStateWithLifecycle()
     val isFullScreen = mode == PlayerViewMode.FULLSCREEN
     val isPlayerRoute = currentRoute.startsWith("player/")
+    val isLiveRoute = currentRoute == "live"
 
     CompositionLocalProvider(LocalTvFocusManager provides isOverlayActive) {
         ElitPrimeTvTheme {
             Box(modifier = Modifier.fillMaxSize()) {
                 AppBackground(
                     modifier = Modifier.fillMaxSize(),
-                    isTransparent = isFullScreen && isPlayerRoute
+                    isTransparent = isFullScreen && (isPlayerRoute || isLiveRoute)
                 ) { }
 
-                GlobalPlayerHost(
-                    globalPlayerState = globalPlayerState,
-                    modifier = Modifier.fillMaxSize()
-                )
+                // 1a. TOP NAVBAR OVERLAY FOR LIVE TV (Placed first in Box for natural top-to-bottom focus order; hidden in fullscreen without resizing TvLiveTvScreen)
+                if (showNavBar && isLiveRoute) {
+                    TvTopNavBar(
+                        currentRoute = currentRoute,
+                        navHomeFocusRequester = navHomeFocusRequester,
+                        navSettingsFocusRequester = navSettingsFocusRequester,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .zIndex(if (isFullScreen) 0f else 2f)
+                            .graphicsLayer { alpha = if (isFullScreen) 0f else 1f }
+                            .focusProperties { canFocus = !isOverlayActive.value && !isFullScreen },
+                        onNavigate = { route ->
+                            if (currentRoute != route) {
+                                globalPlayerState.hide()
+                                playerEngine.stop()
+                                val defaultLanding = "home"
+                                navController.navigate(route) {
+                                    popUpTo(defaultLanding) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        }
+                    )
+                }
 
-                // 1. BASE SCREEN FLOW
+                // 1b. BASE SCREEN FLOW
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // STATIC NAVBAR (Only for HOME, LIVE, SEARCH, etc.)
-                    if (showNavBar && !isCinematicRoute) {
+                    // STATIC NAVBAR (For non-live routes)
+                    if (showNavBar && !isCinematicRoute && !isLiveRoute) {
                         TvTopNavBar(
                             currentRoute = currentRoute,
                             navHomeFocusRequester = navHomeFocusRequester,
@@ -281,6 +305,7 @@ private fun TvTopNavBar(
             .fillMaxWidth()
             .background(navBackground)
             .padding(horizontal = 48.dp, vertical = 12.dp)
+            .focusGroup()
     ) {
         Box(modifier = Modifier.align(Alignment.CenterStart)) {
             ArenaLiveLogo(textSize = 20.sp)

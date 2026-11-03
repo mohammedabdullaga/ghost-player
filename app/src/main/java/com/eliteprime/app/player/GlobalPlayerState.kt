@@ -28,7 +28,7 @@ class GlobalPlayerState @Inject constructor() {
     private val _previewBounds = MutableStateFlow<Rect?>(null)
     val previewBounds: StateFlow<Rect?> = _previewBounds.asStateFlow()
 
-    private val _useTransformHandoff = MutableStateFlow(true) 
+    private val _useTransformHandoff = MutableStateFlow(false) 
     val useTransformHandoff: StateFlow<Boolean> = _useTransformHandoff.asStateFlow()
 
     // TV & 4K STABILITY FIX: SurfaceView is always required for hardware decoding on Android TV.

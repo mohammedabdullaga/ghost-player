@@ -1,6 +1,7 @@
 package com.eliteprime.app.ui.tv.screens
 
 import android.app.Activity
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
@@ -8,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,14 +32,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -48,6 +54,7 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import androidx.compose.ui.unit.LayoutDirection
@@ -55,7 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
@@ -72,12 +82,20 @@ import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.EPGProgram
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.domain.model.VideoFormat
+import com.eliteprime.app.player.PlaybackState
 import com.eliteprime.app.player.PlayerStats
+import com.eliteprime.app.player.PlayerSurfaceResizeMode
+import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.AppBackground
 import com.eliteprime.app.ui.components.ArenaLiveThumbnailPlaceholder
 import com.eliteprime.app.ui.components.TvExitDialog
 import com.eliteprime.app.ui.screens.live.LiveViewModel
+import com.eliteprime.app.ui.screens.player.AspectRatio
+import com.eliteprime.app.ui.screens.player.DiagnosticsOverlay
+import com.eliteprime.app.ui.screens.player.MobilePlayerControls
+import com.eliteprime.app.ui.screens.player.PlayerContentType
+import com.eliteprime.app.ui.screens.player.PlayerTrackSelectionDialog
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.core.*
 import com.eliteprime.app.ui.util.FocusRestoration
@@ -86,9 +104,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.roundToInt
 
-private const val CATEGORIES_PANE_WEIGHT = 0.26f
-private const val CHANNELS_PANE_WEIGHT = 0.34f
+private const val CATEGORIES_PANE_WEIGHT = 0.276f
+private const val CHANNELS_PANE_WEIGHT = 0.324f
 private const val PREVIEW_PANE_WEIGHT = 0.40f
 
 private object LiveSpacing {
@@ -112,20 +131,28 @@ fun TvLiveTvScreen(
     val uiState by viewModel.uiState.collectAsState()
     val previewChannel by viewModel.previewChannel.collectAsState()
     val epgList by viewModel.currentEpg.collectAsState()
-    val videoFormat by viewModel.playerEngine.videoFormat.collectAsState()
-    val playerStats by viewModel.playerEngine.playerStats.collectAsState()
     val selectedReorderIds by viewModel.selectedReorderCategoryIds.collectAsState()
-    val vmLastFocusedCategoryId by viewModel.lastFocusedCategoryId.collectAsState()
-    val vmLastFocusedItemId by viewModel.lastFocusedItemId.collectAsState()
     val globalMode by viewModel.globalPlayerState.mode.collectAsState()
+    val resizeMode by viewModel.globalPlayerState.resizeMode.collectAsState()
+
+    val playbackState by viewModel.playerEngine.playbackState.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.playerEngine.isPlaying.collectAsStateWithLifecycle()
+    val isMuted by viewModel.playerEngine.isMuted.collectAsStateWithLifecycle()
+    val currentPosition by viewModel.playerEngine.currentPosition.collectAsStateWithLifecycle()
+    val duration by viewModel.playerEngine.duration.collectAsStateWithLifecycle()
+    val videoFormat by viewModel.playerEngine.videoFormat.collectAsStateWithLifecycle()
+    val playerStats by viewModel.playerEngine.playerStats.collectAsStateWithLifecycle()
+    val retryStatus by viewModel.playerEngine.retryStatus.collectAsStateWithLifecycle()
+    val audioTracks by viewModel.playerEngine.availableAudioTracks.collectAsStateWithLifecycle()
+    val subtitleTracks by viewModel.playerEngine.availableSubtitleTracks.collectAsStateWithLifecycle()
 
     var showAddGroupDialog by remember { mutableStateOf(false) }
     var newGroupName by remember { mutableStateOf("") }
     var selectedChannelForOptions by remember { mutableStateOf<LiveStream?>(null) }
     var selectedCategoryForOptions by remember { mutableStateOf<Category?>(null) }
 
-    var lastFocusedCategoryId by remember { mutableStateOf<Long?>(null) }
-    var lastFocusedChannelId by remember { mutableStateOf<Long?>(null) }
+    val lastFocusedCategoryIdRef = remember { object { var value: Long? = null } }
+    val lastFocusedChannelIdRef = remember { object { var value: Long? = null } }
     var searchText by remember { mutableStateOf(viewModel.searchQuery.value) }
 
     LaunchedEffect(searchText) { delay(300); viewModel.setSearchQuery(searchText) }
@@ -136,12 +163,32 @@ fun TvLiveTvScreen(
 
     val categoryFocusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
     val channelFocusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
-    val firstCategoryRequester = remember { FocusRequester() }
-    val firstChannelRequester = remember { FocusRequester() }
     val addGroupFocusRequester = remember { FocusRequester() }
+    val searchBarFocusRequester = remember { FocusRequester() }
+    val searchInputFocusRequester = remember { FocusRequester() }
     val fsButtonRequester = remember { FocusRequester() }
     val favButtonRequester = remember { FocusRequester() }
     val audioSyncButtonRequester = remember { FocusRequester() }
+    val fullscreenTrapFocusRequester = remember { FocusRequester() }
+
+    var activePane by remember { mutableStateOf("CHANNEL") }
+    var hasRequestedInitialFocus by remember { mutableStateOf(false) }
+
+    // Inline Fullscreen state: resizes the single persistent SurfaceView in-place (YouTube style)
+    // so the hardware decoder never disconnects/reconnects surfaces and TvLiveTvScreen never unmounts!
+    var isFullScreen by remember { mutableStateOf(false) }
+    var showFullscreenControls by remember { mutableStateOf(false) }
+    var showFullscreenDiagnostics by remember { mutableStateOf(false) }
+    var showFullscreenAudioDialog by remember { mutableStateOf(false) }
+    var showFullscreenSubtitleDialog by remember { mutableStateOf(false) }
+    var showTimeshiftWelcomeStudio by remember { mutableStateOf(false) }
+    var fullscreenInteractionTick by remember { mutableIntStateOf(0) }
+
+    var rootOffsetInWindow by remember { mutableStateOf(Offset.Zero) }
+    var previewLeftPx by remember { mutableIntStateOf(0) }
+    var previewTopPx by remember { mutableIntStateOf(0) }
+    var previewWidthPx by remember { mutableIntStateOf(0) }
+    var previewHeightPx by remember { mutableIntStateOf(0) }
 
     var showAudioSyncDialog by remember { mutableStateOf(false) }
     val commentarySources by viewModel.commentarySources.collectAsState()
@@ -150,15 +197,80 @@ fun TvLiveTvScreen(
     val audioDelayMs by viewModel.audioDelayMs.collectAsState()
     val isCommentaryInjecting by viewModel.isCommentaryInjecting.collectAsState()
 
-    val isAnyPopupOpen = showAddGroupDialog || selectedChannelForOptions != null || selectedCategoryForOptions != null || showAudioSyncDialog
+    val isAnyFullscreenDialogOpen = showAudioSyncDialog || showTimeshiftWelcomeStudio || showFullscreenAudioDialog || showFullscreenSubtitleDialog
+    val isAnyPopupOpen = showAddGroupDialog || selectedChannelForOptions != null || selectedCategoryForOptions != null || isAnyFullscreenDialogOpen
     val isLiteMode = DeviceRenderProfile.isLiteMode()
     var showExitDialog by remember { mutableStateOf(false) }
-    var isTransitioningToFullScreen by remember { mutableStateOf(false) }
+
+    val focusCategory: (Long?) -> Unit = { preferredCatId ->
+        val cats = uiState.categories
+        if (cats.isNotEmpty()) {
+            val targetId = preferredCatId
+                ?.takeIf { id -> cats.any { it.id == id } }
+                ?: uiState.selectedCategory?.id?.takeIf { id -> cats.any { it.id == id } }
+                ?: lastFocusedCategoryIdRef.value?.takeIf { id -> cats.any { it.id == id } }
+                ?: cats.first().id
+            val idx = cats.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
+            scope.launch {
+                val isVisible = categoryListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+                if (!isVisible) {
+                    runCatching { categoryListState.scrollToItem(idx) }
+                    delay(40)
+                }
+                val req = categoryFocusRequesters[targetId]
+                    ?: categoryListState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { info ->
+                        cats.getOrNull(info.index)?.let { categoryFocusRequesters[it.id] }
+                    }
+                runCatching { req?.requestFocus() }
+            }
+        }
+    }
+
+    val focusChannel: (Long?) -> Unit = { preferredChId ->
+        val chs = uiState.filteredChannels
+        if (chs.isNotEmpty()) {
+            val targetId = preferredChId
+                ?.takeIf { id -> chs.any { it.id == id } }
+                ?: lastFocusedChannelIdRef.value?.takeIf { id -> chs.any { it.id == id } }
+                ?: previewChannel?.id?.takeIf { id -> chs.any { it.id == id } }
+                ?: chs.first().id
+            val idx = chs.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
+            scope.launch {
+                val isVisible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+                if (!isVisible) {
+                    runCatching { channelListState.scrollToItem(idx) }
+                    delay(40)
+                }
+                val req = channelFocusRequesters[targetId]
+                    ?: channelListState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { info ->
+                        chs.getOrNull(info.index)?.let { channelFocusRequesters[it.id] }
+                    }
+                runCatching { req?.requestFocus() }
+            }
+        } else {
+            runCatching { searchBarFocusRequester.requestFocus() }
+        }
+    }
 
     val launchFullScreen: (LiveStream) -> Unit = { channel ->
-        isTransitioningToFullScreen = true
         viewModel.confirmChannel(channel)
-        onPlayChannel(channel)
+        if (previewChannel?.id != channel.id) {
+            viewModel.previewChannel(channel)
+        }
+        showFullscreenControls = false
+        isFullScreen = true
+        viewModel.globalPlayerState.enterFullScreen(viewModel.playerEngine)
+    }
+
+    val exitFullScreen: () -> Unit = {
+        showFullscreenControls = false
+        showFullscreenDiagnostics = false
+        showFullscreenAudioDialog = false
+        showFullscreenSubtitleDialog = false
+        showTimeshiftWelcomeStudio = false
+        isFullScreen = false
+        viewModel.globalPlayerState.enterPreview(viewModel.playerEngine)
+        viewModel.playerEngine.play()
     }
 
     val activity = LocalContext.current as? Activity
@@ -172,8 +284,61 @@ fun TvLiveTvScreen(
     }
 
     val focusManager = LocalTvFocusManager.current
-    LaunchedEffect(isAnyPopupOpen) {
-        focusManager.value = isAnyPopupOpen
+    LaunchedEffect(isAnyPopupOpen, isFullScreen) {
+        focusManager.value = isAnyPopupOpen || isFullScreen
+    }
+
+    // Initial focus when entering TvLiveTvScreen
+    LaunchedEffect(uiState.categories.size, uiState.filteredChannels.size) {
+        if (!hasRequestedInitialFocus && !isFullScreen && !isAnyPopupOpen) {
+            if (uiState.filteredChannels.isNotEmpty()) {
+                hasRequestedInitialFocus = true
+                val savedCatId = viewModel.lastFocusedCategoryId.value
+                if (savedCatId != null && uiState.selectedCategory?.id != savedCatId) {
+                    uiState.categories.find { it.id == savedCatId }?.let {
+                        viewModel.selectCategoryForRestore(it)
+                    }
+                }
+                delay(60)
+                focusChannel(viewModel.lastFocusedItemId.value ?: previewChannel?.id ?: uiState.filteredChannels.first().id)
+            } else if (uiState.categories.isNotEmpty() && !uiState.isLoading) {
+                hasRequestedInitialFocus = true
+                delay(60)
+                focusCategory(uiState.selectedCategory?.id ?: uiState.categories.first().id)
+            }
+        }
+    }
+
+    // Focus handling when transitioning into or out of inline Fullscreen
+    var wasFullScreen by remember { mutableStateOf(false) }
+    LaunchedEffect(isFullScreen) {
+        if (isFullScreen) {
+            wasFullScreen = true
+            delay(80)
+            if (!showFullscreenControls && !isAnyFullscreenDialogOpen) {
+                try { fullscreenTrapFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
+        } else if (wasFullScreen) {
+            wasFullScreen = false
+            delay(50)
+            focusChannel(previewChannel?.id ?: lastFocusedChannelIdRef.value ?: viewModel.lastFocusedItemId.value)
+        }
+    }
+
+    // Auto-hide fullscreen OSD after 5s of inactivity
+    LaunchedEffect(isFullScreen, showFullscreenControls, fullscreenInteractionTick, isCommentaryInjecting, isAnyFullscreenDialogOpen) {
+        if (isFullScreen && showFullscreenControls && !isCommentaryInjecting && !isAnyFullscreenDialogOpen) {
+            delay(5000)
+            showFullscreenControls = false
+        }
+    }
+
+    // Keep background key trap focused when fullscreen controls/dialogs close
+    LaunchedEffect(isFullScreen, showFullscreenControls, isAnyFullscreenDialogOpen) {
+        if (isFullScreen && !showFullscreenControls && !isAnyFullscreenDialogOpen) {
+            delay(80)
+            try { fullscreenTrapFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
     }
 
     LaunchedEffect(uiState.filteredChannels) {
@@ -183,115 +348,231 @@ fun TvLiveTvScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            focusManager.value = false 
-            if (viewModel.globalPlayerState.mode.value != PlayerViewMode.FULLSCREEN) {
-                viewModel.globalPlayerState.hide()
-                viewModel.playerEngine.stop()
+    // Observe the Activity lifecycle (not NavBackStackEntry) so backgrounding the app pauses cleanly
+    val activityLifecycleOwner = activity as? LifecycleOwner
+    if (activityLifecycleOwner != null) {
+        DisposableEffect(activityLifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        if (previewChannel != null && !viewModel.playerEngine.isPlaying.value) {
+                            viewModel.playerEngine.play()
+                        }
+                    }
+                    Lifecycle.Event.ON_STOP -> {
+                        if (activity.isInPictureInPictureMode != true) {
+                            viewModel.playerEngine.pause()
+                        }
+                    }
+                    else -> {}
+                }
+            }
+            activityLifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                activityLifecycleOwner.lifecycle.removeObserver(observer)
             }
         }
     }
 
+    DisposableEffect(Unit) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            focusManager.value = false
+            viewModel.globalPlayerState.hide()
+            viewModel.playerEngine.stop()
+        }
+    }
+
     BackHandler {
-        if (showAudioSyncDialog) {
-            showAudioSyncDialog = false
-        } else if (isAnyPopupOpen) {
-            showAddGroupDialog = false
-            selectedChannelForOptions = null
-            selectedCategoryForOptions = null
-        } else if (uiState.isCategoryReorderMode) {
-            viewModel.exitCategoryReorderMode()
-        } else if (uiState.isChannelReorderMode) {
-            viewModel.exitChannelReorderMode()
-        } else {
-            onBack()
-        }
-    }
-
-    LaunchedEffect(isAnyPopupOpen) {
-        if (!isAnyPopupOpen) {
-            try {
-                if (lastFocusedChannelId != null) {
-                    channelFocusRequesters[lastFocusedChannelId]?.requestFocus()
-                } else if (lastFocusedCategoryId != null) {
-                    categoryFocusRequesters[lastFocusedCategoryId]?.requestFocus()
+        when {
+            showAudioSyncDialog -> showAudioSyncDialog = false
+            showTimeshiftWelcomeStudio -> showTimeshiftWelcomeStudio = false
+            showFullscreenAudioDialog -> showFullscreenAudioDialog = false
+            showFullscreenSubtitleDialog -> showFullscreenSubtitleDialog = false
+            isFullScreen -> {
+                if (showFullscreenControls) {
+                    showFullscreenControls = false
+                } else {
+                    exitFullScreen()
                 }
-            } catch (_: Exception) {}
+            }
+            isAnyPopupOpen -> {
+                showAddGroupDialog = false
+                selectedChannelForOptions = null
+                selectedCategoryForOptions = null
+            }
+            uiState.isCategoryReorderMode -> viewModel.exitCategoryReorderMode()
+            uiState.isChannelReorderMode -> viewModel.exitChannelReorderMode()
+            else -> onBack()
         }
     }
 
-    // Restore focus on resume using ViewModel-backed state via shared utility
-    FocusRestoration(
-        targetCategoryId = vmLastFocusedCategoryId,
-        targetItemId = vmLastFocusedItemId,
-        selectedCategory = uiState.selectedCategory,
-        onSelectCategory = { catId ->
-            uiState.categories.find { it.id == catId }?.let { viewModel.selectCategoryForRestore(it) }
-        },
-        categoryListState = categoryListState,
-        itemListState = channelListState,
-        categoryFocusRequesters = categoryFocusRequesters,
-        itemFocusRequesters = channelFocusRequesters,
-        findItemIndex = { id -> uiState.filteredChannels.indexOfFirst { it.id == id } },
-        trigger = globalMode != PlayerViewMode.FULLSCREEN
-    )
+    var wasPopupOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isAnyPopupOpen) {
+        if (isAnyPopupOpen) {
+            wasPopupOpen = true
+        } else if (wasPopupOpen && !isFullScreen) {
+            wasPopupOpen = false
+            delay(40)
+            if (activePane == "CATEGORY") {
+                focusCategory(lastFocusedCategoryIdRef.value ?: uiState.selectedCategory?.id)
+            } else {
+                focusChannel(lastFocusedChannelIdRef.value ?: previewChannel?.id)
+            }
+        }
+    }
 
-    if (!isTransitioningToFullScreen) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0E14))
+            .onGloballyPositioned { coords ->
+                rootOffsetInWindow = coords.positionInWindow()
+            }
+    ) {
+        // --- LAYER 1: 3-PANE LIVE TV GUIDE (Kept mounted at fixed size when fullscreen so 0ms return & 0 recomposition) ---
         TvGlassPane(
-            modifier = Modifier.fillMaxSize(),
-            backgroundColor = Color.Transparent,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = if (isLiteMode) 0.dp else 60.dp)
+                .graphicsLayer { alpha = if (isFullScreen) 0f else 1f }
+                .focusProperties { canFocus = !isFullScreen && !isAnyPopupOpen },
+            backgroundColor = Color(0xFF0B0E14),
             borderColor = TvColors.GlassBorder,
             shape = RoundedCornerShape(LiveRadius.pane)
         ) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                // --- 1. CATEGORIES ---
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp)
+            ) {
+                // --- 1. MODERN CATEGORIES PANE ---
                 Column(
                     modifier = Modifier
                         .weight(if (uiState.isCategoryReorderMode) 0.45f else CATEGORIES_PANE_WEIGHT)
                         .fillMaxHeight()
-                        .background(Color.Black.copy(alpha = 0.25f))
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (uiState.isCategoryReorderMode) stringResource(R.string.group_reorder) else stringResource(R.string.generic_groups),
-                            color = TvColors.TextSecondary,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.5.sp
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF131926), Color(0xFF0E131D))
+                            )
                         )
+                        .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .background(Color.White.copy(alpha = 0.03f))
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0x1F00E5FF))
+                                    .border(1.dp, Color(0x4000E5FF), RoundedCornerShape(9.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FolderCopy,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00E5FF),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = if (uiState.isCategoryReorderMode) stringResource(R.string.group_reorder) else stringResource(R.string.generic_groups),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${uiState.categories.size} باقة",
+                                    color = Color(0xFF8A94A6),
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
 
                         if (!uiState.isCategoryReorderMode) {
                             var isAddFocused by remember { mutableStateOf(false) }
                             TvSurfaceCard(
                                 onClick = { showAddGroupDialog = true },
-                                modifier = Modifier.align(Alignment.CenterEnd).size(32.dp).focusRequester(addGroupFocusRequester).onFocusChanged { isAddFocused = it.isFocused },
-                                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                                colors = ClickableSurfaceDefaults.colors(containerColor = Color.White.copy(alpha = 0.1f), focusedContainerColor = Color.White)
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .focusRequester(addGroupFocusRequester)
+                                    .onFocusChanged {
+                                        isAddFocused = it.isFocused
+                                        if (it.isFocused) activePane = "CATEGORY"
+                                    }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (event.key) {
+                                            Key.DirectionDown -> {
+                                                focusCategory(lastFocusedCategoryIdRef.value ?: uiState.selectedCategory?.id)
+                                                true
+                                            }
+                                            Key.DirectionRight -> {
+                                                if (!isRtl) {
+                                                    runCatching { searchBarFocusRequester.requestFocus() }
+                                                    true
+                                                } else true
+                                            }
+                                            Key.DirectionLeft -> {
+                                                if (isRtl) {
+                                                    runCatching { searchBarFocusRequester.requestFocus() }
+                                                    true
+                                                } else true
+                                            }
+                                            else -> false
+                                        }
+                                    },
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                colors = ClickableSurfaceDefaults.colors(
+                                    containerColor = Color(0x1A00E5FF),
+                                    focusedContainerColor = Color(0xFF00E5FF)
+                                ),
+                                border = ClickableSurfaceDefaults.border(
+                                    border = Border(BorderStroke(1.dp, Color(0x4D00E5FF))),
+                                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
+                                )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = null,
-                                    tint = if (isAddFocused) Color.Black else Color(0xFF00E5FF),
+                                    tint = if (isAddFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
                                     modifier = Modifier.size(18.dp).align(Alignment.Center)
                                 )
                             }
                         }
                     }
-                    HorizontalDivider(color = TvColors.GlassBorder)
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 
                     LazyColumn(
                         state = categoryListState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         itemsIndexed(uiState.categories, key = { _, cat -> cat.id }) { index, category ->
-                            val requester = if (index == 0) firstCategoryRequester else categoryFocusRequesters.getOrPut(category.id) { FocusRequester() }
+                            val requester = remember(category.id) { FocusRequester() }
+                            DisposableEffect(category.id) {
+                                categoryFocusRequesters[category.id] = requester
+                                onDispose { categoryFocusRequesters.remove(category.id) }
+                            }
 
                             if (uiState.isCategoryReorderMode) {
                                 TvReorderCheckboxRow(
@@ -302,23 +583,47 @@ fun TvLiveTvScreen(
                                     onClick = { viewModel.toggleReorderSelection(category.id) }
                                 )
                             } else {
-                                LaunchedEffect(category.id) { viewModel.loadCategoryCount(category) }
                                 TvCategoryItem(
                                     category = category,
                                     count = uiState.categoryCounts[category.id],
                                     isSelected = category.id == uiState.selectedCategory?.id,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
                                         .focusRequester(requester)
-                                        .onFocusChanged { if (it.isFocused) {
-                                            lastFocusedCategoryId = category.id
-                                            lastFocusedChannelId = null
-                                            viewModel.recordFocusedCategory(category.id)
-                                        }}
-                                        .focusProperties {
-                                            if (index == 0) up = addGroupFocusRequester
+                                        .onFocusChanged {
+                                            if (it.isFocused) {
+                                                activePane = "CATEGORY"
+                                                lastFocusedCategoryIdRef.value = category.id
+                                                viewModel.recordFocusedCategory(category.id)
+                                            }
+                                        }
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            val towardsChannels = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                                            val towardsOuterEdge = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                                            when (event.key) {
+                                                towardsChannels -> {
+                                                    focusChannel(lastFocusedChannelIdRef.value ?: previewChannel?.id)
+                                                    true
+                                                }
+                                                towardsOuterEdge -> true
+                                                Key.DirectionUp -> {
+                                                    if (index == 0) {
+                                                        runCatching { addGroupFocusRequester.requestFocus() }
+                                                        true
+                                                    } else false
+                                                }
+                                                Key.DirectionDown -> {
+                                                    index == uiState.categories.lastIndex
+                                                }
+                                                else -> false
+                                            }
                                         },
                                     onClick = {
-                                        if (!isAnyPopupOpen) {
+                                        if (!isAnyPopupOpen && !isFullScreen) {
+                                            if (uiState.selectedCategory?.id != category.id) {
+                                                lastFocusedChannelIdRef.value = null
+                                            }
                                             viewModel.selectCategory(category)
                                             scope.launch { channelListState.scrollToItem(0) }
                                         }
@@ -375,116 +680,197 @@ fun TvLiveTvScreen(
                         }
                     }
                 } else {
-                    Spacer(modifier = Modifier.width(20.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
 
-                    // --- 2. CHANNELS ---
-                    Column(modifier = Modifier.weight(CHANNELS_PANE_WEIGHT).fillMaxHeight()) {
+                    // --- 2. MODERN CHANNELS PANE ---
+                    Column(
+                        modifier = Modifier
+                            .weight(CHANNELS_PANE_WEIGHT)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF131926), Color(0xFF0E131D))
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                    ) {
                         var isSearchFocused by remember { mutableStateOf(false) }
                         var isSearchEditing by remember { mutableStateOf(false) }
                         val keyboardController = LocalSoftwareKeyboardController.current
 
                         LaunchedEffect(isSearchEditing) {
-                            if (isSearchEditing) { delay(100); keyboardController?.show() }
+                            if (isSearchEditing) {
+                                delay(60)
+                                runCatching { searchInputFocusRequester.requestFocus() }
+                                delay(60)
+                                keyboardController?.show()
+                            } else {
+                                keyboardController?.hide()
+                            }
                         }
 
-                        Box(modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(60.dp)
+                                .background(Color.White.copy(alpha = 0.03f))
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (uiState.isChannelReorderMode) {
                                 Text(
                                     text = stringResource(R.string.channel_reorder).uppercase(),
-                                    color = TvColors.TextSecondary,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 11.sp,
-                                    letterSpacing = 1.5.sp
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    letterSpacing = 1.sp,
+                                    modifier = Modifier.align(Alignment.CenterStart)
                                 )
                             } else {
-                                BasicTextField(
-                                    value = searchText,
-                                    onValueChange = { searchText = it },
-                                    textStyle = TextStyle(color = Color.White, fontSize = 11.sp),
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 4.dp)
-                                        .height(40.dp)
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isSearchFocused) Color(0xFF1C2536) else Color(0xFF161D2B))
+                                        .focusRequester(searchBarFocusRequester)
                                         .onFocusChanged {
-                                            isSearchFocused = it.isFocused
-                                            if (!it.isFocused) isSearchEditing = false
+                                            isSearchFocused = it.isFocused || it.hasFocus
+                                            if (it.isFocused) activePane = "CHANNEL"
+                                            if (!it.hasFocus) isSearchEditing = false
                                         }
-                                        .onKeyEvent { keyEvent ->
-                                            if (isSearchFocused && !isSearchEditing) {
-                                                if (keyEvent.type == KeyEventType.KeyUp &&
-                                                    (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter)) {
-                                                    isSearchEditing = true
-                                                    return@onKeyEvent true
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            if (isSearchEditing) {
+                                                when (event.key) {
+                                                    Key.Back, Key.Escape, Key.DirectionDown -> {
+                                                        isSearchEditing = false
+                                                        focusChannel(lastFocusedChannelIdRef.value ?: previewChannel?.id)
+                                                        true
+                                                    }
+                                                    else -> false
+                                                }
+                                            } else {
+                                                val towardsCategories = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                                                val towardsPreview = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                                                when (event.key) {
+                                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                                        isSearchEditing = true
+                                                        true
+                                                    }
+                                                    Key.DirectionDown -> {
+                                                        focusChannel(lastFocusedChannelIdRef.value ?: previewChannel?.id)
+                                                        true
+                                                    }
+                                                    towardsCategories -> {
+                                                        runCatching { addGroupFocusRequester.requestFocus() }
+                                                        true
+                                                    }
+                                                    towardsPreview -> {
+                                                        if (previewChannel != null) {
+                                                            runCatching { fsButtonRequester.requestFocus() }
+                                                            true
+                                                        } else true
+                                                    }
+                                                    else -> false
                                                 }
                                             }
-                                            false
                                         }
+                                        .focusable()
                                         .border(
-                                            1.dp,
-                                            if (isSearchFocused) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.15f),
-                                            RoundedCornerShape(8.dp)
+                                            if (isSearchFocused) 1.5.dp else 1.dp,
+                                            if (isSearchFocused) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.12f),
+                                            RoundedCornerShape(12.dp)
                                         ),
-                                    decorationBox = { innerTextField ->
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                if (searchText.isEmpty()) {
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    BasicTextField(
+                                        value = searchText,
+                                        onValueChange = { searchText = it },
+                                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(searchInputFocusRequester)
+                                            .focusProperties { canFocus = isSearchEditing },
+                                        decorationBox = { innerTextField ->
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Search,
+                                                    null,
+                                                    tint = if (isSearchFocused) Color(0xFF00E5FF) else Color(0xFF8A94A6),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    if (searchText.isEmpty()) {
+                                                        Text(
+                                                            text = stringResource(R.string.nav_search) + "...",
+                                                            color = Color(0xFF8A94A6),
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    }
+                                                    innerTextField()
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .background(Color(0x1F00E5FF), RoundedCornerShape(8.dp))
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                ) {
                                                     Text(
-                                                        text = stringResource(R.string.nav_search) + "...",
-                                                        color = Color.White.copy(alpha = 0.35f),
-                                                        fontSize = 10.sp
+                                                        text = "${uiState.filteredChannels.size}",
+                                                        color = Color(0xFF00E5FF),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.ExtraBold
                                                     )
                                                 }
-                                                innerTextField()
                                             }
-                                            Icon(
-                                                Icons.Default.Search,
-                                                null,
-                                                tint = Color(0xFF00E5FF),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    },
-                                    readOnly = !isSearchEditing,
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(
-                                        hintLocales = LocaleList(Locale("ar"), Locale("en"))
+                                        },
+                                        readOnly = !isSearchEditing,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            hintLocales = LocaleList(Locale("ar"), Locale("en"))
+                                        )
                                     )
-                                )
+                                }
                             }
 
                             if (uiState.isChannelReorderMode) {
                                 var isDoneFocused by remember { mutableStateOf(false) }
                                 TvSurfaceCard(
                                     onClick = { viewModel.saveChannelOrder() },
-                                    modifier = Modifier.align(Alignment.CenterEnd).height(32.dp).onFocusChanged { isDoneFocused = it.isFocused },
-                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-                                    colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x3300E5FF), focusedContainerColor = Color.White),
+                                    modifier = Modifier.align(Alignment.CenterEnd).height(34.dp).onFocusChanged { isDoneFocused = it.isFocused },
+                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                    colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x3300E5FF), focusedContainerColor = Color(0xFF00E5FF)),
                                     border = ClickableSurfaceDefaults.border(
                                         focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                                        border = Border(BorderStroke(2.dp, Color(0xFF00E5FF)))
+                                        border = Border(BorderStroke(1.5.dp, Color(0xFF00E5FF)))
                                     )
                                 ) {
                                     Box(modifier = Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                        Text(stringResource(R.string.generic_done), color = if (isDoneFocused) Color.Black else Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                                        Text(stringResource(R.string.generic_done), color = if (isDoneFocused) Color.Black else Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp))
                                     }
                                 }
                             }
                         }
-                        HorizontalDivider(color = TvColors.GlassBorder)
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 
                         LazyColumn(
                             state = channelListState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             itemsIndexed(uiState.filteredChannels, key = { _, c -> c.id }) { index, channel ->
-                                val requester = if (index == 0) firstChannelRequester else channelFocusRequesters.getOrPut(channel.id) { FocusRequester() }
+                                val requester = remember(channel.id) { FocusRequester() }
+                                DisposableEffect(channel.id) {
+                                    channelFocusRequesters[channel.id] = requester
+                                    onDispose { channelFocusRequesters.remove(channel.id) }
+                                }
 
                                 if (uiState.isChannelReorderMode) {
                                     TvReorderRow(
@@ -495,18 +881,47 @@ fun TvLiveTvScreen(
                                 } else {
                                     TvChannelItem(
                                         channel = channel,
+                                        channelNumber = index + 1,
                                         isSelected = previewChannel?.id == channel.id,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
                                             .focusRequester(requester)
-                                            .onFocusChanged { if (it.isFocused) {
-                                                lastFocusedChannelId = channel.id
-                                                viewModel.recordFocusedItem(channel.id)
-                                            } }
-                                            .focusProperties {
-                                                if (isRtl) left = fsButtonRequester else right = fsButtonRequester
+                                            .onFocusChanged {
+                                                if (it.isFocused) {
+                                                    activePane = "CHANNEL"
+                                                    lastFocusedChannelIdRef.value = channel.id
+                                                    viewModel.recordFocusedItem(channel.id)
+                                                }
+                                            }
+                                            .onPreviewKeyEvent { event ->
+                                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                val towardsCategories = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                                                val towardsPreview = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                                                when (event.key) {
+                                                    towardsCategories -> {
+                                                        focusCategory(uiState.selectedCategory?.id ?: lastFocusedCategoryIdRef.value)
+                                                        true
+                                                    }
+                                                    towardsPreview -> {
+                                                        if (previewChannel != null) {
+                                                            runCatching { fsButtonRequester.requestFocus() }
+                                                        }
+                                                        true
+                                                    }
+                                                    Key.DirectionUp -> {
+                                                        if (index == 0) {
+                                                            runCatching { searchBarFocusRequester.requestFocus() }
+                                                            true
+                                                        } else false
+                                                    }
+                                                    Key.DirectionDown -> {
+                                                        index == uiState.filteredChannels.lastIndex
+                                                    }
+                                                    else -> false
+                                                }
                                             },
                                         onClick = {
-                                            if (!isAnyPopupOpen && !isTransitioningToFullScreen) {
+                                            if (!isAnyPopupOpen && !isFullScreen) {
                                                 if (previewChannel?.id == channel.id) {
                                                     launchFullScreen(channel)
                                                 } else {
@@ -521,7 +936,7 @@ fun TvLiveTvScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
 
                     // --- 3. PREVIEW & EPG ---
                     Column(modifier = Modifier.weight(PREVIEW_PANE_WEIGHT).fillMaxHeight()) {
@@ -533,32 +948,31 @@ fun TvLiveTvScreen(
                                 .border(1.dp, Color(0x3300E5FF), RoundedCornerShape(14.dp))
                                 .background(Color.Black)
                                 .onGloballyPositioned { coords ->
-                                    viewModel.globalPlayerState.updatePreviewBounds(coords.boundsInRoot())
+                                    val pos = coords.positionInWindow()
+                                    val size = coords.size
+                                    if (size.width > 0 && size.height > 0) {
+                                        previewLeftPx = (pos.x - rootOffsetInWindow.x).roundToInt()
+                                        previewTopPx = (pos.y - rootOffsetInWindow.y).roundToInt()
+                                        previewWidthPx = size.width
+                                        previewHeightPx = size.height
+                                    }
                                 }
                         ) {
-                            if (previewChannel != null) {
-                                LaunchedEffect(previewChannel) {
-                                    viewModel.globalPlayerState.enterPreview(viewModel.playerEngine)
-                                }
-
-                                if (globalMode != PlayerViewMode.FULLSCREEN) {
-                                    PlayerRenderView(
-                                        playerEngine = viewModel.playerEngine,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            } else {
+                            if (previewChannel == null) {
                                 Icon(Icons.Default.PlayCircle, null, modifier = Modifier.align(Alignment.Center).size(48.dp), tint = TvColors.TextTertiary)
                             }
                         }
 
                         if (previewChannel != null) {
-                            TvStreamInfoCard(videoFormat, playerStats, previewChannel)
+                            TvStreamInfoCard(viewModel.playerEngine, previewChannel)
                             
                             TvPreviewActionButtons(
                                 isFavorite = previewChannel?.isFavorite == true,
                                 fsFocusRequester = fsButtonRequester,
                                 favFocusRequester = favButtonRequester,
+                                onNavigateBackToChannels = {
+                                    focusChannel(lastFocusedChannelIdRef.value ?: previewChannel?.id)
+                                },
                                 onFullScreen = {
                                     previewChannel?.let { launchFullScreen(it) }
                                 },
@@ -583,10 +997,256 @@ fun TvLiveTvScreen(
                 }
             }
         }
+
+        // --- LAYER 2: SINGLE PERSISTENT HARDWARE VIDEO SURFACE (Resizes between 16:9 Preview and Fullscreen without detaching SurfaceView!) ---
+        if (previewChannel != null) {
+            LaunchedEffect(previewChannel, isFullScreen) {
+                if (isFullScreen) {
+                    viewModel.globalPlayerState.enterFullScreen(viewModel.playerEngine)
+                } else {
+                    viewModel.globalPlayerState.enterPreview(viewModel.playerEngine)
+                }
+            }
+
+            val density = LocalDensity.current
+            val showInlinePreview = !isFullScreen && !uiState.isCategoryReorderMode && previewWidthPx > 0 && previewHeightPx > 0
+            val videoContainerModifier = when {
+                isFullScreen -> Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                showInlinePreview -> with(density) {
+                    val insetPx = 1.dp.roundToPx()
+                    Modifier
+                        .offset { IntOffset(previewLeftPx + insetPx, previewTopPx + insetPx) }
+                        .size(
+                            (previewWidthPx - insetPx * 2).coerceAtLeast(1).toDp(),
+                            (previewHeightPx - insetPx * 2).coerceAtLeast(1).toDp()
+                        )
+                        .clip(RoundedCornerShape(13.dp))
+                }
+                else -> Modifier.size(0.dp)
+            }
+
+            Box(modifier = videoContainerModifier) {
+                PlayerRenderView(
+                    playerEngine = viewModel.playerEngine,
+                    globalPlayerState = null,
+                    resizeMode = if (isFullScreen) resizeMode else PlayerSurfaceResizeMode.FIT,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Inline preview buffering indicator
+                if (!isFullScreen && playbackState == PlaybackState.BUFFERING) {
+                    CircularProgressIndicator(
+                        color = Color(0xFF00E5FF),
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.align(Alignment.Center).size(28.dp)
+                    )
+                }
+            }
+        }
+
+        // --- LAYER 3: FULLSCREEN OSD & CONTROLS OVERLAY ---
+        if (isFullScreen && previewChannel != null) {
+            val aspectRatioLabel = when (resizeMode) {
+                PlayerSurfaceResizeMode.FIT -> AspectRatio.FIT.modeName
+                PlayerSurfaceResizeMode.FILL -> AspectRatio.FILL.modeName
+                PlayerSurfaceResizeMode.ZOOM -> AspectRatio.ZOOM.modeName
+                PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatio.MATCH_PARENT.modeName
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            fullscreenInteractionTick++
+                            when (event.key) {
+                                Key.ChannelUp, Key.PageUp -> {
+                                    viewModel.switchChannelRelative(1)
+                                    return@onPreviewKeyEvent true
+                                }
+                                Key.ChannelDown, Key.PageDown -> {
+                                    viewModel.switchChannelRelative(-1)
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                        }
+                        false
+                    }
+            ) {
+                // Background Key Trap when fullscreen OSD and dialogs are hidden
+                if (!showFullscreenControls && !isAnyFullscreenDialogOpen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .focusRequester(fullscreenTrapFocusRequester)
+                            .focusable()
+                            .onKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown) {
+                                    when (event.key) {
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight -> {
+                                            showFullscreenControls = true
+                                            fullscreenInteractionTick++
+                                            true
+                                        }
+                                        Key.DirectionUp, Key.ChannelUp, Key.PageUp -> {
+                                            viewModel.switchChannelRelative(1)
+                                            true
+                                        }
+                                        Key.DirectionDown, Key.ChannelDown, Key.PageDown -> {
+                                            viewModel.switchChannelRelative(-1)
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                } else false
+                            }
+                    )
+                }
+
+                MobilePlayerControls(
+                    isControlsVisible = showFullscreenControls && !isAnyFullscreenDialogOpen,
+                    title = previewChannel?.name ?: "",
+                    isPlaying = isPlaying,
+                    isMuted = isMuted,
+                    aspectRatioLabel = aspectRatioLabel,
+                    currentPosition = currentPosition,
+                    duration = duration,
+                    subtitleTrackCount = subtitleTracks.size,
+                    audioTrackCount = audioTracks.size,
+                    onClose = exitFullScreen,
+                    onTogglePlayPause = {
+                        if (isPlaying) viewModel.playerEngine.pause() else viewModel.playerEngine.play()
+                    },
+                    onToggleMute = { viewModel.playerEngine.toggleMute() },
+                    onSeekBackward = {},
+                    onSeekForward = {},
+                    onSeekToPosition = {},
+                    onOpenSubtitleTracks = { showFullscreenSubtitleDialog = true },
+                    onOpenAudioTracks = { showFullscreenAudioDialog = true },
+                    onOpenAudioSync = { showTimeshiftWelcomeStudio = true },
+                    onToggleAspectRatio = { viewModel.toggleAspectRatio() },
+                    onEnterPiP = {},
+                    onToggleVisibility = {
+                        showFullscreenControls = !showFullscreenControls
+                        fullscreenInteractionTick++
+                    },
+                    onToggleDiagnostics = { showFullscreenDiagnostics = !showFullscreenDiagnostics },
+                    onInteraction = { fullscreenInteractionTick++ },
+                    contentType = PlayerContentType.LIVE_TV,
+                    hasNextEpisode = uiState.filteredChannels.size > 1,
+                    hasPreviousEpisode = uiState.filteredChannels.size > 1,
+                    onNextEpisode = { viewModel.switchChannelRelative(1) },
+                    onPreviousEpisode = { viewModel.switchChannelRelative(-1) },
+                    channelLogoUrl = previewChannel?.streamIcon,
+                    videoFormat = videoFormat,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (showFullscreenDiagnostics) {
+                    DiagnosticsOverlay(
+                        stats = playerStats,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 20.dp)
+                    )
+                }
+
+                val currentRetry = retryStatus
+                if (playbackState == PlaybackState.BUFFERING) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                        if (currentRetry != null) {
+                            Text(
+                                text = "جاري إعادة الاتصال... (${currentRetry.attempt}/${currentRetry.maxAttempts})",
+                                color = Color(0xFF00E5FF),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                if (playbackState == PlaybackState.ERROR) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .background(Color(0xCC000000), shape = RoundedCornerShape(12.dp))
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Error",
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.player_error_title),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Button(
+                            onClick = { viewModel.retryPlayback() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(text = stringResource(R.string.player_retry), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
     }
-}
 
     // --- DIALOGS ---
+
+    if (showTimeshiftWelcomeStudio) {
+        TimeshiftWelcomeStudioDialog(
+            onReady = {
+                showTimeshiftWelcomeStudio = false
+                showAudioSyncDialog = true
+            },
+            onDismiss = {
+                showTimeshiftWelcomeStudio = false
+            }
+        )
+    }
+
+    if (showFullscreenAudioDialog) {
+        PlayerTrackSelectionDialog(
+            title = stringResource(R.string.player_audio).uppercase(),
+            icon = Icons.Default.Audiotrack,
+            tracks = audioTracks,
+            onTrackSelected = { viewModel.playerEngine.selectAudioTrack(it.id) },
+            onDismissRequest = { showFullscreenAudioDialog = false }
+        )
+    }
+
+    if (showFullscreenSubtitleDialog) {
+        val subOptions = listOf(
+            PlayerTrack(
+                id = "none",
+                label = stringResource(R.string.generic_done).uppercase(),
+                isSelected = !subtitleTracks.any { it.isSelected }
+            )
+        ) + subtitleTracks
+        PlayerTrackSelectionDialog(
+            title = stringResource(R.string.player_subs).uppercase(),
+            icon = Icons.Default.Subtitles,
+            tracks = subOptions,
+            onTrackSelected = {
+                if (it.id == "none") viewModel.playerEngine.selectSubtitleTrack(null)
+                else viewModel.playerEngine.selectSubtitleTrack(it.id)
+            },
+            onDismissRequest = { showFullscreenSubtitleDialog = false }
+        )
+    }
 
     if (showAudioSyncDialog) {
         MatchAudioSyncControllerDialog(
@@ -595,7 +1255,10 @@ fun TvLiveTvScreen(
             currentDelayMs = audioDelayMs,
             onSourceSelected = { viewModel.switchAudioSource(it) },
             onDelayChanged = { viewModel.setAudioDelay(it) },
+            onAdjustAudioSync = { viewModel.adjustAudioSync(it) },
+            onResetAudioSync = { viewModel.resetAudioSync() },
             onHoldPrimaryStream = { viewModel.holdPrimaryStream(it) },
+            liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
             onApply = { showAudioSyncDialog = false },
             onClose = { showAudioSyncDialog = false }
         )
@@ -873,62 +1536,104 @@ private fun TvCategoryItem(
     var isFocused by remember { mutableStateOf(false) }
     val isLite = DeviceRenderProfile.isLiteMode()
 
+    val containerBg = when {
+        isFocused -> Color(0x2E00E5FF)
+        isSelected -> Color(0x1A00E5FF)
+        else -> Color(0x0AFFFFFF)
+    }
+
     TvSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(50.dp)
             .onFocusChanged { isFocused = it.isFocused },
         scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.02f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent, 
-            focusedContainerColor = Color.Transparent,
-            pressedContainerColor = Color.White.copy(alpha = 0.1f)
+            containerColor = containerBg,
+            focusedContainerColor = Color(0x2E00E5FF),
+            pressedContainerColor = Color(0x3D00E5FF)
         ),
         border = ClickableSurfaceDefaults.border(
-            border = Border.None, 
-            focusedBorder = Border(BorderStroke(1.5.dp, Color(0xFF00E5FF)))
+            border = if (isSelected) {
+                Border(BorderStroke(1.dp, Color(0x6600E5FF)))
+            } else {
+                Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)))
+            },
+            focusedBorder = Border(BorderStroke(2.dp, Color(0xFF00E5FF)))
         )
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Active / Focus Accent Indicator
             Box(
                 modifier = Modifier
-                    .fillMaxHeight(0.6f)
-                    .width(3.dp)
-                    .background(if (isSelected) Color(0xFF00E5FF) else Color.Transparent, RoundedCornerShape(2.dp))
+                    .height(22.dp)
+                    .width(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        when {
+                            isFocused -> Color(0xFF00E5FF)
+                            isSelected -> Color(0xFF00D2C4)
+                            else -> Color.White.copy(alpha = 0.14f)
+                        }
+                    )
             )
-            Spacer(modifier = Modifier.width(2.dp))
+
+            Spacer(modifier = Modifier.width(10.dp))
+
             Text(
                 text = category.categoryName,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = if (isFocused) FontWeight.Black else FontWeight.Bold,
+                color = when {
+                    isFocused -> Color.White
+                    isSelected -> Color(0xFF00E5FF)
+                    else -> Color(0xFFE2E8F0)
+                },
+                fontSize = if (isFocused) 14.5.sp else 13.5.sp,
+                fontWeight = when {
+                    isFocused -> FontWeight.ExtraBold
+                    isSelected -> FontWeight.Bold
+                    else -> FontWeight.SemiBold
+                },
                 maxLines = 1,
                 overflow = if (isFocused) TextOverflow.Clip else TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
             )
-            if (count != null) {
+
+            if (count != null && count > 0) {
+                Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .background(Color(0x2200E5FF), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .background(
+                            color = when {
+                                isFocused -> Color(0xFF00E5FF)
+                                isSelected -> Color(0x2E00E5FF)
+                                else -> Color(0x14FFFFFF)
+                            },
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = count.toString(),
-                        color = Color(0xFF00E5FF),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        color = when {
+                            isFocused -> Color(0xFF080B10)
+                            isSelected -> Color(0xFF00E5FF)
+                            else -> Color(0xFF94A3B8)
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
-                Spacer(modifier = Modifier.width(4.dp))
             }
         }
     }
@@ -937,78 +1642,169 @@ private fun TvCategoryItem(
 @Composable
 private fun TvChannelItem(
     channel: LiveStream,
+    channelNumber: Int = 0,
     isSelected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val layoutDirection = LocalLayoutDirection.current
     val isLite = DeviceRenderProfile.isLiteMode()
+
+    val containerBg = when {
+        isFocused -> Color(0x2E00E5FF)
+        isSelected -> Color(0x1A00E5FF)
+        else -> Color(0x0BFFFFFF)
+    }
 
     TvSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
-            .height(52.dp)
+            .height(58.dp)
             .onFocusChanged { isFocused = it.isFocused },
         scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.02f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(13.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            focusedContainerColor = Color.Transparent,
-            pressedContainerColor = Color.White.copy(alpha = 0.1f)
+            containerColor = containerBg,
+            focusedContainerColor = Color(0x2E00E5FF),
+            pressedContainerColor = Color(0x3D00E5FF)
         ),
         border = ClickableSurfaceDefaults.border(
-            border = Border.None,
-            focusedBorder = Border(BorderStroke(1.5.dp, Color(0xFF00E5FF)))
+            border = if (isSelected) {
+                Border(BorderStroke(1.dp, Color(0x7700E5FF)))
+            } else {
+                Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)))
+            },
+            focusedBorder = Border(BorderStroke(2.dp, Color(0xFF00E5FF)))
         )
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Active / Focus Accent Bar
             Box(
                 modifier = Modifier
-                    .fillMaxHeight(0.6f)
+                    .height(26.dp)
                     .width(3.dp)
-                    .background(if (isSelected) Color(0xFF00E5FF) else Color.Transparent, RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        when {
+                            isFocused -> Color(0xFF00E5FF)
+                            isSelected -> Color(0xFF00D2C4)
+                            else -> Color.Transparent
+                        }
+                    )
             )
-            Spacer(modifier = Modifier.width(2.dp))
-            Box(modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
-                SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(channel.streamIcon)
-                        .size(Size(100, 100))
-                        .precision(Precision.INEXACT)
-                        .build(),
-                    contentDescription = null, 
-                    modifier = Modifier.fillMaxSize().padding(4.dp),
-                    contentScale = ContentScale.Fit,
-                    loading = {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.6f), contentScale = ContentScale.Fit)
-                        }
+
+            if (channelNumber > 0) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = java.lang.String.format(java.util.Locale.US, "%02d", channelNumber),
+                    color = when {
+                        isFocused || isSelected -> Color(0xFF00E5FF)
+                        else -> Color(0xFF64748B)
                     },
-                    error = {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.6f), contentScale = ContentScale.Fit)
-                        }
-                    }
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
+
+            Spacer(modifier = Modifier.width(5.dp))
+
+            // Modern Channel Logo Box
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFF182030))
+                    .border(
+                        1.dp,
+                        if (isFocused || isSelected) Color(0x5500E5FF) else Color.White.copy(alpha = 0.10f),
+                        RoundedCornerShape(9.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                val context = LocalContext.current
+                val imageRequest = remember(channel.streamIcon) {
+                    ImageRequest.Builder(context)
+                        .data(channel.streamIcon)
+                        .size(Size(120, 120))
+                        .precision(Precision.INEXACT)
+                        .build()
+                }
+                val fallbackPainter = painterResource(id = R.drawable.app_logo)
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                    contentScale = ContentScale.Fit,
+                    placeholder = fallbackPainter,
+                    error = fallbackPainter,
+                    fallback = fallbackPainter
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
             Text(
                 text = channel.name,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = if (isFocused) FontWeight.Black else FontWeight.Bold,
+                color = when {
+                    isFocused -> Color.White
+                    isSelected -> Color(0xFF00E5FF)
+                    else -> Color(0xFFE2E8F0)
+                },
+                fontSize = if (isFocused) 14.sp else 13.5.sp,
+                fontWeight = when {
+                    isFocused -> FontWeight.ExtraBold
+                    isSelected -> FontWeight.Bold
+                    else -> FontWeight.SemiBold
+                },
                 maxLines = 1,
                 overflow = if (isFocused) TextOverflow.Clip else TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
             )
+
+            if (channel.isFavorite) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = null,
+                    tint = Color(0xFFFFC107),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            if (isSelected) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .background(
+                            color = if (isFocused) Color(0xFF00E5FF) else Color(0x2900E5FF),
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                        .border(
+                            1.dp,
+                            Color(0x8000E5FF),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "LIVE",
+                        color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+            }
         }
     }
 }
@@ -1229,7 +2025,9 @@ private fun TvEpgItem(program: EPGProgram) {
 }
 
 @Composable
-private fun TvStreamInfoCard(format: VideoFormat, stats: PlayerStats, previewChannel: LiveStream? = null) {
+private fun TvStreamInfoCard(playerEngine: com.eliteprime.app.player.PlayerEngine, previewChannel: LiveStream? = null) {
+    val format by playerEngine.videoFormat.collectAsState()
+    val stats by playerEngine.playerStats.collectAsState()
     val width = if (format.width > 0) format.width else stats.width
     val height = if (format.height > 0) format.height else stats.height
     val resText = if (width > 0 && height > 0) {
@@ -1354,6 +2152,7 @@ private fun TvPreviewActionButtons(
     isFavorite: Boolean,
     fsFocusRequester: FocusRequester,
     favFocusRequester: FocusRequester,
+    onNavigateBackToChannels: () -> Unit,
     onFullScreen: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
@@ -1373,8 +2172,22 @@ private fun TvPreviewActionButtons(
                 .height(36.dp)
                 .focusRequester(fsFocusRequester)
                 .onFocusChanged { isFsFocused = it.isFocused }
-                .focusProperties {
-                    if (isRtl) left = favFocusRequester else right = favFocusRequester
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val towardsFav = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                    val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                    when (event.key) {
+                        towardsFav -> {
+                            runCatching { favFocusRequester.requestFocus() }
+                            true
+                        }
+                        towardsChannels -> {
+                            onNavigateBackToChannels()
+                            true
+                        }
+                        Key.DirectionDown -> true
+                        else -> false
+                    }
                 },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             colors = ClickableSurfaceDefaults.colors(
@@ -1415,8 +2228,19 @@ private fun TvPreviewActionButtons(
                 .height(36.dp)
                 .focusRequester(favFocusRequester)
                 .onFocusChanged { isFavFocused = it.isFocused }
-                .focusProperties {
-                    if (isRtl) right = fsFocusRequester else left = favFocusRequester
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val towardsFs = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                    val towardsOuterEdge = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                    when (event.key) {
+                        towardsFs -> {
+                            runCatching { fsFocusRequester.requestFocus() }
+                            true
+                        }
+                        towardsOuterEdge -> true
+                        Key.DirectionDown -> true
+                        else -> false
+                    }
                 },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             colors = ClickableSurfaceDefaults.colors(

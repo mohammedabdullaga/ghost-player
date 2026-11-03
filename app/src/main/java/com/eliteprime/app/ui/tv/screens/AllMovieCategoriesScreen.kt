@@ -24,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,6 +57,21 @@ fun AllMovieCategoriesScreen(
     BackHandler { onBack() }
 
     val categories by viewModel.movieCategories.collectAsState()
+    val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
+    val firstItemFocusRequester = remember { FocusRequester() }
+    var hasFocusedFirst by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadMovieShelves()
+    }
+
+    LaunchedEffect(categories.isNotEmpty()) {
+        if (categories.isNotEmpty() && !hasFocusedFirst) {
+            hasFocusedFirst = true
+            kotlinx.coroutines.delay(50)
+            runCatching { firstItemFocusRequester.requestFocus() }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -123,14 +140,13 @@ fun AllMovieCategoriesScreen(
                 contentPadding = PaddingValues(bottom = 36.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                itemsIndexed(categories, key = { _, cat -> cat.id }) { _, category ->
-                    val count = remember(category.categoryId) {
-                        viewModel.getCategoryCount(category.categoryId)
-                    }
+                itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
+                    val count = categoryCounts[category.categoryId] ?: 0
 
                     AllCategoryGridCard(
                         categoryName = category.categoryName,
                         movieCount = count,
+                        modifier = if (index == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
                         onClick = {
                             onCategoryClick(category.categoryId, category.categoryName)
                         }
@@ -145,6 +161,7 @@ fun AllMovieCategoriesScreen(
 private fun AllCategoryGridCard(
     categoryName: String,
     movieCount: Int,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -156,7 +173,7 @@ private fun AllCategoryGridCard(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(88.dp)
             .graphicsLayer {

@@ -85,15 +85,21 @@ private object ArenaTheme {
     val TopBarFrosted = Color(0xF00B0E14)       // Scrolled Frosted Glass
 }
 
+private val REGEX_PREFIX_CODE = Regex("^[A-Z0-9]{2,5}(-[A-Z0-9]{2,5})*\\s*-\\s*", RegexOption.IGNORE_CASE)
+private val REGEX_LANG_TAG = Regex("^(AR|EN|TR|FR|4K|FHD|HD|VIP|HEVC)[\\s\\-_|:]+", RegexOption.IGNORE_CASE)
+private val REGEX_MULTI_TAG = Regex("(?i)^(\\s*(\\|[A-Z0-9_-]+\\||[A-Z0-9_-]+-AR\\s*-?|[A-Z0-9_-]+\\s*\\|\\s*|4K-AR|-AR-|VIP-|HEVC-|FHD-|HD-))+\\s*")
+private val REGEX_YEAR_PAREN = Regex("\\(\\d{4}\\)")
+private val REGEX_SUFFIX_TAG = Regex("(?i)\\s*\\|\\s*(4K|FHD|HD|SD|HEVC|VIP|AR)\\s*$")
+
 // Helper to strip technical IPTV stream prefixes and suffixes
 fun cleanStreamName(rawName: String): String {
     if (rawName.isBlank()) return rawName
     return rawName
-        .replace(Regex("^[A-Z0-9]{2,5}(-[A-Z0-9]{2,5})*\\s*-\\s*", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("^(AR|EN|TR|FR|4K|FHD|HD|VIP|HEVC)[\\s\\-_|:]+", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("(?i)^(\\s*(\\|[A-Z0-9_-]+\\||[A-Z0-9_-]+-AR\\s*-?|[A-Z0-9_-]+\\s*\\|\\s*|4K-AR|-AR-|VIP-|HEVC-|FHD-|HD-))+\\s*"), "")
-        .replace(Regex("\\(\\d{4}\\)"), "")
-        .replace(Regex("(?i)\\s*\\|\\s*(4K|FHD|HD|SD|HEVC|VIP|AR)\\s*$"), "")
+        .replace(REGEX_PREFIX_CODE, "")
+        .replace(REGEX_LANG_TAG, "")
+        .replace(REGEX_MULTI_TAG, "")
+        .replace(REGEX_YEAR_PAREN, "")
+        .replace(REGEX_SUFFIX_TAG, "")
         .trim()
         .ifBlank { rawName }
 }
@@ -246,6 +252,11 @@ fun TvHomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
     val topBarFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(50)
+        runCatching { topBarFocusRequester.requestFocus() }
+    }
 
     // --- TMDB-ONLY BANNER POOL LOGIC (Zero Empty Metadata Safeguard) ---
     val eligibleBannerItems = remember(uiState.categoryRows, uiState.recentlyAdded, uiState.trendingMovies) {
@@ -771,70 +782,77 @@ private fun MoviePosterCard(
     val cleanTitle = remember(rawTitle) { cleanStreamName(rawTitle) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
-        animationSpec = tween(250),
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
         label = "posterScale"
     )
 
-    Box(
+    Column(
         modifier = Modifier
-            .width(125.dp)
-            .aspectRatio(2f / 3f)
+            .width(138.dp)
             .scale(scale)
             .then(
                 if (isFocused) {
                     Modifier
                         .shadow(
-                            elevation = 14.dp,
-                            shape = RoundedCornerShape(10.dp),
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
                             ambientColor = ArenaTheme.PrimaryTeal,
                             spotColor = ArenaTheme.PrimaryTeal
                         )
                         .border(
                             width = 2.5.dp,
                             color = ArenaTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         )
                 } else {
-                    Modifier
+                    Modifier.border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
                 }
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF131822))
             .onFocusChanged {
                 isFocused = it.isFocused
             }
             .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+        ) {
+            SubcomposeAsyncImage(
+                model = posterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
+            )
+        }
 
-        if (isFocused) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                        )
-                    ),
-                contentAlignment = Alignment.BottomStart
-            ) {
-                Text(
-                    text = cleanTitle,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(8.dp)
-                )
-            }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = cleanTitle,
+                color = if (isFocused) Color(0xFF080B10) else Color.White,
+                fontSize = 12.sp,
+                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                lineHeight = 14.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 }
@@ -956,30 +974,17 @@ private fun ContinueWatchingCard(
 // SHIMMER PLACEHOLDER FOR IMAGE LOADING
 // ============================================================================
 
+private val StaticPlaceholderBrush = Brush.linearGradient(
+    colors = listOf(
+        Color(0xFF141820),
+        Color(0xFF1E2532),
+        Color(0xFF141820)
+    )
+)
+
 @Composable
 fun ShimmerBox(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translateAnim by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerTranslate"
-    )
-
-    val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            Color(0xFF141820),
-            Color(0xFF222B38),
-            Color(0xFF141820)
-        ),
-        start = Offset(translateAnim - 200f, translateAnim - 200f),
-        end = Offset(translateAnim, translateAnim)
-    )
-
     Box(
-        modifier = modifier.background(shimmerBrush)
+        modifier = modifier.background(StaticPlaceholderBrush)
     )
 }

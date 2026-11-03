@@ -85,6 +85,7 @@ class Media3PlayerEngine @Inject constructor(
     private var bandwidthMeter: DefaultBandwidthMeter? = null
     private var boundPlayerView: PlayerView? = null
     private var pendingRenderView: PlayerView? = null
+    private var lastMountedPlayerView: PlayerView? = null
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var positionUpdateJob: Job? = null
     private var currentBufferPolicy: PlaybackBufferPolicy? = null
@@ -339,7 +340,7 @@ class Media3PlayerEngine @Inject constructor(
                 setSeekParameters(SeekParameters.CLOSEST_SYNC)
             }
 
-        val view = boundPlayerView ?: pendingRenderView
+        val view = boundPlayerView ?: pendingRenderView ?: lastMountedPlayerView?.takeIf { it.isAttachedToWindow }
         view?.let { 
             it.player = exoPlayer
             boundPlayerView = it
@@ -352,6 +353,51 @@ class Media3PlayerEngine @Inject constructor(
         stallDetector.reset(0)
     }
 
+    private fun updateMediaSourceFactory(streamInfo: StreamInfo) {
+        val timeoutProfile = PlayerTimeoutProfile.resolve(streamInfo, activeStreamType)
+        val meter = bandwidthMeter ?: DefaultBandwidthMeter.Builder(context)
+            .setInitialBitrateSupplier { 2_000_000L }
+            .build()
+            .also { bandwidthMeter = it }
+
+        val perStreamClient = okHttpClient.newBuilder()
+            .connectTimeout(timeoutProfile.connectTimeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutProfile.readTimeoutMs, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeoutProfile.writeTimeoutMs, TimeUnit.MILLISECONDS)
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val url = request.url.toString()
+                val response = chain.proceed(request)
+                val code = response.code
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "Primary Stream HTTP ERROR [$code] ${response.message} for $url")
+                } else {
+                    Log.d(TAG, "Primary Stream HTTP [$code] for $url (Content-Type: ${response.header("Content-Type")})")
+                }
+                response
+            }
+            .build()
+
+        val httpDataSourceFactory = OkHttpDataSource.Factory(perStreamClient)
+            .setTransferListener(meter)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
+            .setTransferListener(meter)
+        mediaSourceFactory = PlayerMediaSourceFactory(context, dataSourceFactory)
+    }
+
+    private fun ensureRenderViewBound() {
+        val player = exoPlayer ?: return
+        val targetView = boundPlayerView ?: pendingRenderView ?: lastMountedPlayerView?.takeIf { it.isAttachedToWindow }
+        if (targetView != null) {
+            if (targetView.player !== player) {
+                Log.w(TAG, "Re-attaching ExoPlayer to active PlayerView surface")
+                targetView.player = player
+            }
+            boundPlayerView = targetView
+            pendingRenderView = null
+        }
+    }
+
     override fun prepare(streamInfo: StreamInfo) {
         if (VpnSecurityGuard.isSecurityViolated(context)) {
             Log.e(TAG, "PRE-STREAM SECURITY VIOLATION: Active VPN or Packet Sniffing app detected. Blocking stream: ${streamInfo.url}")
@@ -359,17 +405,32 @@ class Media3PlayerEngine @Inject constructor(
             _error.tryEmit(PlayerError.UnknownError("Security Policy Violation: Active VPN or Packet Sniffing application detected."))
             return
         }
+        networkReconnectJob?.cancel()
+        networkReconnectAttempt = 0
+        _retryStatus.value = null
         prepareStartTime = System.currentTimeMillis()
         activeStreamInfo = streamInfo
+        _videoFormat.value = VideoFormat(0, 0, 0f, 0)
         val plan = buildPlaybackPreparationPlan(streamInfo) { _playbackState.value == PlaybackState.READY }
         activeStreamType = plan.resolvedStreamType
         
         val isLite = preferenceRepository.isLiteModeEnabled.value
         val bufferPolicy = PlaybackBufferPolicies.forPlayback(activeStreamType, _videoFormat.value, streamInfo, isLite)
-        if (exoPlayer == null || currentBufferPolicy?.label != bufferPolicy.label) {
+        // STABILITY FIX: Never destroy & recreate ExoPlayer when switching between Live and VOD buffer policies!
+        // Tearing down ExoPlayer while PlayerView's SurfaceView is already mounted causes hardware MediaCodec
+        // native window race conditions and permanent black screens on Android TV.
+        if (exoPlayer == null) {
             initializePlayer(bufferPolicy)
+        } else {
+            currentBufferPolicy = bufferPolicy
+            updateMediaSourceFactory(streamInfo)
+            hasRenderedFirstFrame = false
+            playbackStarted = false
+            videoStallRecoveryAttempt = 0
+            stallDetector.reset(0)
         }
 
+        ensureRenderViewBound()
         _prepareStatus.value = streamInfo
         Log.i(TAG, "Prepare: ${streamInfo.url} | Resolved: $activeStreamType | Policy: ${bufferPolicy.label}")
 
@@ -378,7 +439,10 @@ class Media3PlayerEngine @Inject constructor(
         exoPlayer?.prepare()
     }
 
-    override fun play() { exoPlayer?.play() }
+    override fun play() {
+        ensureRenderViewBound()
+        exoPlayer?.play()
+    }
     override fun pause() { exoPlayer?.pause() }
     override fun stop() {
         networkReconnectJob?.cancel()
@@ -465,6 +529,8 @@ class Media3PlayerEngine @Inject constructor(
         activeStreamType = plan.resolvedStreamType
         val mediaSource = mediaSourceFactory?.create(streamInfo, activeStreamType, plan.retryPolicy) ?: return
 
+        ensureRenderViewBound()
+        stallDetector.reset(lastPos)
         exoPlayer?.setMediaSource(mediaSource)
         exoPlayer?.prepare()
         if (!activeStreamType.isLive && lastPos > 1000L) {
@@ -479,6 +545,7 @@ class Media3PlayerEngine @Inject constructor(
         scope.cancel()
         try {
             boundPlayerView?.player = null
+            lastMountedPlayerView = null
             exoPlayer?.stop()
             exoPlayer?.release()
         } catch (e: Exception) {
@@ -506,6 +573,7 @@ class Media3PlayerEngine @Inject constructor(
 
     override fun bindRenderView(renderView: View, resizeMode: PlayerSurfaceResizeMode) {
         val playerView = renderView as? PlayerView ?: return
+        lastMountedPlayerView = playerView
         
         // Dynamically apply resize mode according to user selection
         playerView.resizeMode = when (resizeMode) {
@@ -527,11 +595,6 @@ class Media3PlayerEngine @Inject constructor(
             pendingRenderView = playerView
             return
         }
-        
-        // Always ensure the Player instance is assigned to the view
-        if (playerView.player !== exoPlayer) {
-            playerView.player = exoPlayer
-        }
 
         if (boundPlayerView !== playerView) {
             val isAmlogic = Build.HARDWARE.contains("amlogic", true)
@@ -540,11 +603,14 @@ class Media3PlayerEngine @Inject constructor(
             }
             PlayerView.switchTargetView(exoPlayer!!, boundPlayerView, playerView)
             boundPlayerView = playerView
+        } else if (playerView.player !== exoPlayer) {
+            playerView.player = exoPlayer
         }
         subtitleStyleController.apply(playerView)
     }
 
     override fun unbindRenderView(renderView: View) {
+        if (lastMountedPlayerView === renderView) lastMountedPlayerView = null
         if (pendingRenderView === renderView) pendingRenderView = null
         if (boundPlayerView === renderView) {
             (renderView as PlayerView).player = null
@@ -649,6 +715,22 @@ class Media3PlayerEngine @Inject constructor(
                 return
             }
 
+            val hasDecoderOrSurfaceError = e.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                e.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                e.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ||
+                chain.any {
+                    it.message?.contains("MediaCodecVideoRenderer", ignoreCase = true) == true ||
+                    it.message?.contains("Surface", ignoreCase = true) == true
+                }
+
+            if (hasDecoderOrSurfaceError && videoStallRecoveryAttempt < 2) {
+                videoStallRecoveryAttempt++
+                Log.w(TAG, "Hardware video decoder/surface error detected (attempt $videoStallRecoveryAttempt). Recovering cleanly.")
+                forceNextCodecReset = true
+                recover()
+                return
+            }
+
             // FALLBACK HOST RETRY & AUTO RECONNECT:
             val errMsgs = chain.mapNotNull { it::class.simpleName + ": " + (it.message ?: "") }
             val hasSourceError = chain.any { cause ->
@@ -663,7 +745,9 @@ class Media3PlayerEngine @Inject constructor(
                     msg.contains("Response code: 5") ||
                     msg.contains("Response code: 4") ||
                     msg.contains("Unable to connect") ||
-                    msg.contains("Connection reset")
+                    msg.contains("Connection reset") ||
+                    msg.contains("Source error") ||
+                    msg.contains("EOFException")
                 }
             }
             val fallbacks = activeStreamInfo?.fallbackUrls
@@ -768,7 +852,6 @@ class Media3PlayerEngine @Inject constructor(
                 if (current.bitrate <= 0) {
                     _videoFormat.value = current.copy(bitrate = br)
                 }
-                _playerStats.value = _playerStats.value.copy(videoBitrate = br)
             }
         }
 
@@ -841,11 +924,12 @@ class Media3PlayerEngine @Inject constructor(
                         val duration = now - lastStatsTimestamp
                         if (duration >= 1000) {
                             val frames = framesRenderedSinceLastStats.getAndSet(0)
-                            val fps = (frames * 1000f / duration)
-                            Log.d(TAG, "Measured FPS: $fps (Frames in ${duration}ms: $frames)")
-                            if (fps > 0) {
+                            val roundedFps = kotlin.math.round(frames * 1000f / duration)
+                            if (roundedFps > 0) {
                                 val currentF = _videoFormat.value
-                                _videoFormat.value = currentF.copy(frameRate = fps)
+                                if (currentF.frameRate != roundedFps) {
+                                    _videoFormat.value = currentF.copy(frameRate = roundedFps)
+                                }
                             }
                             lastStatsTimestamp = now
                         }
@@ -913,10 +997,16 @@ class Media3PlayerEngine @Inject constructor(
     private fun handleStall() {
         val info = activeStreamInfo ?: return
         videoStallRecoveryAttempt++
+        val state = _playbackState.value
+        val bufferedMs = _playerStats.value.bufferedDurationMs
         
-        Log.e(TAG, "STALL DETECTED! State=${_playbackState.value} | Pos=${_currentPosition.value} | Buf=${_playerStats.value.bufferedDurationMs} | Attempt=$videoStallRecoveryAttempt")
+        Log.e(TAG, "STALL DETECTED! State=$state | Pos=${_currentPosition.value} | Buf=$bufferedMs | Attempt=$videoStallRecoveryAttempt")
 
-        if (shouldReconnectLiveStall(_playbackState.value, activeStreamType, videoStallRecoveryAttempt)) {
+        // If playback is READY with >3s buffered in RAM, the network is fine and the
+        // hardware video decoder/surface pipeline itself is wedged; skip soft reconnect
+        // and immediately re-initialize the hardware player instance.
+        val isHardwareDecoderWedged = state == PlaybackState.READY && bufferedMs > 3000L
+        if (!isHardwareDecoderWedged && shouldReconnectLiveStall(state, activeStreamType, videoStallRecoveryAttempt)) {
             Log.w(TAG, "Reconnecting live stall, attempt $videoStallRecoveryAttempt")
             prepare(info)
             return
@@ -929,16 +1019,22 @@ class Media3PlayerEngine @Inject constructor(
     private fun recover() {
         val info = activeStreamInfo ?: return
         val pos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value).coerceAtLeast(0L)
-        val view = boundPlayerView
+        val view = boundPlayerView ?: lastMountedPlayerView?.takeIf { it.isAttachedToWindow }
         Log.w(TAG, "Initiating recovery at position: $pos")
         scope.launch {
             isRecoveringFromStall = true
             try {
-                initializePlayer(currentBufferPolicy!!)
-                view?.let { it.player = exoPlayer; boundPlayerView = it }
-                prepare(info)
-                if (activeStreamType != ResolvedStreamType.MPEG_TS_LIVE && pos > 1000L) seekTo(pos)
-                exoPlayer?.play()
+                if (exoPlayer == null) {
+                    initializePlayer(currentBufferPolicy ?: PlaybackBufferPolicies.forPlayback(activeStreamType, _videoFormat.value, info, preferenceRepository.isLiteModeEnabled.value))
+                } else {
+                    exoPlayer?.stop()
+                    view?.let {
+                        it.player = null
+                        it.player = exoPlayer
+                        boundPlayerView = it
+                    }
+                }
+                renewStreamUrl(info)
             } finally {
                 isRecoveringFromStall = false
                 stallDetector.reset(pos)

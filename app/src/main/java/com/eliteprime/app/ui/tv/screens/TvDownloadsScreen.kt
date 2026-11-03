@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -43,6 +45,16 @@ fun TvDownloadsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isLite = DeviceRenderProfile.isLiteMode()
+    val firstItemFocusRequester = remember { FocusRequester() }
+    var hasFocusedFirst by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.filteredDownloads.isNotEmpty()) {
+        if (uiState.filteredDownloads.isNotEmpty() && !hasFocusedFirst) {
+            hasFocusedFirst = true
+            kotlinx.coroutines.delay(50)
+            runCatching { firstItemFocusRequester.requestFocus() }
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -74,9 +86,10 @@ fun TvDownloadsScreen(
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        itemsIndexed(uiState.filteredDownloads.distinctBy { it.id }, key = { index, download -> "${download.id}_$index" }) { _, download ->
+                        itemsIndexed(uiState.filteredDownloads.distinctBy { it.id }, key = { index, download -> "${download.id}_$index" }) { index, download ->
                             TvDownloadItemCard(
                                 item = download,
+                                modifier = if (index == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
                                 onPlay = { onPlayDownload(download) },
                                 onDelete = { viewModel.deleteDownload(download.id) }
                             )
@@ -91,13 +104,14 @@ fun TvDownloadsScreen(
 @Composable
 private fun TvDownloadItemCard(
     item: DownloadItem,
+    modifier: Modifier = Modifier,
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     TvSurfaceCard(
         onClick = { if (item.status == DownloadStatus.COMPLETED) onPlay() },
-        modifier = Modifier.onFocusChanged { isFocused = it.isFocused }
+        modifier = modifier.onFocusChanged { isFocused = it.isFocused }
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Box(

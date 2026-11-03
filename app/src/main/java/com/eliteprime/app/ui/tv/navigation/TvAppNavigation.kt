@@ -1,6 +1,8 @@
 package com.eliteprime.app.ui.tv.navigation
 
 import android.net.Uri
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -20,6 +22,7 @@ import com.eliteprime.app.ui.screens.downloads.DownloadsScreen
 import com.eliteprime.app.ui.screens.home.HomeScreen
 import com.eliteprime.app.ui.screens.login.LoginScreen
 import com.eliteprime.app.ui.screens.login.LoginViewModel
+import com.eliteprime.app.ui.screens.myarea.MyAreaTab
 import com.eliteprime.app.ui.screens.player.PlayerScreen
 import com.eliteprime.app.ui.screens.player.PlayerViewModel
 import com.eliteprime.app.ui.tv.screens.*
@@ -70,7 +73,15 @@ fun TvAppNavigation(
         }
     }
 
-    NavHost(navController = navController, startDestination = startDestination, modifier = modifier) {
+    NavHost(
+        navController = navController,
+        startDestination = startDestination,
+        modifier = modifier,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None }
+    ) {
         composable("login") {
             TvLoginScreen(onLoginSuccess = {
                 navController.navigate(defaultLanding) {
@@ -101,14 +112,15 @@ fun TvAppNavigation(
 
         composable("home") {
             HomeScreen(
-                onNavigateToSearch = { navController.navigate("search") },
-                onNavigateToSettings = { navController.navigate("settings") },
-                onNavigateToLiveTv = { navController.navigate("live") },
-                onNavigateToMovies = { navController.navigate("movies") },
-                onNavigateToSeries = { navController.navigate("series") },
-                onNavigateToTrending = { navController.navigate("trending") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToTrending = { stopPlayerAndNavigate("trending") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
                 onNavigateToDownloads = { navController.navigate("downloads") },
-                onNavigateToContinueWatching = { navController.navigate("continue_watching") },
+                onNavigateToContinueWatching = { stopPlayerAndNavigate("continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
             )
@@ -116,9 +128,21 @@ fun TvAppNavigation(
 
         composable("trending") {
             TvTrendingScreen(
+                initialTab = MyAreaTab.FAVORITES,
                 onBack = { navController.popBackStack() },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
-                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel ->
+                    navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}")
+                },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHomeOrHub,
+                onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
             )
         }
 
@@ -142,6 +166,15 @@ fun TvAppNavigation(
                 },
                 onShowAllCategoriesClick = {
                     navController.navigate("all_movie_categories")
+                },
+                onNavigateToHome = navigateToHomeOrHub,
+                onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = { history ->
+                    navController.navigate("movie_details/${history.streamId}")
                 }
             )
         }
@@ -186,11 +219,12 @@ fun TvAppNavigation(
                 onShowAllCategoriesClick = {
                     navController.navigate("all_series_categories")
                 },
-                onNavigateToLive = { navController.navigate("live") },
-                onNavigateToMovies = { navController.navigate("movies") },
-                onNavigateToFavorites = { navController.navigate("favorites") },
-                onNavigateToSearch = { navController.navigate("search") },
-                onNavigateToSettings = { navController.navigate("settings") },
+                onNavigateToHome = navigateToHomeOrHub,
+                onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onResumeHistoryItem = { history ->
                     val seriesId = history.seriesId ?: history.streamId
                     navController.navigate("series_details/$seriesId")
@@ -261,7 +295,13 @@ fun TvAppNavigation(
                 onBack = { navController.popBackStack() },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
-                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") }
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToHome = navigateToHomeOrHub,
+                onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
             )
         }
 
@@ -291,10 +331,22 @@ fun TvAppNavigation(
         }
 
         composable("continue_watching") {
-            TvHistoryGridScreen(
+            TvTrendingScreen(
+                initialTab = MyAreaTab.CONTINUE_WATCHING,
                 onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel ->
+                    navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}")
+                },
                 onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
-                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") }
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHomeOrHub,
+                onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
             )
         }
 

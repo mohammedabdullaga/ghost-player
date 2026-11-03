@@ -14,6 +14,7 @@ import com.eliteprime.app.domain.model.StreamInfo
 import com.eliteprime.app.domain.model.StreamType
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerViewMode
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
@@ -69,6 +70,14 @@ class LiveViewModel @Inject constructor(
         liveAudioInjectorManager.setAudioDelay(delay, viewModelScope)
     }
 
+    fun adjustAudioSync(deltaMs: Long) {
+        liveAudioInjectorManager.adjustAudioSync(deltaMs, viewModelScope)
+    }
+
+    fun resetAudioSync() {
+        liveAudioInjectorManager.resetSync()
+    }
+
     fun resetAudioToOriginal() {
         liveAudioInjectorManager.resetAudioToOriginal()
     }
@@ -108,6 +117,7 @@ class LiveViewModel @Inject constructor(
             try {
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
+                _channelRefreshTrigger.tryEmit(Unit)
                 onComplete(true)
             } catch (e: Exception) {
                 Log.e("LiveViewModel", "Sync failed", e)
@@ -134,9 +144,15 @@ class LiveViewModel @Inject constructor(
     val selectedReorderCategoryIds = _selectedReorderCategoryIds.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val categoriesFlow = combine(
-        categoryBox.query().build().flow(),
-        customGroupBox.query().build().flow()
+    private val categoriesFlow: StateFlow<List<Category>> = combine(
+        run {
+            val q = categoryBox.query().build()
+            q.flow().onCompletion { runCatching { q.close() } }
+        },
+        run {
+            val q = customGroupBox.query().build()
+            q.flow().onCompletion { runCatching { q.close() } }
+        }
     ) { providerCats, customGroups ->
         val virtualCats = listOf(
             Category(id = CAT_ID_FAVORITES, categoryName = application.getString(R.string.nav_favorites), isVirtual = true),
@@ -148,7 +164,7 @@ class LiveViewModel @Inject constructor(
                 Category(id = cg.id + 1000000, categoryName = cg.name, isVirtual = true, order = cg.groupOrder)
             }
         (virtualCats + customGroupCats + providerCats.filter { it.type == "live" && !it.isHidden }).sortedBy { it.order }
-    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // Debounce only non-empty queries; empty (initial/default) emits immediately
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -159,12 +175,59 @@ class LiveViewModel @Inject constructor(
         }
         .distinctUntilChanged()
 
+    private val _channelRefreshTrigger = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            categoriesFlow.collect { cats ->
+                if (cats.isEmpty()) return@collect
+                try {
+                    val newCounts = mutableMapOf<Long, Int>()
+                    for (category in cats) {
+                        if (loadedCountIds.add(category.id)) {
+                            val count = runCatching {
+                                when (category.id) {
+                                    CAT_ID_FAVORITES -> liveBox.query()
+                                        .equal(LiveStream_.isFavorite, true)
+                                        .build().use { it.count().toInt() }
+                                    CAT_ID_RECENT -> liveBox.query()
+                                        .greater(LiveStream_.lastWatchedAt, 0L)
+                                        .build().use { it.count().toInt() }
+                                    else -> {
+                                        if (category.id >= 1000000) {
+                                            val realGroupId = category.id - 1000000
+                                            groupMembershipBox.query()
+                                                .equal(GroupMembership_.groupId, realGroupId)
+                                                .build().use { it.count().toInt() }
+                                        } else {
+                                            liveBox.query()
+                                                .equal(LiveStream_.remoteCategoryId, category.categoryId, StringOrder.CASE_INSENSITIVE)
+                                                .build().use { it.count().toInt() }
+                                        }
+                                    }
+                                }
+                            }.getOrDefault(0)
+                            if (count > 0) {
+                                newCounts[category.id] = count
+                            }
+                        }
+                    }
+                    if (newCounts.isNotEmpty()) {
+                        _categoryCounts.update { it + newCounts }
+                    }
+                } finally {
+                    runCatching { boxStore.closeThreadResources() }
+                }
+            }
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val filteredChannelsFlow = combine(
         _selectedCategoryId,
         debouncedSearchQuery,
         categoriesFlow,
-        liveBox.query().build().flow()
+        _channelRefreshTrigger
     ) { selectedId, query, allCategories, _ ->
         val currentId = selectedId 
             ?: allCategories.find { it.id == CAT_ID_FAVORITES }?.id 
@@ -172,59 +235,66 @@ class LiveViewModel @Inject constructor(
             ?: return@combine emptyList<LiveStream>()
 
         val currentSelected = allCategories.find { it.id == currentId } ?: allCategories.firstOrNull() ?: return@combine emptyList<LiveStream>()
-        if (query.isNotEmpty()) {
-            runCatching {
-                liveBox.query()
-                    .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
-                    .order(LiveStream_.order)
-                    .build()
-                    .use { it.find() }
-                    .filter { !it.isHidden }
-            }.getOrDefault(emptyList())
-        } else {
-            val baseChannels = runCatching {
-                when (currentId) {
-                    CAT_ID_FAVORITES -> {
-                        val favs = liveBox.query()
-                            .equal(LiveStream_.isFavorite, true)
-                            .order(LiveStream_.order)
-                            .build().use { it.find() }
-                        if (favs.isEmpty() && selectedId == null) {
-                            val fallback = allCategories.firstOrNull { !it.isVirtual }
-                            if (fallback != null) {
-                                liveBox.query()
-                                    .equal(LiveStream_.remoteCategoryId, fallback.categoryId, StringOrder.CASE_INSENSITIVE)
-                                    .order(LiveStream_.order)
-                                    .build().use { it.find() }
-                            } else favs
-                        } else favs
-                    }
-                    CAT_ID_RECENT -> {
-                        liveBox.query()
-                            .greater(LiveStream_.lastWatchedAt, 0L)
-                            .orderDesc(LiveStream_.lastWatchedAt)
-                            .build()
-                            .use { it.find(0, 100) }
-                    }
-                    else -> {
-                        if (currentId >= 1000000) {
-                            val realGroupId = currentId - 1000000
-                            val memberships = groupMembershipBox.query()
-                                .equal(GroupMembership_.groupId, realGroupId)
-                                .order(GroupMembership_.order)
-                                .build().use { it.find() }
-                            val streamIds = memberships.map { it.streamId }
-                            liveBox.get(streamIds).filterNotNull()
-                        } else {
-                            liveBox.query()
-                                .equal(LiveStream_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
+        try {
+            if (query.isNotEmpty()) {
+                runCatching {
+                    liveBox.query()
+                        .equal(LiveStream_.isHidden, false)
+                        .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
+                        .order(LiveStream_.order)
+                        .build()
+                        .use { it.find() }
+                }.getOrDefault(emptyList())
+            } else {
+                runCatching {
+                    when (currentId) {
+                        CAT_ID_FAVORITES -> {
+                            val favs = liveBox.query()
+                                .equal(LiveStream_.isHidden, false)
+                                .equal(LiveStream_.isFavorite, true)
                                 .order(LiveStream_.order)
                                 .build().use { it.find() }
+                            if (favs.isEmpty() && selectedId == null) {
+                                val fallback = allCategories.firstOrNull { !it.isVirtual }
+                                if (fallback != null) {
+                                    liveBox.query()
+                                        .equal(LiveStream_.isHidden, false)
+                                        .equal(LiveStream_.remoteCategoryId, fallback.categoryId, StringOrder.CASE_INSENSITIVE)
+                                        .order(LiveStream_.order)
+                                        .build().use { it.find() }
+                                } else favs
+                            } else favs
+                        }
+                        CAT_ID_RECENT -> {
+                            liveBox.query()
+                                .equal(LiveStream_.isHidden, false)
+                                .greater(LiveStream_.lastWatchedAt, 0L)
+                                .orderDesc(LiveStream_.lastWatchedAt)
+                                .build()
+                                .use { it.find(0, 100) }
+                        }
+                        else -> {
+                            if (currentId >= 1000000) {
+                                val realGroupId = currentId - 1000000
+                                val memberships = groupMembershipBox.query()
+                                    .equal(GroupMembership_.groupId, realGroupId)
+                                    .order(GroupMembership_.order)
+                                    .build().use { it.find() }
+                                val streamIds = memberships.map { it.streamId }
+                                liveBox.get(streamIds).filterNotNull().filter { !it.isHidden }
+                            } else {
+                                liveBox.query()
+                                    .equal(LiveStream_.isHidden, false)
+                                    .equal(LiveStream_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
+                                    .order(LiveStream_.order)
+                                    .build().use { it.find() }
+                            }
                         }
                     }
-                }
-            }.getOrDefault(emptyList())
-            baseChannels.filter { !it.isHidden }
+                }.getOrDefault(emptyList())
+            }
+        } finally {
+            runCatching { boxStore.closeThreadResources() }
         }
     }.flowOn(Dispatchers.IO)
 
@@ -261,7 +331,7 @@ class LiveViewModel @Inject constructor(
         )
     }
     .flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LiveUiState(isLoading = true))
+    .stateIn(viewModelScope, SharingStarted.Lazily, LiveUiState(isLoading = true))
 
     // Focus position state — survives navigation because it lives in the ViewModel
     val lastFocusedCategoryId: StateFlow<Long?> = _lastFocusedCategoryId.asStateFlow()
@@ -284,14 +354,18 @@ class LiveViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val currentEpg: StateFlow<List<EPGProgram>> = _previewChannel.flatMapLatest { channel ->
         if (channel == null) flowOf(emptyList())
-        else epgBox.query()
-            .equal(EPGProgram_.channelId, channel.id)
-            .order(EPGProgram_.startTimestamp)
-            .build()
-            .flow()
+        else {
+            val query = epgBox.query()
+                .equal(EPGProgram_.channelId, channel.id)
+                .order(EPGProgram_.startTimestamp)
+                .build()
+            query.flow().onCompletion {
+                runCatching { query.close() }
+            }
+        }
     }
     .flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private var browsingTrace: Trace? = null
 
@@ -431,10 +505,17 @@ class LiveViewModel @Inject constructor(
         
         // Update last watched timestamp so it shows in Recents immediately
         viewModelScope.launch(Dispatchers.IO) {
-            val freshChannel = liveBox.get(channel.id)
-            if (freshChannel != null) {
-                freshChannel.lastWatchedAt = System.currentTimeMillis()
-                liveBox.put(freshChannel)
+            try {
+                val freshChannel = liveBox.get(channel.id)
+                if (freshChannel != null) {
+                    freshChannel.lastWatchedAt = System.currentTimeMillis()
+                    liveBox.put(freshChannel)
+                    if (_selectedCategoryId.value == CAT_ID_RECENT) {
+                        _channelRefreshTrigger.tryEmit(Unit)
+                    }
+                }
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
             }
         }
         
@@ -467,20 +548,67 @@ class LiveViewModel @Inject constructor(
         }
     }
 
+    fun switchChannelRelative(offset: Int) {
+        val channels = uiState.value.filteredChannels
+        if (channels.isEmpty()) return
+        val currentId = _previewChannel.value?.id
+        val currentIndex = channels.indexOfFirst { it.id == currentId }
+        val nextIndex = if (currentIndex < 0) {
+            0
+        } else {
+            (currentIndex + offset + channels.size) % channels.size
+        }
+        val target = channels[nextIndex]
+        recordFocusedItem(target.id)
+        previewChannel(target)
+        confirmChannel(target)
+    }
+
+    fun toggleAspectRatio() {
+        val nextMode = when (globalPlayerState.resizeMode.value) {
+            PlayerSurfaceResizeMode.FIT -> PlayerSurfaceResizeMode.FILL
+            PlayerSurfaceResizeMode.FILL -> PlayerSurfaceResizeMode.ZOOM
+            PlayerSurfaceResizeMode.ZOOM -> PlayerSurfaceResizeMode.MATCH_PARENT
+            PlayerSurfaceResizeMode.MATCH_PARENT -> PlayerSurfaceResizeMode.FIT
+        }
+        globalPlayerState.updateResizeMode(nextMode)
+    }
+
+    fun retryPlayback() {
+        val ch = _previewChannel.value ?: return
+        liveAudioInjectorManager.release()
+        _previewChannel.value = null
+        previewChannel(ch)
+    }
+
     fun confirmChannel(channel: LiveStream) {
         zapRevertJob?.cancel()
         lastStableChannel = channel
         
         // Update last watched timestamp for Recents
         viewModelScope.launch(Dispatchers.IO) {
-            channel.lastWatchedAt = System.currentTimeMillis()
-            liveBox.put(channel)
+            try {
+                channel.lastWatchedAt = System.currentTimeMillis()
+                liveBox.put(channel)
+                if (_selectedCategoryId.value == CAT_ID_RECENT) {
+                    _channelRefreshTrigger.tryEmit(Unit)
+                }
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
         }
     }
 
     fun toggleFavorite(channel: LiveStream) {
         channel.isFavorite = !channel.isFavorite
-        liveBox.put(channel)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                liveBox.put(channel)
+                _channelRefreshTrigger.tryEmit(Unit)
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
+        }
         
         // Ensure preview state updates if it's the same channel
         if (_previewChannel.value?.id == channel.id) {
@@ -490,7 +618,14 @@ class LiveViewModel @Inject constructor(
 
     fun hideChannel(channel: LiveStream) {
         channel.isHidden = true
-        liveBox.put(channel)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                liveBox.put(channel)
+                _channelRefreshTrigger.tryEmit(Unit)
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
+        }
         if (_previewChannel.value?.id == channel.id) {
             clearPreview()
         }
@@ -508,6 +643,7 @@ class LiveViewModel @Inject constructor(
                 groupMembershipBox.query().equal(GroupMembership_.groupId, groupId).build().use { it.find() }
             }.getOrDefault(emptyList())
             groupMembershipBox.remove(memberships)
+            _channelRefreshTrigger.tryEmit(Unit)
         }
     }
 
@@ -515,6 +651,7 @@ class LiveViewModel @Inject constructor(
         if (category.id >= 1000000) {
             val groupId = category.id - 1000000
             groupMembershipBox.put(GroupMembership(groupId = groupId, streamId = channel.id))
+            _channelRefreshTrigger.tryEmit(Unit)
         }
     }
 
@@ -528,6 +665,7 @@ class LiveViewModel @Inject constructor(
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
             groupMembershipBox.remove(memberships)
+            _channelRefreshTrigger.tryEmit(Unit)
         }
     }
 
@@ -650,6 +788,7 @@ class LiveViewModel @Inject constructor(
 
     fun exitChannelReorderMode() {
         _isChannelReorderMode.value = false
+        _channelRefreshTrigger.tryEmit(Unit)
     }
 
     fun moveChannelUp(channel: LiveStream) {
@@ -698,6 +837,7 @@ class LiveViewModel @Inject constructor(
             }
         }
         _isChannelReorderMode.value = false
+        _channelRefreshTrigger.tryEmit(Unit)
     }
 
     fun clearPreview() {

@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,8 +60,18 @@ fun CategoryDetailScreen(
 ) {
     BackHandler { onBack() }
 
-    val movies = remember(categoryId) {
-        viewModel.getMoviesForCategory(categoryId)
+    val movies by produceState(initialValue = emptyList<Movie>(), categoryId) {
+        value = viewModel.loadMoviesForCategory(categoryId)
+    }
+    val firstItemFocusRequester = remember { FocusRequester() }
+    var hasFocusedFirst by remember { mutableStateOf(false) }
+
+    LaunchedEffect(movies.isNotEmpty()) {
+        if (movies.isNotEmpty() && !hasFocusedFirst) {
+            hasFocusedFirst = true
+            kotlinx.coroutines.delay(50)
+            runCatching { firstItemFocusRequester.requestFocus() }
+        }
     }
 
     Box(
@@ -130,9 +142,10 @@ fun CategoryDetailScreen(
                     contentPadding = PaddingValues(bottom = 36.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(movies, key = { _, m -> m.id }) { _, movie ->
+                    itemsIndexed(movies, key = { _, m -> m.id }) { index, movie ->
                         CategoryDetailMoviePosterCard(
                             movie = movie,
+                            modifier = if (index == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
                             onClick = { onMovieClick(movie) }
                         )
                     }
@@ -167,6 +180,7 @@ fun CategoryDetailScreen(
 @Composable
 private fun CategoryDetailMoviePosterCard(
     movie: Movie,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -175,15 +189,14 @@ private fun CategoryDetailMoviePosterCard(
     val cleanTitle = remember(movie.name) { cleanStreamName(movie.name) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
-        animationSpec = tween(250),
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
         label = "gridPosterScale"
     )
 
-    Box(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(2f / 3f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -192,54 +205,83 @@ private fun CategoryDetailMoviePosterCard(
                 if (isFocused) {
                     Modifier
                         .shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(12.dp),
+                            elevation = 18.dp,
+                            shape = RoundedCornerShape(14.dp),
                             ambientColor = CategoryDetailTheme.PrimaryTeal,
                             spotColor = CategoryDetailTheme.PrimaryTeal
                         )
                         .border(
                             width = 2.5.dp,
                             color = CategoryDetailTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(14.dp)
                         )
                 } else {
-                    Modifier
+                    Modifier.border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
                 }
             )
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF131822))
             .onFocusChanged { isFocused = it.isFocused }
             .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+        ) {
+            SubcomposeAsyncImage(
+                model = posterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                error = { ShimmerBox(Modifier.fillMaxSize()) }
+            )
 
-        if (isFocused) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                        )
-                    ),
-                contentAlignment = Alignment.BottomStart
-            ) {
-                Text(
-                    text = cleanTitle,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(8.dp)
-                )
+            if (movie.rating > 0) {
+                Surface(
+                    color = Color(0xD90B0E14),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = String.format(java.util.Locale.US, "★ %.1f", movie.rating),
+                        color = CategoryDetailTheme.PrimaryTeal,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
             }
+        }
+
+        // Always-visible high-contrast title bar below poster
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(
+                    if (isFocused) CategoryDetailTheme.PrimaryTeal else Color(0xFF151B26)
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = cleanTitle,
+                color = if (isFocused) Color(0xFF080B10) else Color.White,
+                fontSize = 13.sp,
+                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 }

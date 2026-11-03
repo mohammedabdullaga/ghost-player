@@ -66,6 +66,8 @@ fun PlayerScreen(
     val resumePrompt by viewModel.resumePrompt.collectAsStateWithLifecycle()
     val hasNextEpisode by viewModel.hasNextEpisode.collectAsStateWithLifecycle()
     val hasPreviousEpisode by viewModel.hasPreviousEpisode.collectAsStateWithLifecycle()
+    val nextEpisode by viewModel.nextEpisode.collectAsStateWithLifecycle()
+    val autoNextCountdownSec by viewModel.autoNextCountdownSec.collectAsStateWithLifecycle()
     val seekAccumulator by viewModel.seekAccumulator.collectAsStateWithLifecycle()
     val preventStandby by viewModel.preventStandby.collectAsStateWithLifecycle()
     val channelLogoUrl by viewModel.channelLogoUrl.collectAsStateWithLifecycle()
@@ -106,10 +108,11 @@ fun PlayerScreen(
         }
         onDispose { restoreOrientation() }
     }
-    // Restore orientation as soon as the user leaves so the previous screen
-    // doesn't briefly lay out in landscape during the pop transition.
+    // Restore orientation and hand back preview ownership as soon as the user leaves
+    // so the previous screen doesn't briefly lay out in landscape or wait for disposal.
     val exitPlayer: () -> Unit = {
         restoreOrientation()
+        viewModel.onPlayerScreenDisposed()
         onBack()
     }
 
@@ -128,18 +131,28 @@ fun PlayerScreen(
 
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    val isAutoNextOverlayVisible = viewModel.type == "series" && autoNextCountdownSec != null && nextEpisode != null && !resumePrompt.show
+    val isAnyDialogOpen = showAudioDialog || showSubtitleDialog || showTimeshiftWelcomeStudio || showAudioSyncDialog
+    val autoNextPlayFocusRequester = remember { FocusRequester() }
 
-    // Auto-focus logic for TV
-    LaunchedEffect(showControls, resumePrompt.show) {
-        if (isTv && !showControls && !resumePrompt.show) {
+    // Auto-focus logic for TV (only when no dialog or overlay is open)
+    LaunchedEffect(showControls, resumePrompt.show, isAnyDialogOpen, isAutoNextOverlayVisible) {
+        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen) {
             delay(100) // Ensure UI has settled
             try {
-                trapFocusRequester.requestFocus()
+                if (isAutoNextOverlayVisible) {
+                    autoNextPlayFocusRequester.requestFocus()
+                } else {
+                    trapFocusRequester.requestFocus()
+                }
             } catch (e: Exception) {}
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
+    // Observe the Activity's lifecycle rather than NavBackStackEntry's LocalLifecycleOwner
+    // so popping PlayerScreen from the backstack does not fire ON_PAUSE/ON_STOP and pause
+    // the shared preview player.
+    val lifecycleOwner = (activity as? androidx.lifecycle.LifecycleOwner) ?: LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -180,7 +193,9 @@ fun PlayerScreen(
     }
 
     BackHandler {
-        if (!isTv) {
+        if (isAutoNextOverlayVisible) {
+            viewModel.cancelAutoNextEpisode()
+        } else if (!isTv) {
             exitPlayer()
         } else if (showControls) {
             viewModel.toggleControls()
@@ -221,14 +236,14 @@ fun PlayerScreen(
         }
         PlayerRenderView(
             playerEngine = playerEngine,
-            globalPlayerState = viewModel.globalPlayerState,
+            globalPlayerState = null,
             resizeMode = resizeMode,
             modifier = Modifier.fillMaxSize()
         )
 
-        // 1. Background Key Trap (TV only, when UI is hidden)
+        // 1. Background Key Trap (TV only, when UI and dialogs are hidden)
         // D-pad Left/Right: seek, Center: show controls, Up/Down/CH+/CH-: channel switch for live
-        if (isTv && !showControls && !resumePrompt.show) {
+        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen && !isAutoNextOverlayVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -273,9 +288,9 @@ fun PlayerScreen(
         }
 
         if (!isInPip) {
-            // 2. Control Layer
+            // 2. Control Layer (hidden when a dialog/sync studio is open so it never steals D-Pad focus)
             MobilePlayerControls(
-                isControlsVisible = showControls,
+                isControlsVisible = showControls && !isAnyDialogOpen,
                 title = title,
                 isPlaying = isPlaying,
                 isMuted = isMuted,
@@ -413,6 +428,100 @@ fun PlayerScreen(
                 )
             }
 
+            // Auto Next Episode Countdown Card (Series VOD)
+            val upcomingEp = nextEpisode
+            val countdown = autoNextCountdownSec
+            AnimatedVisibility(
+                visible = isAutoNextOverlayVisible && upcomingEp != null && countdown != null,
+                enter = fadeIn() + slideInHorizontally(initialOffsetX = { it / 2 }),
+                exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it / 2 }),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 28.dp, bottom = if (showControls) 110.dp else 32.dp)
+            ) {
+                if (upcomingEp != null && countdown != null) {
+                    val episodeBadge = if (upcomingEp.seasonNumber > 0 || upcomingEp.episodeNumber > 0) {
+                        java.lang.String.format(java.util.Locale.US, "S%02dE%02d • ", upcomingEp.seasonNumber.coerceAtLeast(1), upcomingEp.episodeNumber.coerceAtLeast(1))
+                    } else ""
+                    Surface(
+                        color = Color(0xE610141D),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.6f)),
+                        shadowElevation = 12.dp,
+                        modifier = Modifier.widthIn(min = 280.dp, max = 380.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipNext,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00E5FF),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "الحلقة التالية خلال ${countdown} ثانية",
+                                    color = Color(0xFF00E5FF),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "$episodeBadge${upcomingEp.title}",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = { viewModel.playNextEpisode() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF00E5FF),
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusRequester(autoNextPlayFocusRequester)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "تشغيل الآن",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.cancelAutoNextEpisode() },
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "إلغاء",
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (showAudioDialog) {
                 PlayerTrackSelectionDialog(
                     title = stringResource(R.string.player_audio).uppercase(),
@@ -453,7 +562,10 @@ fun PlayerScreen(
                         currentDelayMs = audioDelayMs,
                         onSourceSelected = { viewModel.switchAudioSource(it) },
                         onDelayChanged = { viewModel.setAudioDelay(it) },
+                        onAdjustAudioSync = { viewModel.adjustAudioSync(it) },
+                        onResetAudioSync = { viewModel.resetAudioSync() },
                         onHoldPrimaryStream = { viewModel.holdPrimaryStream(it) },
+                        liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
                         onApply = { showAudioSyncDialog = false },
                         onClose = { showAudioSyncDialog = false }
                     )
