@@ -73,6 +73,10 @@ class LiveViewModel @Inject constructor(
         liveAudioInjectorManager.resetAudioToOriginal()
     }
 
+    fun holdPrimaryStream(holdMs: Long) {
+        liveAudioInjectorManager.holdPrimaryStream(holdMs, viewModelScope)
+    }
+
 
     private val categoryBox = boxStore.boxFor(Category::class.java)
     private val liveBox = boxStore.boxFor(LiveStream::class.java)

@@ -438,6 +438,7 @@ fun PlayerScreen(
                         currentDelayMs = audioDelayMs,
                         onSourceSelected = { viewModel.switchAudioSource(it) },
                         onDelayChanged = { viewModel.setAudioDelay(it) },
+                        onHoldPrimaryStream = { viewModel.holdPrimaryStream(it) },
                         onApply = { showAudioSyncDialog = false },
                         onClose = { showAudioSyncDialog = false }
                     )

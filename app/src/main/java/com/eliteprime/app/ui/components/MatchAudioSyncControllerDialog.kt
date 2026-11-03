@@ -96,6 +96,7 @@ fun MatchAudioSyncControllerOverlay(
     currentDelayMs: Long,
     onSourceSelected: (String) -> Unit,
     onDelayChanged: (Long) -> Unit,
+    onHoldPrimaryStream: (Long) -> Unit = {},
     onApply: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -126,7 +127,7 @@ fun MatchAudioSyncControllerOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xF0080B11)) // Frosted dark glass
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 // Cyan top accent line
@@ -148,7 +149,7 @@ fun MatchAudioSyncControllerOverlay(
                     // LEFT SIDE: CONTROL PANEL
                     Column(
                         modifier = Modifier.weight(0.6f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "MATCH AUDIO SYNC CONTROLLER",
@@ -160,7 +161,9 @@ fun MatchAudioSyncControllerOverlay(
 
                         // Audio Sources Chips (Top row - trap focus up)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusProperties { up = FocusRequester.Cancel },
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             sources.forEachIndexed { index, source ->
@@ -179,26 +182,24 @@ fun MatchAudioSyncControllerOverlay(
                                     isSelected = isSelected,
                                     focusRequester = req,
                                     onClick = { onSourceSelected(source.streamUrl) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .focusProperties { up = FocusRequester.Cancel }
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
 
-                        // Delay Controller Row (Middle row - natural 2D spatial focus)
+                        // Delay Controller Row
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "${currentDelayMs / 1000f}s (Audio Delay)",
                                 color = Color.White,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
@@ -222,9 +223,44 @@ fun MatchAudioSyncControllerOverlay(
                             }
                         }
 
+                        // Hold Primary Video Stream Row (OBS Timeshift)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "HOLD VIDEO STREAM",
+                                color = Color(0xFF00E5FF),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            val holdActions = listOf(
+                                "Pause 1s" to { onHoldPrimaryStream(1000L) },
+                                "Pause 2s" to { onHoldPrimaryStream(2000L) },
+                                "Pause 3s" to { onHoldPrimaryStream(3000L) },
+                                "Pause 5s" to { onHoldPrimaryStream(5000L) }
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                holdActions.forEach { (label, action) ->
+                                    SmallStepButton(
+                                        label = label,
+                                        onClick = action
+                                    )
+                                }
+                            }
+                        }
+
                         // Action Buttons (Bottom row - trap focus down)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusProperties { down = FocusRequester.Cancel },
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             var isApplyFocused by remember { mutableStateOf(false) }
@@ -238,9 +274,8 @@ fun MatchAudioSyncControllerOverlay(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(38.dp)
+                                    .height(34.dp)
                                     .onFocusChanged { isApplyFocused = it.isFocused }
-                                    .focusProperties { down = FocusRequester.Cancel }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
@@ -263,9 +298,8 @@ fun MatchAudioSyncControllerOverlay(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(38.dp)
+                                    .height(34.dp)
                                     .onFocusChanged { isCloseFocused = it.isFocused }
-                                    .focusProperties { down = FocusRequester.Cancel }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
@@ -283,7 +317,7 @@ fun MatchAudioSyncControllerOverlay(
                     Box(
                         modifier = Modifier
                             .weight(0.4f)
-                            .height(160.dp)
+                            .height(180.dp)
                     ) {
                         TopLeftZoomedPreviewPlayer(
                             streamUrl = currentSelectedUrl,
@@ -304,6 +338,7 @@ fun MatchAudioSyncControllerDialog(
     currentDelayMs: Long,
     onSourceSelected: (String) -> Unit,
     onDelayChanged: (Long) -> Unit,
+    onHoldPrimaryStream: (Long) -> Unit = {},
     onApply: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -314,6 +349,7 @@ fun MatchAudioSyncControllerDialog(
         currentDelayMs = currentDelayMs,
         onSourceSelected = onSourceSelected,
         onDelayChanged = onDelayChanged,
+        onHoldPrimaryStream = onHoldPrimaryStream,
         onApply = onApply,
         onClose = onClose,
         modifier = modifier
@@ -347,7 +383,7 @@ private fun CompactAudioChip(
             }
         ),
         modifier = modifier
-            .height(36.dp)
+            .height(34.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { isFocused = it.isFocused }
     ) {

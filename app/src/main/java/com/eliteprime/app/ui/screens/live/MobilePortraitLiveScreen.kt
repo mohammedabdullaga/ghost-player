@@ -424,6 +424,7 @@ fun MobilePortraitLiveScreen(
                 currentDelayMs = audioDelayMs,
                 onSourceSelected = { viewModel.switchAudioSource(it) },
                 onDelayChanged = { viewModel.setAudioDelay(it) },
+                onHoldPrimaryStream = { viewModel.holdPrimaryStream(it) },
                 onApply = { showAudioSyncSheet = false },
                 onClose = { showAudioSyncSheet = false }
             )

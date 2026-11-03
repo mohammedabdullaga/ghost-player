@@ -25,6 +25,8 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,6 +103,20 @@ class LiveAudioInjectorManager @Inject constructor(
         val targetPos = (primaryPos + delayMs).coerceAtLeast(0L)
         secondaryExoPlayer?.seekTo(targetPos)
         Log.i(TAG, "Applied native ExoPlayer audio sync offset: ${delayMs}ms | primaryPos=$primaryPos | targetPos=$targetPos")
+    }
+
+    /**
+     * Pauses/holds the primary live video stream for [holdMs] milliseconds (OBS Studio style timeshift),
+     * allowing delayed live audio commentary feeds to catch up perfectly.
+     */
+    fun holdPrimaryStream(holdMs: Long, scope: kotlinx.coroutines.CoroutineScope) {
+        scope.launch {
+            Log.i(TAG, "Holding primary video stream for ${holdMs}ms...")
+            playerEngine.pause()
+            kotlinx.coroutines.delay(holdMs)
+            playerEngine.play()
+            Log.i(TAG, "Resumed primary video stream after ${holdMs}ms hold.")
+        }
     }
 
     fun resetAudioToOriginal() {

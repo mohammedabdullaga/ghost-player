@@ -68,6 +68,10 @@ class PlayerViewModel @Inject constructor(
         liveAudioInjectorManager.resetAudioToOriginal()
     }
 
+    fun holdPrimaryStream(holdMs: Long) {
+        liveAudioInjectorManager.holdPrimaryStream(holdMs, viewModelScope)
+    }
+
     fun setCommentaryDelay(delayMs: Long) {
         liveAudioInjectorManager.setAudioDelay(delayMs)
     }
