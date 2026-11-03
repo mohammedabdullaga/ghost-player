@@ -218,12 +218,19 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _userActionTrigger.emit(Unit)
             _userActionTrigger.collectLatest {
-                if (_showControls.value) {
+                if (_showControls.value && !liveAudioInjectorManager.isInjecting.value) {
                     delay(5000)
-                    _showControls.value = false
+                    if (!liveAudioInjectorManager.isInjecting.value) {
+                        _showControls.value = false
+                    }
                 }
             }
         }
+    }
+
+    fun keepControlsOpen() {
+        _showControls.value = true
+        onUserAction()
     }
 
     fun onUserAction() {

@@ -420,6 +420,12 @@ fun PlayerScreen(
                 )
             }
 
+            LaunchedEffect(showAudioSyncDialog) {
+                if (showAudioSyncDialog) {
+                    viewModel.keepControlsOpen()
+                }
+            }
+
             if (showAudioSyncDialog) {
                 if (viewModel.type == "live") {
                     val commentarySources by viewModel.commentarySources.collectAsState()

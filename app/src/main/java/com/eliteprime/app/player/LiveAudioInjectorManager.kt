@@ -41,7 +41,6 @@ class LiveAudioInjectorManager @Inject constructor(
 ) {
     private val TAG = "LiveAudioInjector"
     private var secondaryExoPlayer: ExoPlayer? = null
-    private var delayProcessor: CommentaryDelayAudioProcessor? = null
 
     private val _selectedSource = MutableStateFlow<CommentaryAudioSource>(CommentaryAudioSource.defaultOriginal())
     val selectedSource: StateFlow<CommentaryAudioSource> = _selectedSource.asStateFlow()
@@ -91,20 +90,17 @@ class LiveAudioInjectorManager @Inject constructor(
         }
     }
 
+    /**
+     * Native ExoPlayer Syncing:
+     * - delayMs > 0: Delay audio (commentary is ahead of video -> seek secondary player backward)
+     * - delayMs < 0: Forward audio (commentary is behind video -> seek secondary player forward)
+     */
     fun setAudioDelay(delayMs: Long) {
         _audioDelayMs.value = delayMs
-        if (delayMs <= 0) {
-            // Negative delay: delay the audio stream in memory so audio waits for video
-            val positiveDelay = -delayMs
-            delayProcessor?.setDelayMs(positiveDelay)
-        } else {
-            // Positive delay: forward / catch-up (zero memory delay, or seek forward if supported)
-            delayProcessor?.setDelayMs(0L)
-            val primaryPos = playerEngine.currentPosition.value
-            val targetPos = (primaryPos + delayMs).coerceAtLeast(0L)
-            secondaryExoPlayer?.seekTo(targetPos)
-        }
-        Log.d(TAG, "Applied audio delay: ${delayMs}ms (delayProcessor=${if (delayMs <= 0) -delayMs else 0}ms)")
+        val primaryPos = playerEngine.currentPosition.value
+        val targetPos = (primaryPos + delayMs).coerceAtLeast(0L)
+        secondaryExoPlayer?.seekTo(targetPos)
+        Log.i(TAG, "Applied native ExoPlayer audio sync offset: ${delayMs}ms | primaryPos=$primaryPos | targetPos=$targetPos")
     }
 
     fun resetAudioToOriginal() {
@@ -129,11 +125,6 @@ class LiveAudioInjectorManager @Inject constructor(
 
         Log.i(TAG, "Initializing audio-only secondary commentary player: $url")
         try {
-            val processor = CommentaryDelayAudioProcessor().apply {
-                setDelayMs(_audioDelayMs.value.coerceAtLeast(0L))
-            }
-            delayProcessor = processor
-
             val renderersFactory = object : DefaultRenderersFactory(context) {
                 override fun buildAudioSink(
                     context: Context,
@@ -142,7 +133,6 @@ class LiveAudioInjectorManager @Inject constructor(
                 ): AudioSink? {
                     return DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(false)
-                        .setAudioProcessors(arrayOf(processor))
                         .build()
                 }
 
@@ -223,7 +213,6 @@ class LiveAudioInjectorManager @Inject constructor(
             release()
         }
         secondaryExoPlayer = null
-        delayProcessor = null
     }
 
     fun setMuted(muted: Boolean) {
