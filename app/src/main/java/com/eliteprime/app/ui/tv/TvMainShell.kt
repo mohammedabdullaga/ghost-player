@@ -96,13 +96,14 @@ fun TvMainShell(
 
     val mode by globalPlayerState.mode.collectAsStateWithLifecycle()
     val isFullScreen = mode == PlayerViewMode.FULLSCREEN
+    val isPlayerRoute = currentRoute.startsWith("player/")
 
     CompositionLocalProvider(LocalTvFocusManager provides isOverlayActive) {
         ElitPrimeTvTheme {
             Box(modifier = Modifier.fillMaxSize()) {
                 AppBackground(
                     modifier = Modifier.fillMaxSize(),
-                    isTransparent = isFullScreen
+                    isTransparent = isFullScreen && isPlayerRoute
                 ) { }
 
                 GlobalPlayerHost(

@@ -9,6 +9,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.domain.model.StreamInfo
 import com.eliteprime.app.domain.model.VideoFormat
 import com.eliteprime.app.player.timeshift.LiveTimeshiftState
+import com.eliteprime.app.util.VpnSecurityGuard
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +105,12 @@ class VlcPlayerEngine @Inject constructor(
     override val prepareStatus = _prepareStatus.asStateFlow()
 
     override fun prepare(streamInfo: StreamInfo) {
+        if (VpnSecurityGuard.isSecurityViolated(context)) {
+            Log.e(TAG, "PRE-STREAM SECURITY VIOLATION: Active VPN or Packet Sniffing app detected. Blocking stream: ${streamInfo.url}")
+            _playbackState.value = PlaybackState.ERROR
+            _error.tryEmit(PlayerError.UnknownError("Security Policy Violation: Active VPN or Packet Sniffing application detected."))
+            return
+        }
         Log.d(TAG, "prepare: ${streamInfo.url}")
         currentStreamInfo = streamInfo
         _prepareStatus.value = streamInfo

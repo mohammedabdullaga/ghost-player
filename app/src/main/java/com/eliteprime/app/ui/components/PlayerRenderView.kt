@@ -36,12 +36,6 @@ fun PlayerRenderView(
     // PERFORMANCE FIX: Only observe aspect ratio changes (width/height), NOT frameRate or bitrate.
     // Measuring FPS every 1000ms previously caused PlayerRenderView to recompose every second,
     // firing AndroidView.update, thrashing SurfaceView bindings and dropping frames on TV hardware!
-    val videoAspect by remember(playerEngine) {
-        playerEngine.videoFormat
-            .map { if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height.toFloat() else null }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = null)
-
     val currentEngineType by playerEngine.engineType.collectAsStateWithLifecycle()
 
     // STABILITY FIX: libVLC REQUIRES a SurfaceView for zero-copy hardware decoding.
@@ -55,11 +49,7 @@ fun PlayerRenderView(
     // PRE-SIZE: Apply aspect ratio before AndroidView is measured if we know it.
     // PERFORMANCE: We ONLY apply this for non-global views (e.g. if we ever go back to embedded).
     // For the Global Host, we want it to stay fillMaxSize so the transform math is simple.
-    val aspectModifier = if (!isGlobalHost && videoAspect != null && resizeMode == PlayerSurfaceResizeMode.FIT) {
-        Modifier.aspectRatio(videoAspect!!)
-    } else {
-        Modifier
-    }
+    val aspectModifier = Modifier
 
     // PERFORMANCE FIX: Apply aspect ratio directly to the AndroidView and remove wrapper Box.
     // This reduces layout passes which can cause decoder drops on Amlogic SOCs.

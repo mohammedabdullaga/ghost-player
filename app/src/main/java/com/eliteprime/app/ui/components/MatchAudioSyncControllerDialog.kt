@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -47,7 +48,7 @@ fun TopLeftZoomedPreviewPlayer(
 
     LaunchedEffect(streamUrl, playAudio) {
         previewPlayer.volume = if (playAudio) 1f else 0f
-        if (streamUrl.isNotBlank()) {
+        if (streamUrl.isNotBlank() && !com.eliteprime.app.util.VpnSecurityGuard.isSecurityViolated(context)) {
             previewPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
             previewPlayer.prepare()
             previewPlayer.play()
@@ -100,13 +101,24 @@ fun MatchAudioSyncControllerOverlay(
     modifier: Modifier = Modifier
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
-    val firstFocusRequester = remember { FocusRequester() }
+
+    // Focus requesters for each group / interactive element
+    val chipRequesters = remember(sources.size) { List(sources.size) { FocusRequester() } }
+    val stepRequesters = remember { List(7) { FocusRequester() } }
+    val applyButtonRequester = remember { FocusRequester() }
+    val closeButtonRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         if (isTv) {
-            delay(200)
+            delay(150)
             try {
-                firstFocusRequester.requestFocus()
+                // Focus on currently selected source chip, or the first one
+                val selectedIndex = sources.indexOfFirst { it.streamUrl == currentSelectedUrl }
+                if (selectedIndex >= 0 && selectedIndex < chipRequesters.size) {
+                    chipRequesters[selectedIndex].requestFocus()
+                } else if (chipRequesters.isNotEmpty()) {
+                    chipRequesters[0].requestFocus()
+                }
             } catch (_: Exception) {}
         }
     }
@@ -120,15 +132,15 @@ fun MatchAudioSyncControllerOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xE60B0E14)) // Frosted dark glass spanning full screen width
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .background(Color(0xF0080B11)) // Frosted dark glass
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Cyan top border line
+                // Cyan top accent line
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(1.5.dp)
+                        .height(2.dp)
                         .background(Color(0xFF00E5FF))
                         .align(Alignment.TopCenter)
                 )
@@ -145,13 +157,14 @@ fun MatchAudioSyncControllerOverlay(
                     // ==========================================
                     Column(
                         modifier = Modifier.weight(0.6f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = "MATCH AUDIO SYNC CONTROLLER",
                             color = Color(0xFF00E5FF),
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
                         )
 
                         // Audio Sources Chips
@@ -161,7 +174,7 @@ fun MatchAudioSyncControllerOverlay(
                         ) {
                             sources.forEachIndexed { index, source ->
                                 val isSelected = currentSelectedUrl == source.streamUrl
-                                val focusReq = if (index == 0) firstFocusRequester else null
+                                val req = chipRequesters.getOrNull(index) ?: remember { FocusRequester() }
                                 CompactAudioChip(
                                     text = when {
                                         source.isDefault -> "Original"
@@ -173,9 +186,18 @@ fun MatchAudioSyncControllerOverlay(
                                         else -> source.name.take(8)
                                     },
                                     isSelected = isSelected,
-                                    focusRequester = focusReq,
+                                    focusRequester = req,
                                     onClick = { onSourceSelected(source.streamUrl) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusProperties {
+                                            // D-pad down from chips goes to delay row (center button or proportional)
+                                            val targetStepIndex = (index * stepRequesters.size / sources.size.coerceAtLeast(1))
+                                                .coerceIn(0, stepRequesters.size - 1)
+                                            down = stepRequesters[targetStepIndex]
+                                            if (index > 0) left = chipRequesters[index - 1]
+                                            if (index < chipRequesters.size - 1) right = chipRequesters[index + 1]
+                                        }
                                 )
                             }
                         }
@@ -184,24 +206,49 @@ fun MatchAudioSyncControllerOverlay(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF141A26), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "${currentDelayMs / 1000f}s (Audio Delay)",
                                 color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            val stepActions = listOf(
+                                "-5s" to { onDelayChanged(currentDelayMs - 5000) },
+                                "-1s" to { onDelayChanged(currentDelayMs - 1000) },
+                                "-0.5s" to { onDelayChanged(currentDelayMs - 500) },
+                                "0s" to { onDelayChanged(0L) },
+                                "+0.5s" to { onDelayChanged(currentDelayMs + 500) },
+                                "+1s" to { onDelayChanged(currentDelayMs + 1000) },
+                                "+5s" to { onDelayChanged(currentDelayMs + 5000) }
                             )
 
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SmallStepButton("-5s") { onDelayChanged(currentDelayMs - 5000) }
-                                SmallStepButton("-1s") { onDelayChanged(currentDelayMs - 1000) }
-                                SmallStepButton("0s") { onDelayChanged(0L) }
-                                SmallStepButton("+1s") { onDelayChanged(currentDelayMs + 1000) }
-                                SmallStepButton("+5s") { onDelayChanged(currentDelayMs + 5000) }
+                                stepActions.forEachIndexed { idx, (label, action) ->
+                                    val req = stepRequesters[idx]
+                                    SmallStepButton(
+                                        label = label,
+                                        focusRequester = req,
+                                        onClick = action,
+                                        modifier = Modifier.focusProperties {
+                                            // Up goes back to corresponding chip
+                                            val targetChipIndex = (idx * sources.size / stepActions.size)
+                                                .coerceIn(0, (sources.size - 1).coerceAtLeast(0))
+                                            if (targetChipIndex < chipRequesters.size) {
+                                                up = chipRequesters[targetChipIndex]
+                                            }
+                                            // Down goes to Apply or Close
+                                            down = if (idx < 4) applyButtonRequester else closeButtonRequester
+                                            if (idx > 0) left = stepRequesters[idx - 1]
+                                            if (idx < stepRequesters.size - 1) right = stepRequesters[idx + 1]
+                                        }
+                                    )
+                                }
                             }
                         }
 
@@ -210,26 +257,62 @@ fun MatchAudioSyncControllerOverlay(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Button(
+                            var isApplyFocused by remember { mutableStateOf(false) }
+                            Surface(
                                 onClick = onApply,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF)),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isApplyFocused) Color.White else Color(0xFF00E5FF),
+                                border = BorderStroke(
+                                    width = if (isApplyFocused) 2.dp else 1.dp,
+                                    color = if (isApplyFocused) Color.Yellow else Color(0xFF00E5FF)
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(32.dp),
-                                shape = RoundedCornerShape(6.dp)
+                                    .height(38.dp)
+                                    .focusRequester(applyButtonRequester)
+                                    .onFocusChanged { isApplyFocused = it.isFocused }
+                                    .focusProperties {
+                                        up = stepRequesters[2] // Point up to negative delay center
+                                        right = closeButtonRequester
+                                    }
                             ) {
-                                Text("APPLY SYNC", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        "APPLY SYNC",
+                                        color = if (isApplyFocused) Color.Black else Color.Black,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
                             }
 
-                            OutlinedButton(
+                            var isCloseFocused by remember { mutableStateOf(false) }
+                            Surface(
+                                onClick = onClose,
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isCloseFocused) Color.White else Color(0x33FFFFFF),
+                                border = BorderStroke(
+                                    width = if (isCloseFocused) 2.dp else 1.dp,
+                                    color = if (isCloseFocused) Color.Yellow else Color(0x66FFFFFF)
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(32.dp),
-                                onClick = onClose,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, Color(0x66FFFFFF))
+                                    .height(38.dp)
+                                    .focusRequester(closeButtonRequester)
+                                    .onFocusChanged { isCloseFocused = it.isFocused }
+                                    .focusProperties {
+                                        up = stepRequesters[5] // Point up to positive delay center
+                                        left = applyButtonRequester
+                                    }
                             ) {
-                                Text("CLOSE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        "CLOSE",
+                                        color = if (isCloseFocused) Color.Black else Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -240,12 +323,12 @@ fun MatchAudioSyncControllerOverlay(
                     Box(
                         modifier = Modifier
                             .weight(0.4f)
-                            .height(160.dp) // Enlarged height for a larger preview view
+                            .height(170.dp)
                     ) {
                         TopLeftZoomedPreviewPlayer(
                             streamUrl = currentSelectedUrl,
                             modifier = Modifier.fillMaxSize(),
-                            playAudio = currentSelectedUrl.isNotBlank()
+                            playAudio = false
                         )
                     }
                 }
@@ -297,7 +380,7 @@ private fun CompactAudioChip(
             else -> Color(0xFF141A26)
         },
         border = BorderStroke(
-            width = if (isFocused || isSelected) 1.5.dp else 1.dp,
+            width = if (isFocused || isSelected) 2.dp else 1.dp,
             color = when {
                 isFocused -> Color.Yellow
                 isSelected -> Color(0xFF00E5FF)
@@ -327,7 +410,9 @@ private fun CompactAudioChip(
 @Composable
 private fun SmallStepButton(
     label: String,
-    onClick: () -> Unit
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -335,21 +420,25 @@ private fun SmallStepButton(
         onClick = onClick,
         shape = RoundedCornerShape(6.dp),
         color = if (isFocused) Color.White else Color(0xFF1F293D),
-        border = BorderStroke(1.dp, if (isFocused) Color.Yellow else Color(0x3300E5FF)),
-        modifier = Modifier
-            .height(28.dp)
+        border = BorderStroke(
+            width = if (isFocused) 2.dp else 1.dp,
+            color = if (isFocused) Color.Yellow else Color(0x3300E5FF)
+        ),
+        modifier = modifier
+            .height(32.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { isFocused = it.isFocused }
     ) {
         Box(
             modifier = Modifier
-                .padding(horizontal = 6.dp)
+                .padding(horizontal = 8.dp)
                 .fillMaxHeight(),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
                 color = if (isFocused) Color.Black else Color.White,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
         }

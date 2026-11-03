@@ -10,14 +10,14 @@ import androidx.tv.material3.darkColorScheme
 import com.eliteprime.app.ui.theme.AppColors
 
 object TvColors {
-    val Primary = AppColors.ArenaOrange
+    val Primary = Color(0xFF00E5FF) // Modern Cyan matching Mobile Landscape
     val Background = Color(0xFF070B14)
-    val Surface = Color(0xFF12151B)
+    val Surface = Color(0xFF101520)
     
     // Glassmorphism Palette
-    val GlassBase = Color.Black.copy(alpha = 0.45f)
+    val GlassBase = Color.Black.copy(alpha = 0.65f)
     val GlassBorder = Color.White.copy(alpha = 0.12f)
-    val GlassSelection = Color.White.copy(alpha = 0.1f)
+    val GlassSelection = Color(0x3300E5FF)
     
     val TextPrimary = Color.White
     val TextSecondary = Color.White.copy(alpha = 0.6f)

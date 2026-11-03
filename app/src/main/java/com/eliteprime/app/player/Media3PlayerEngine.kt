@@ -13,6 +13,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.ExperimentalApi
+import com.eliteprime.app.util.VpnSecurityGuard
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -352,6 +353,12 @@ class Media3PlayerEngine @Inject constructor(
     }
 
     override fun prepare(streamInfo: StreamInfo) {
+        if (VpnSecurityGuard.isSecurityViolated(context)) {
+            Log.e(TAG, "PRE-STREAM SECURITY VIOLATION: Active VPN or Packet Sniffing app detected. Blocking stream: ${streamInfo.url}")
+            _playbackState.value = PlaybackState.ERROR
+            _error.tryEmit(PlayerError.UnknownError("Security Policy Violation: Active VPN or Packet Sniffing application detected."))
+            return
+        }
         prepareStartTime = System.currentTimeMillis()
         activeStreamInfo = streamInfo
         val plan = buildPlaybackPreparationPlan(streamInfo) { _playbackState.value == PlaybackState.READY }

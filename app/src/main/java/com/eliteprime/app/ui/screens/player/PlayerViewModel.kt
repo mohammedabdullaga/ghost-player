@@ -560,19 +560,32 @@ class PlayerViewModel @Inject constructor(
                     if (type == "live") {
                         liveAudioInjectorManager.initSources(url)
                     }
-                    playerEngine.prepare(StreamInfo(
-                        streamId = targetStreamId, 
-                        name = targetTitle, 
-                        url = url, 
-                        streamType = streamType,
-                        isLive = (type == "live"),
-                        fallbackUrls = fallbackUrls
-                    ))
                     
-                    if (resumeAt != null) {
-                        playerEngine.seekTo(resumeAt)
+                    // SEAMLESS INSTANT RESIZE: If already playing the exact same live stream,
+                    // do NOT prepare or reconnect! Keep the active playback stream uninterrupted,
+                    // behaving seamlessly like YouTube when expanding from preview to fullscreen.
+                    val currentStream = playerEngine.prepareStatus.value
+                    val isAlreadyPlayingThisLiveStream = type == "live" &&
+                        currentStream?.streamId == targetStreamId &&
+                        playerEngine.isPlaying.value
+
+                    if (!isAlreadyPlayingThisLiveStream) {
+                        playerEngine.prepare(StreamInfo(
+                            streamId = targetStreamId, 
+                            name = targetTitle, 
+                            url = url, 
+                            streamType = streamType,
+                            isLive = (type == "live"),
+                            fallbackUrls = fallbackUrls
+                        ))
+                        
+                        if (resumeAt != null) {
+                            playerEngine.seekTo(resumeAt)
+                        }
+                        playerEngine.play()
+                    } else {
+                        Log.i("PlayerVM", "Seamless handoff: Already streaming $targetStreamId, skipping re-prepare!")
                     }
-                    playerEngine.play()
                 }
 
                 launch {

@@ -25,7 +25,7 @@ class CommentaryDelayAudioProcessor : BaseAudioProcessor() {
     private var count = 0
 
     fun setDelayMs(ms: Long) {
-        val clamped = ms.coerceIn(0L, 60_000L)
+        val clamped = ms.coerceIn(0L, 120_000L)
         synchronized(this) {
             val oldDelay = targetDelayMs
             targetDelayMs = clamped
@@ -49,8 +49,8 @@ class CommentaryDelayAudioProcessor : BaseAudioProcessor() {
         val frameSize = inputAudioFormat.bytesPerFrame
         bytesPerMs = (rate * frameSize) / 1000
 
-        // Buffer up to 65 seconds
-        val maxCapacity = bytesPerMs * 65_000
+        // Buffer up to 120 seconds to allow substantial audio holding / time-shifting
+        val maxCapacity = bytesPerMs * 120_000
         if (ringBuffer.size < maxCapacity) {
             ringBuffer = ByteArray(maxCapacity)
             ringCapacity = maxCapacity

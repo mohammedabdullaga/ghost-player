@@ -38,6 +38,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import javax.inject.Singleton
 import android.content.Context
+import com.eliteprime.app.util.VpnSecurityGuard
 import dagger.hilt.android.qualifiers.ApplicationContext
 
 @Module
@@ -150,6 +151,10 @@ object NetworkModule {
             })
             .addInterceptor { chain ->
                 val request = chain.request()
+                if (VpnSecurityGuard.isSecurityViolated(context)) {
+                    android.util.Log.e("SecurityInterceptor", "SECURITY POLICY VIOLATION: Active VPN or Packet Sniffing application detected! Blocking request to ${request.url}")
+                    throw IOException("Security Policy Violation: Active VPN or Packet Sniffing application detected.")
+                }
                 val builder = request.newBuilder()
                 if (request.header("User-Agent").isNullOrBlank()) {
                     builder.header("User-Agent", "ElitPrime")

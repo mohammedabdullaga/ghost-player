@@ -17,11 +17,18 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.eliteprime.app.util.VpnSecurityGuard
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.OkHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,7 +36,8 @@ import javax.inject.Singleton
 @OptIn(UnstableApi::class)
 class LiveAudioInjectorManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val playerEngine: PlayerEngine
+    private val playerEngine: PlayerEngine,
+    private val okHttpClient: OkHttpClient
 ) {
     private val TAG = "LiveAudioInjector"
     private var secondaryExoPlayer: ExoPlayer? = null
@@ -74,8 +82,8 @@ class LiveAudioInjectorManager @Inject constructor(
         val player = secondaryExoPlayer
         if (player != null) {
             Log.i(TAG, "Hot-swapping secondary commentary stream to: $url")
-            val mediaItem = MediaItem.fromUri(url)
-            player.setMediaItem(mediaItem)
+            val mediaSource = createMediaSource(url)
+            player.setMediaSource(mediaSource)
             player.prepare()
             player.play()
         } else {
@@ -85,15 +93,18 @@ class LiveAudioInjectorManager @Inject constructor(
 
     fun setAudioDelay(delayMs: Long) {
         _audioDelayMs.value = delayMs
-        if (delayMs >= 0) {
-            delayProcessor?.setDelayMs(delayMs)
+        if (delayMs <= 0) {
+            // Negative delay: delay the audio stream in memory so audio waits for video
+            val positiveDelay = -delayMs
+            delayProcessor?.setDelayMs(positiveDelay)
         } else {
+            // Positive delay: forward / catch-up (zero memory delay, or seek forward if supported)
             delayProcessor?.setDelayMs(0L)
             val primaryPos = playerEngine.currentPosition.value
             val targetPos = (primaryPos + delayMs).coerceAtLeast(0L)
             secondaryExoPlayer?.seekTo(targetPos)
         }
-        Log.d(TAG, "Applied audio delay: ${delayMs}ms")
+        Log.d(TAG, "Applied audio delay: ${delayMs}ms (delayProcessor=${if (delayMs <= 0) -delayMs else 0}ms)")
     }
 
     fun resetAudioToOriginal() {
@@ -109,6 +120,12 @@ class LiveAudioInjectorManager @Inject constructor(
     private fun startSecondaryPlayer(url: String) {
         stopSecondaryPlayer()
         if (url.isBlank()) return
+
+        if (VpnSecurityGuard.isSecurityViolated(context)) {
+            Log.e(TAG, "PRE-STREAM SECURITY VIOLATION: Active VPN or Packet Sniffing app detected. Blocking commentary stream: $url")
+            resetAudioToOriginal()
+            return
+        }
 
         Log.i(TAG, "Initializing audio-only secondary commentary player: $url")
         try {
@@ -162,10 +179,14 @@ class LiveAudioInjectorManager @Inject constructor(
                 .apply {
                     setAudioAttributes(audioAttributes, false)
                     volume = 1.0f
-                    setMediaItem(MediaItem.fromUri(url))
+                    val mediaSource = createMediaSource(url)
+                    setMediaSource(mediaSource)
                     prepare()
                     playWhenReady = true
                     addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            Log.d(TAG, "Secondary commentary playbackState=$playbackState, isPlaying=$isPlaying")
+                        }
                         override fun onPlayerError(error: PlaybackException) {
                             Log.e(TAG, "Secondary commentary player error: ${error.message}", error)
                         }
@@ -175,6 +196,24 @@ class LiveAudioInjectorManager @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start secondary commentary player", e)
         }
+    }
+
+    private fun createMediaSource(url: String): androidx.media3.exoplayer.source.MediaSource {
+        val httpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+            .setUserAgent("IPTVSmartersPlayer")
+        
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setTsExtractorMode(TsExtractor.MODE_SINGLE_PMT)
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
+                    or DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM
+                    or DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
+            )
+            .setDisableArtworkMetadata(true)
+
+        val mediaItem = MediaItem.fromUri(url)
+        return DefaultMediaSourceFactory(httpDataSourceFactory, extractorsFactory)
+            .createMediaSource(mediaItem)
     }
 
     fun stopSecondaryPlayer() {
