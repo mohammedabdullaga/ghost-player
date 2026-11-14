@@ -26,10 +26,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
+import com.eliteprime.app.R
 import com.eliteprime.app.ui.components.ArenaLiveLogo
 
 enum class TvNavTab {
@@ -90,35 +92,35 @@ fun ArenaTopBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TvNavTabItem(
-                    title = "الرئيسية",
+                    title = stringResource(R.string.nav_home),
                     isSelected = activeTab == TvNavTab.HOME,
                     onSelect = { onTabSelected(TvNavTab.HOME) },
                     focusRequester = if (activeTab == TvNavTab.HOME) topBarFocusRequester else null
                 )
                 TvNavTabItem(
-                    title = "البث المباشر",
+                    title = stringResource(R.string.nav_live_tv),
                     isSelected = activeTab == TvNavTab.LIVE,
                     onSelect = { onTabSelected(TvNavTab.LIVE) }
                 )
                 TvNavTabItem(
-                    title = "الأفلام",
+                    title = stringResource(R.string.nav_movies),
                     isSelected = activeTab == TvNavTab.MOVIES,
                     onSelect = { onTabSelected(TvNavTab.MOVIES) },
                     focusRequester = if (activeTab == TvNavTab.MOVIES) topBarFocusRequester else null
                 )
                 TvNavTabItem(
-                    title = "المسلسلات",
+                    title = stringResource(R.string.nav_series),
                     isSelected = activeTab == TvNavTab.SERIES,
                     onSelect = { onTabSelected(TvNavTab.SERIES) },
                     focusRequester = if (activeTab == TvNavTab.SERIES) topBarFocusRequester else null
                 )
                 TvNavTabItem(
-                    title = "المفضلة",
+                    title = stringResource(R.string.my_area_favorites),
                     isSelected = activeTab == TvNavTab.FAVORITES,
                     onSelect = { onTabSelected(TvNavTab.FAVORITES) }
                 )
                 TvNavTabItem(
-                    title = "البحث",
+                    title = stringResource(R.string.nav_search),
                     isSelected = activeTab == TvNavTab.SEARCH,
                     onSelect = { onTabSelected(TvNavTab.SEARCH) }
                 )
@@ -127,7 +129,7 @@ fun ArenaTopBar(
             // Right: Settings / Profile Icon (Lights up Neon Cyan on focus)
             ArenaTopBarIconButton(
                 icon = Icons.Default.Settings,
-                contentDescription = "Settings",
+                contentDescription = stringResource(R.string.nav_settings),
                 onClick = onNavigateToSettings
             )
         }
@@ -168,7 +170,8 @@ fun TvNavTabItem(
                 else -> NeonNavTheme.TextUnselected
             },
             fontSize = 14.sp,
-            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
         )
 
         Spacer(modifier = Modifier.height(4.dp))

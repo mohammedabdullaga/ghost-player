@@ -230,9 +230,8 @@ fun PlayerScreen(
         // Video surface for both TV and Mobile
         val resizeMode = when (aspectRatio) {
             AspectRatio.FIT.modeName -> PlayerSurfaceResizeMode.FIT
-            AspectRatio.FILL.modeName -> PlayerSurfaceResizeMode.FILL
             AspectRatio.ZOOM.modeName -> PlayerSurfaceResizeMode.ZOOM
-            else -> PlayerSurfaceResizeMode.MATCH_PARENT
+            else -> PlayerSurfaceResizeMode.FILL
         }
         PlayerRenderView(
             playerEngine = playerEngine,
@@ -378,7 +377,7 @@ fun PlayerScreen(
                     CircularProgressIndicator(color = Color.White)
                     if (currentRetry != null) {
                         Text(
-                            text = "جاري إعادة الاتصال... (${currentRetry.attempt}/${currentRetry.maxAttempts})",
+                            text = stringResource(R.string.player_reconnecting, currentRetry.attempt, currentRetry.maxAttempts),
                             color = Color(0xFF00E5FF),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
@@ -465,7 +464,7 @@ fun PlayerScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "الحلقة التالية خلال ${countdown} ثانية",
+                                    text = stringResource(R.string.player_next_episode_in, countdown),
                                     color = Color(0xFF00E5FF),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
@@ -500,9 +499,10 @@ fun PlayerScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "تشغيل الآن",
+                                        text = stringResource(R.string.action_play_now),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
+                                        fontSize = 13.sp,
+                                        maxLines = 1
                                     )
                                 }
                                 OutlinedButton(
@@ -512,8 +512,9 @@ fun PlayerScreen(
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Text(
-                                        text = "إلغاء",
-                                        fontSize = 13.sp
+                                        text = stringResource(R.string.generic_cancel),
+                                        fontSize = 13.sp,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -580,7 +581,7 @@ fun PlayerScreen(
             }
 
             if (showSubtitleDialog) {
-                val subOptions = listOf(PlayerTrack(id = "none", label = stringResource(R.string.generic_done).uppercase(), isSelected = !subtitleTracks.any { it.isSelected })) + subtitleTracks
+                val subOptions = listOf(PlayerTrack(id = "none", label = stringResource(R.string.player_subtitles_off), isSelected = !subtitleTracks.any { it.isSelected })) + subtitleTracks
                 PlayerTrackSelectionDialog(
                     title = stringResource(R.string.player_subs).uppercase(),
                     icon = Icons.Default.Subtitles,

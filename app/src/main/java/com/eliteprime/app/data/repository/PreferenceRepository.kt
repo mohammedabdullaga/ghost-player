@@ -9,7 +9,6 @@ import com.eliteprime.app.util.DeviceRenderProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -98,14 +97,8 @@ class PreferenceRepository @Inject constructor(
         val saved = prefs.getString("app_language", null)
         if (!saved.isNullOrBlank()) return saved
 
-        // 2. Respect Device System Language
-        val deviceLang = Locale.getDefault().language
-        if (!deviceLang.isNullOrBlank()) {
-            return deviceLang
-        }
-
-        // 3. Fallback to Arabic as default
-        return "ar"
+        // 2. Default to English unless user manually switches to Arabic in Settings
+        return "en"
     }
 
     fun setLanguage(lang: String) {

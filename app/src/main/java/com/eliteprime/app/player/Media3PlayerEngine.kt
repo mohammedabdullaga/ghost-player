@@ -564,9 +564,8 @@ class Media3PlayerEngine @Inject constructor(
             isFocusable = false
             this.resizeMode = when (resizeMode) {
                 PlayerSurfaceResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                PlayerSurfaceResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                 PlayerSurfaceResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
         }
     }
@@ -576,19 +575,20 @@ class Media3PlayerEngine @Inject constructor(
         lastMountedPlayerView = playerView
         
         // Dynamically apply resize mode according to user selection
+        // RESIZE_MODE_FILL stretches to fill the entire screen bounds with NO edges cropped (vital for sports/football)
+        // RESIZE_MODE_ZOOM scales proportionally and crops overflow
+        // RESIZE_MODE_FIT fits the entire video within screen keeping original aspect ratio (black bars as needed)
         playerView.resizeMode = when (resizeMode) {
             PlayerSurfaceResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-            PlayerSurfaceResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
             PlayerSurfaceResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         }
 
         // Sync decoder-level scaling mode with the view resize mode.
         exoPlayer?.videoScalingMode = when (resizeMode) {
             PlayerSurfaceResizeMode.FIT -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-            PlayerSurfaceResizeMode.FILL -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+            PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
             PlayerSurfaceResizeMode.ZOOM -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-            PlayerSurfaceResizeMode.MATCH_PARENT -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
         }
 
         if (exoPlayer == null) {

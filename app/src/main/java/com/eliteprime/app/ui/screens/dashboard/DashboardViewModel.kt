@@ -208,7 +208,7 @@ class DashboardViewModel @Inject constructor(
                         val moviesInCat = runCatching {
                             val qb = movieBox.query()
                             qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                            qb.build().use { it.find(0, 20) }
+                            qb.build().use { it.find(0, 30) }
                         }.getOrDefault(emptyList<Movie>())
 
                         // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!
@@ -227,7 +227,7 @@ class DashboardViewModel @Inject constructor(
                         val seriesInCat = runCatching {
                             val qb = seriesBox.query()
                             qb.equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                            qb.build().use { it.find(0, 20) }
+                            qb.build().use { it.find(0, 30) }
                         }.getOrDefault(emptyList<Series>())
 
                         // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!

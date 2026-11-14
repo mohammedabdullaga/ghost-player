@@ -10,27 +10,26 @@ import java.util.Collections
 
 object VpnSecurityGuard {
 
-    // Comprehensive list of known packet sniffers, proxies, and MITM inspection apps
+    // Comprehensive list of known packet sniffers and MITM inspection apps
     private val KNOWN_SNIFFER_PACKAGES = listOf(
         "com.guoshi.httpcanary",          // HTTPCanary
         "com.guoshi.httpcanary.premium",  // HTTPCanary Premium
         "app.packetcapture",             // Packet Capture
         "com.minhui.networkcapture",     // Network Capture / HttpCanary alternative
-        "app.greyshirts.firewall",       // NetGuard
         "com.evbadroid.proxyserver",      // Android Proxy Server
         "com.charles.proxy",              // Charles Proxy Client
         "com.proxyman.android",           // Proxyman
         "com.fiddler.android",            // Fiddler
         "org.pcap4j",                     // PCAP tools
         "com.egorovandrey.pcapremote",    // PCAP Remote
-        "com.solons9.pcapdroid",          // PCAPdroid
-        "com.v2ray.ang",                  // V2Ray / Proxy Tools
-        "com.github.shadowsocks",         // Shadowsocks
-        "org.outline.android.client"      // Outline VPN / Proxy Inspector
+        "com.solons9.pcapdroid"           // PCAPdroid
     )
 
+    private val FALLBACK_VPN_INTERFACE_REGEX = Regex("^(tun|tap|wg|utun)\\d+$")
+
     /**
-     * Checks if an active system VPN transport is present or if tun/ppp/tap interface exists.
+     * Checks if an active system/app VPN transport is present via ConnectivityManager.
+     * Avoids false positives from Wi-Fi Direct (p2p0), VoWiFi, or ISP WAN adapters.
      */
     fun isVpnActive(context: Context): Boolean {
         try {
@@ -43,16 +42,24 @@ object VpnSecurityGuard {
                         return true
                     }
                 }
+                @Suppress("DEPRECATION")
+                for (network in connectivityManager.allNetworks) {
+                    val capabilities = connectivityManager.getNetworkCapabilities(network)
+                    if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                        return true
+                    }
+                }
+                return false
             }
         } catch (_: Exception) {}
 
-        // Secondary Fallback Check: Inspect active network interfaces for tun/ppp/tap adapters
+        // Fallback only if ConnectivityManager is unavailable or failed
         try {
             val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
             for (networkInterface in interfaces) {
-                if (networkInterface.isUp) {
+                if (networkInterface.isUp && !networkInterface.isLoopback && networkInterface.interfaceAddresses.isNotEmpty()) {
                     val name = networkInterface.name.lowercase()
-                    if (name.contains("tun") || name.contains("ppp") || name.contains("p2p") || name.contains("tap")) {
+                    if (FALLBACK_VPN_INTERFACE_REGEX.matches(name)) {
                         return true
                     }
                 }

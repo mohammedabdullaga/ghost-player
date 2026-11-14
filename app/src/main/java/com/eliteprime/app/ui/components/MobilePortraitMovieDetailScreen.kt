@@ -242,12 +242,13 @@ fun MobilePortraitMovieDetailScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = when {
-                                isDownloaded -> "تشغيل المحمل"
-                                movie.watchProgress > 10000 -> "متابعة (${formatPositionMs(movie.watchProgress)})"
-                                else -> "تشغيل الآن"
+                                isDownloaded -> stringResource(R.string.detail_play_downloaded)
+                                movie.watchProgress > 10000 -> stringResource(R.string.detail_continue_at, formatPositionMs(movie.watchProgress))
+                                else -> stringResource(R.string.action_play_now)
                             },
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp
+                            fontSize = 13.5.sp,
+                            maxLines = 1
                         )
                     }
 
@@ -289,10 +290,11 @@ fun MobilePortraitMovieDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "جاري التحميل",
+                                    text = stringResource(R.string.detail_downloading),
                                     color = cyanAccent,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             } else if (isDownloaded) {
                                 Icon(
@@ -303,10 +305,11 @@ fun MobilePortraitMovieDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "محمّل",
+                                    text = stringResource(R.string.detail_downloaded),
                                     color = Color(0xFF00E676),
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             } else {
                                 Icon(
@@ -317,10 +320,11 @@ fun MobilePortraitMovieDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "تنزيل",
+                                    text = stringResource(R.string.detail_download),
                                     color = Color.White,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -332,7 +336,7 @@ fun MobilePortraitMovieDetailScreen(
                 // Plot Summary
                 if (!movie.plot.isNullOrBlank()) {
                     Text(
-                        text = "القصة",
+                        text = stringResource(R.string.detail_story),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
@@ -363,7 +367,7 @@ fun MobilePortraitMovieDetailScreen(
                             if (!movie.director.isNullOrBlank()) {
                                 Row {
                                     Text(
-                                        text = "الإخراج: ",
+                                        text = stringResource(R.string.detail_director_prefix),
                                         color = Color(0xFFA0A5B5),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -378,7 +382,7 @@ fun MobilePortraitMovieDetailScreen(
                             if (!movie.cast.isNullOrBlank()) {
                                 Row {
                                     Text(
-                                        text = "طاقم العمل: ",
+                                        text = stringResource(R.string.detail_cast_prefix),
                                         color = Color(0xFFA0A5B5),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -398,7 +402,7 @@ fun MobilePortraitMovieDetailScreen(
             }
         }
 
-        // 3. SIMILAR CONTENT SHELF ("المزيد مثل هذا")
+        // 3. SIMILAR CONTENT SHELF (More Like This)
         if (relatedMovies.isNotEmpty()) {
             item {
                 Column(modifier = Modifier.padding(top = 20.dp)) {
@@ -416,7 +420,7 @@ fun MobilePortraitMovieDetailScreen(
                     ) {
                         items(relatedMovies) { related ->
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(related.name),
+                                title = related.name,
                                 posterUrl = related.streamIcon ?: related.backdropUrl,
                                 rating = if (related.rating > 0) "%.1f".format(related.rating) else null,
                                 year = related.releaseDate?.take(4),

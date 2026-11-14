@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +40,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import com.eliteprime.app.MainActivity
 import androidx.tv.material3.Surface as TvSurface
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.XtreamAccount
@@ -179,11 +179,12 @@ fun TvSettingsScreen(
                             maxLines = 1
                         )
                         Text(
-                            text = "إعدادات التطبيق والحساب",
+                            text = stringResource(R.string.tv_settings_subtitle),
                             color = SettingsTvTheme.TextMuted,
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.sp,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -287,12 +288,7 @@ fun TvSettingsScreen(
                         SettingCategory.GENERAL -> {
                             TvGeneralSettingsContent(
                                 currentLanguage = uiState.language,
-                                isLiteMode = uiState.isLiteModeEnabled,
-                                onLanguageChange = { viewModel.setLanguage(it) },
-                                onToggleLiteMode = { targetLite ->
-                                    viewModel.setLiteModeEnabled(targetLite)
-                                    (context as? MainActivity)?.restartApp()
-                                }
+                                onLanguageChange = { viewModel.setLanguage(it) }
                             )
                         }
                         SettingCategory.NETWORK -> {
@@ -546,27 +542,8 @@ private fun TvNetworkSettingsContent(
 @Composable
 private fun TvGeneralSettingsContent(
     currentLanguage: String,
-    isLiteMode: Boolean,
-    onLanguageChange: (String) -> Unit,
-    onToggleLiteMode: (Boolean) -> Unit
+    onLanguageChange: (String) -> Unit
 ) {
-    var showRestartDialog by remember { mutableStateOf(false) }
-    var pendingLiteToggle by remember { mutableStateOf(false) }
-
-    if (showRestartDialog) {
-        TvConfirmDialog(
-            title = stringResource(R.string.settings_lite_mode_restart_title),
-            message = stringResource(R.string.settings_lite_mode_restart_msg),
-            confirmText = stringResource(R.string.generic_yes),
-            icon = Icons.Default.Refresh,
-            onConfirm = {
-                showRestartDialog = false
-                onToggleLiteMode(pendingLiteToggle)
-            },
-            onDismiss = { showRestartDialog = false }
-        )
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(STSpacing.md),
@@ -597,70 +574,6 @@ private fun TvGeneralSettingsContent(
                         onClick = { onLanguageChange("ar") },
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                Text(
-                    text = "APP MODE / PERFORMANCE",
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
-                )
-
-                var isRowFocused by remember { mutableStateOf(false) }
-                TvSurface(
-                    onClick = {
-                        pendingLiteToggle = !isLiteMode
-                        showRestartDialog = true
-                    },
-                    modifier = Modifier.onFocusChanged { isRowFocused = it.isFocused },
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (isLiteMode) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f),
-                        focusedContainerColor = Color.White
-                    ),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.lg)),
-                    border = ClickableSurfaceDefaults.border(
-                        focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                        border = Border(BorderStroke(1.dp, if (isLiteMode) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.1f)))
-                    ),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(STSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = STSpacing.md)) {
-                            Text(
-                                text = stringResource(R.string.settings_lite_mode),
-                                color = if (isRowFocused) Color.Black else Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.settings_lite_mode_desc),
-                                color = if (isRowFocused) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.5f),
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
-                            )
-                        }
-
-                        Switch(
-                            checked = isLiteMode,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = SettingsTvTheme.PrimaryTeal,
-                                uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
-                            )
-                        )
-                    }
                 }
             }
         }
@@ -1533,7 +1446,7 @@ private fun TvLogoutButton(onLogout: () -> Unit) {
         onClick = onLogout,
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .defaultMinSize(minHeight = 64.dp)
             .onFocusChanged { isFocused = it.isFocused },
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         colors = ClickableSurfaceDefaults.colors(
@@ -1544,7 +1457,7 @@ private fun TvLogoutButton(onLogout: () -> Unit) {
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
     ) {
         Row(
-            modifier = Modifier.padding(STSpacing.md),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
         ) {
@@ -1588,7 +1501,7 @@ private fun TvAboutSettingsContent(
                 ) {
                     Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         TvAboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "ArenaLive")
-                        TvAboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "Elit Bahrain")
+                        TvAboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "Arena Dev Team")
                         TvAboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     }
                 }
@@ -1713,36 +1626,85 @@ private fun TvEditAccountDialog(
                     )
                 )
 
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.login_password)) },
+                val passwordFocusRequester = remember { FocusRequester() }
+                val eyeFocusRequester = remember { FocusRequester() }
+
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        hintLocales = ComposeLocaleList(ComposeLocale("en"), ComposeLocale("ar"))
-                    ),
-                    trailingIcon = {
-                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text(stringResource(R.string.login_password)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(passwordFocusRequester)
+                            .onKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    if (keyEvent.key == Key.DirectionRight || keyEvent.key == Key.DirectionLeft) {
+                                        eyeFocusRequester.requestFocus()
+                                        return@onKeyEvent true
+                                    }
+                                }
+                                false
+                            },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            hintLocales = ComposeLocaleList(ComposeLocale("en"), ComposeLocale("ar"))
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = SettingsTvTheme.PrimaryTeal,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
+                            focusedContainerColor = Color.White.copy(alpha = 0.05f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                            cursorColor = SettingsTvTheme.PrimaryTeal
+                        )
+                    )
+
+                    var isEyeFocused by remember { mutableStateOf(false) }
+                    TvSurface(
+                        onClick = { passwordVisible = !passwordVisible },
+                        modifier = Modifier
+                            .size(56.dp)
+                            .focusRequester(eyeFocusRequester)
+                            .onFocusChanged { isEyeFocused = it.isFocused }
+                            .onKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    if (keyEvent.key == Key.DirectionRight || keyEvent.key == Key.DirectionLeft) {
+                                        passwordFocusRequester.requestFocus()
+                                        return@onKeyEvent true
+                                    }
+                                }
+                                false
+                            },
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = if (isEyeFocused) SettingsTvTheme.PrimaryTeal else Color.White.copy(alpha = 0.08f),
+                            focusedContainerColor = SettingsTvTheme.PrimaryTeal
+                        ),
+                        border = ClickableSurfaceDefaults.border(
+                            focusedBorder = Border(BorderStroke(2.dp, SettingsTvTheme.PrimaryTeal))
+                        ),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.35f)
+                                contentDescription = stringResource(
+                                    if (passwordVisible) R.string.settings_hide_password else R.string.settings_show_password
+                                ),
+                                tint = if (isEyeFocused) Color.Black else Color.White.copy(alpha = 0.7f),
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = SettingsTvTheme.PrimaryTeal,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
-                        focusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        cursorColor = SettingsTvTheme.PrimaryTeal
-                    )
-                )
+                    }
+                }
             }
         },
         confirmButton = {

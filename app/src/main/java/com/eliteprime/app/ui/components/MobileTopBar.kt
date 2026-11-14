@@ -37,9 +37,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eliteprime.app.R
 
 enum class MobileNavTab {
     HOME,
@@ -105,35 +108,35 @@ fun MobileTopBar(
                 ) {
                     item {
                         MobileNavTabItem(
-                            title = "الرئيسية",
+                            title = stringResource(R.string.nav_home),
                             isSelected = activeTab == MobileNavTab.HOME,
                             onSelect = { onTabSelected(MobileNavTab.HOME) }
                         )
                     }
                     item {
                         MobileNavTabItem(
-                            title = "البث المباشر",
+                            title = stringResource(R.string.nav_live_tv),
                             isSelected = activeTab == MobileNavTab.LIVE,
                             onSelect = { onTabSelected(MobileNavTab.LIVE) }
                         )
                     }
                     item {
                         MobileNavTabItem(
-                            title = "الأفلام",
+                            title = stringResource(R.string.nav_movies),
                             isSelected = activeTab == MobileNavTab.MOVIES,
                             onSelect = { onTabSelected(MobileNavTab.MOVIES) }
                         )
                     }
                     item {
                         MobileNavTabItem(
-                            title = "المسلسلات",
+                            title = stringResource(R.string.nav_series),
                             isSelected = activeTab == MobileNavTab.SERIES,
                             onSelect = { onTabSelected(MobileNavTab.SERIES) }
                         )
                     }
                     item {
                         MobileNavTabItem(
-                            title = "منطقتي",
+                            title = stringResource(R.string.nav_my_area),
                             isSelected = activeTab == MobileNavTab.MY_AREA,
                             onSelect = { onTabSelected(MobileNavTab.MY_AREA) }
                         )
@@ -252,7 +255,9 @@ private fun MobileNavTabItem(
             text = title,
             color = if (isSelected) MobileNavTheme.NeonCyan else MobileNavTheme.TextUnselected,
             fontSize = 13.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
 
         Spacer(modifier = Modifier.height(3.dp))

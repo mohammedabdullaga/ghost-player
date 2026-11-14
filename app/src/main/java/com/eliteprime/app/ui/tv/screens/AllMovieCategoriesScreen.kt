@@ -29,12 +29,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.ClickableSurfaceDefaults
+import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.ui.screens.movies.MovieViewModel
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
@@ -117,14 +119,14 @@ fun AllMovieCategoriesScreen(
 
                 Column {
                     Text(
-                        text = "جميع باقات الأفلام",
+                        text = stringResource(R.string.home_all_movie_categories),
                         color = AllCategoriesTheme.TextWhite,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.5.sp
                     )
                     Text(
-                        text = "${categories.size} باقة متاحة",
+                        text = stringResource(R.string.home_categories_available, categories.size),
                         color = AllCategoriesTheme.TextMuted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -137,11 +139,13 @@ fun AllMovieCategoriesScreen(
                 columns = GridCells.Fixed(5),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 36.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 120.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
-                    val count = categoryCounts[category.categoryId] ?: 0
+                    val count = categoryCounts[category.categoryId]
+                        ?: categoryCounts[category.categoryId.trim()]
+                        ?: viewModel.getCategoryCount(category.categoryId)
 
                     AllCategoryGridCard(
                         categoryName = category.categoryName,
@@ -167,7 +171,7 @@ private fun AllCategoryGridCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
+        targetValue = if (isFocused) 1.03f else 1.0f,
         animationSpec = tween(250),
         label = "gridCategoryScale"
     )
@@ -243,7 +247,7 @@ private fun AllCategoryGridCard(
                 )
                 if (movieCount > 0) {
                     Text(
-                        text = "$movieCount فيلم",
+                        text = stringResource(R.string.home_movie_count, movieCount),
                         color = if (isFocused) Color.Black.copy(alpha = 0.75f) else AllCategoriesTheme.TextMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium

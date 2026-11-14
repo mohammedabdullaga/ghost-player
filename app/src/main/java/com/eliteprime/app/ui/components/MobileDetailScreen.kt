@@ -151,7 +151,7 @@ fun MobileDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     NeonPrimaryTvButton(
-                        text = "تشغيل الآن",
+                        text = stringResource(R.string.action_play_now),
                         icon = Icons.Rounded.PlayArrow,
                         onClick = onPlay,
                         modifier = Modifier.weight(1f) // Expands buttons side-by-side
@@ -194,13 +194,13 @@ fun MobileDetailScreen(
                     ) {
                         if (!item.director.isNullOrBlank()) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("المخرج", color = Color(0x8AFFFFFF), fontSize = 11.sp)
+                                Text(stringResource(R.string.detail_director_label), color = Color(0x8AFFFFFF), fontSize = 11.sp)
                                 Text(item.director!!, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         if (!item.cast.isNullOrBlank()) {
                             Column(modifier = Modifier.weight(2f)) {
-                                Text("طاقم العمل", color = Color(0x8AFFFFFF), fontSize = 11.sp)
+                                Text(stringResource(R.string.detail_cast_label), color = Color(0x8AFFFFFF), fontSize = 11.sp)
                                 Text(item.cast!!, color = Color.White, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -214,7 +214,7 @@ fun MobileDetailScreen(
             item {
                 Column(modifier = Modifier.padding(top = 16.dp)) {
                     Text(
-                        text = "الحلقات".uppercase(),
+                        text = stringResource(R.string.detail_episodes_upper).uppercase(),
                         color = Color.White.copy(alpha = 0.6f),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -248,7 +248,7 @@ fun MobileDetailScreen(
                     ) {
                         items(item.recommended) { related ->
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(related.name),
+                                title = related.name,
                                 posterUrl = related.streamIcon ?: related.backdropUrl,
                                 rating = if (related.rating > 0) "%.1f".format(related.rating) else null,
                                 year = related.releaseDate?.take(4),
@@ -353,7 +353,7 @@ private fun MobileEpisodeCard(episode: Episode, onClick: () -> Unit) {
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "الحلقة ${episode.episodeNumber}",
+            text = stringResource(R.string.detail_episode_num, episode.episodeNumber),
             color = Color.White,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,

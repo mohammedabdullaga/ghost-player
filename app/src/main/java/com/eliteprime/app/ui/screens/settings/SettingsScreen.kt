@@ -118,7 +118,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .systemBarsPadding()
+                    .statusBarsPadding()
             ) {
                 // Top Bar
                 Row(
@@ -229,6 +229,7 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .padding(STSpacing.md),
                 horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
             ) {
@@ -1637,7 +1638,7 @@ private fun LogoutButton(isTv: Boolean, onLogout: () -> Unit) {
             onClick = onLogout,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .defaultMinSize(minHeight = 64.dp)
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
             colors = ClickableSurfaceDefaults.colors(
@@ -1652,7 +1653,9 @@ private fun LogoutButton(isTv: Boolean, onLogout: () -> Unit) {
     } else {
         Surface(
             onClick = onLogout,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 60.dp),
             color = logoutColor.copy(alpha = 0.1f),
             shape = RoundedCornerShape(STRadius.md),
             border = BorderStroke(1.dp, logoutColor.copy(alpha = 0.25f))
@@ -1665,7 +1668,7 @@ private fun LogoutButton(isTv: Boolean, onLogout: () -> Unit) {
 @Composable
 private fun LogoutButtonContent(color: Color, isFocused: Boolean) {
     Row(
-        modifier = Modifier.padding(STSpacing.md),
+        modifier = Modifier.padding(horizontal = STSpacing.md, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
     ) {
@@ -1707,7 +1710,7 @@ private fun AboutSettingsContent(
                 ) {
                     Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         AboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "ArenaLive")
-                        AboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "Elit Bahrain")
+                        AboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "Arena Dev Team")
                         AboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     }
                 }

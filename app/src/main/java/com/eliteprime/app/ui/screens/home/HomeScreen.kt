@@ -8,6 +8,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -18,11 +19,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -51,6 +54,9 @@ import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.TvHomeScreen
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
+import com.eliteprime.app.ui.tv.screens.extractLanguageTag
+import com.eliteprime.app.ui.tv.screens.extractQualityTag
+import com.eliteprime.app.ui.tv.screens.QualityBadge
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -169,6 +175,8 @@ fun HomeScreen(
     onNavigateToContinueWatching: () -> Unit,
     onMovieClick: (Movie) -> Unit = {},
     onSeriesClick: (Series) -> Unit = {},
+    onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
+    onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -186,6 +194,8 @@ fun HomeScreen(
             onNavigateToContinueWatching = onNavigateToContinueWatching,
             onMovieClick = onMovieClick,
             onSeriesClick = onSeriesClick,
+            onCategoryClick = onCategoryClick,
+            onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
     } else {
@@ -202,6 +212,8 @@ fun HomeScreen(
                 onNavigateToContinueWatching = onNavigateToContinueWatching,
                 onMovieClick = onMovieClick,
                 onSeriesClick = onSeriesClick,
+                onCategoryClick = onCategoryClick,
+                onResumeHistoryItem = onResumeHistoryItem,
                 viewModel = viewModel
             )
         } else {
@@ -217,6 +229,8 @@ fun HomeScreen(
                 onNavigateToContinueWatching = onNavigateToContinueWatching,
                 onMovieClick = onMovieClick,
                 onSeriesClick = onSeriesClick,
+                onCategoryClick = onCategoryClick,
+                onResumeHistoryItem = onResumeHistoryItem,
                 viewModel = viewModel
             )
         }
@@ -234,12 +248,18 @@ private fun MobileHomeScreenContent(
     onNavigateToDownloads: () -> Unit,
     onNavigateToFavorites: () -> Unit = {},
     onNavigateToContinueWatching: () -> Unit,
-    onMovieClick: (Movie) -> Unit,
-    onSeriesClick: (Series) -> Unit,
-    viewModel: DashboardViewModel
+    onMovieClick: (Movie) -> Unit = {},
+    onSeriesClick: (Series) -> Unit = {},
+    onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
+    onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val syncStartedMsg = stringResource(R.string.sync_started_toast)
+    val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+    val syncFailedMsg = stringResource(R.string.sync_failed_toast)
+    val cwRemovedMsg = stringResource(R.string.fav_removed)
     var showExitDialog by remember { mutableStateOf(false) }
 
     BackHandler {
@@ -317,11 +337,11 @@ private fun MobileHomeScreenContent(
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 onSyncClick = {
-                    Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                     viewModel.syncCatalog { success ->
                         Toast.makeText(
                             context,
-                            if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                            if (success) syncSuccessMsg else syncFailedMsg,
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -436,7 +456,7 @@ private fun MobileHomeScreenContent(
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
                             MobilePrimaryButton(
-                                text = "تشغيل الآن",
+                                text = stringResource(R.string.action_play_now),
                                 icon = Icons.Default.PlayArrow,
                                 onClick = {
                                     when (val item = hero.originalItem) {
@@ -447,7 +467,7 @@ private fun MobileHomeScreenContent(
                             )
 
                             MobileSecondaryButton(
-                                text = "التفاصيل",
+                                text = stringResource(R.string.action_details),
                                 icon = Icons.Default.Info,
                                 onClick = {
                                     when (val item = hero.originalItem) {
@@ -467,10 +487,10 @@ private fun MobileHomeScreenContent(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        // 4. "أضيف حديثاً" (RECENTLY ADDED SHELF WITH TITLE TAGS)
+        // 4. RECENTLY ADDED SHELF WITH TITLE TAGS
         if (uiState.recentlyAdded.isNotEmpty()) {
             item {
-                MobileSectionHeader(title = "أضيف حديثاً") {
+                MobileSectionHeader(title = stringResource(R.string.home_recently_added)) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
@@ -509,7 +529,7 @@ private fun MobileHomeScreenContent(
                             }
 
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(title),
+                                title = title,
                                 posterUrl = posterUrl,
                                 rating = rating,
                                 year = year,
@@ -533,10 +553,13 @@ private fun MobileHomeScreenContent(
             }
         }
 
-        // 5. "متابعة المشاهدة" (CONTINUE WATCHING)
+        // 5. CONTINUE WATCHING
         if (uiState.continueWatching.isNotEmpty()) {
             item {
-                MobileSectionHeader(title = "متابعة المشاهدة") {
+                MobileSectionHeader(
+                    title = stringResource(R.string.home_continue_watching),
+                    onClick = onNavigateToContinueWatching
+                ) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
@@ -544,10 +567,10 @@ private fun MobileHomeScreenContent(
                         itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
                             MobileContinueWatchingCard(
                                 history = history,
-                                onClick = onNavigateToContinueWatching,
+                                onClick = { onResumeHistoryItem(history) },
                                 onRemove = {
                                     viewModel.removeFromHistory(history)
-                                    Toast.makeText(context, "تمت الإزالة من قائمة المتابعة", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, cwRemovedMsg, Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -556,10 +579,10 @@ private fun MobileHomeScreenContent(
             }
         }
 
-        // 6. "التحميلات" (DOWNLOADS)
+        // 6. DOWNLOADS
         if (uiState.downloadsCount > 0) {
             item {
-                MobileSectionHeader(title = "التحميلات") {
+                MobileSectionHeader(title = stringResource(R.string.home_downloads)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -583,13 +606,13 @@ private fun MobileHomeScreenContent(
                             )
                             Column {
                                 Text(
-                                    text = "${uiState.downloadsCount} عناوين محملة",
+                                    text = stringResource(R.string.home_downloads_titles_count, uiState.downloadsCount),
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "اضغط للفتح والتصفح",
+                                    text = stringResource(R.string.home_tap_to_browse),
                                     color = MobileTheme.TextMuted,
                                     fontSize = 11.sp
                                 )
@@ -608,7 +631,8 @@ private fun MobileHomeScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
-                        itemsIndexed(categoryRow.items) { _, item ->
+                        val itemsToShow = categoryRow.items.take(30)
+                        itemsIndexed(itemsToShow) { _, item ->
                             val title = when (item) {
                                 is Movie -> item.name
                                 is Series -> item.name
@@ -636,7 +660,7 @@ private fun MobileHomeScreenContent(
                             }
 
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(title),
+                                title = title,
                                 posterUrl = posterUrl,
                                 rating = rating,
                                 year = year,
@@ -652,6 +676,16 @@ private fun MobileHomeScreenContent(
                                         is Movie -> viewModel.toggleFavorite(item)
                                         is Series -> viewModel.toggleFavorite(item)
                                     }
+                                }
+                            )
+                        }
+                        item {
+                            MobileSeeMorePosterCard(
+                                title = stringResource(R.string.action_see_more),
+                                subtitle = categoryRow.categoryName,
+                                width = 102.dp,
+                                onClick = {
+                                    onCategoryClick(categoryRow.categoryId, categoryRow.categoryName, categoryRow.type)
                                 }
                             )
                         }
@@ -727,13 +761,16 @@ private fun MobileHeroBadges(hero: MobileHeroDetails) {
 @Composable
 private fun MobileSectionHeader(
     title: String,
+    onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
+            modifier = Modifier
+                .padding(start = 20.dp, bottom = 8.dp)
+                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
         ) {
             Box(
                 modifier = Modifier
@@ -766,13 +803,20 @@ fun MobilePosterCardWithTag(
     onLongClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val favAddedMsg = stringResource(R.string.fav_added)
+    val favRemovedMsg = stringResource(R.string.fav_removed)
     var showMenu by remember { mutableStateOf(false) }
+
+    val cleanTitle = remember(title) { cleanStreamName(title) }
+    val languageTag = remember(title) { extractLanguageTag(title) }
+    val qualityTag = remember(title) { extractQualityTag(title) }
 
     Box(modifier = modifier) {
         Column(
             modifier = Modifier
-                .width(96.dp) // Proportional width for landscape mobile
-                .clip(RoundedCornerShape(6.dp))
+                .width(102.dp) // Proportional width for mobile
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF151B26))
                 .pointerInput(title, isFavorite, onToggleFavorite) {
                     detectTapGestures(
                         onTap = { onClick() },
@@ -791,16 +835,23 @@ fun MobilePosterCardWithTag(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(6.dp))
                     .background(Color(0xFF141923))
             ) {
                 SubcomposeAsyncImage(
                     model = posterUrl,
-                    contentDescription = title,
+                    contentDescription = cleanTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
                     error = { ShimmerBox(Modifier.fillMaxSize()) }
+                )
+
+                // 4K Ultra HD Badge / Quality Tag on top-start
+                QualityBadge(
+                    qualityTag = qualityTag,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(3.dp)
                 )
 
                 // Rating Badge (Subtle top-right corner only, if valid)
@@ -821,11 +872,11 @@ fun MobilePosterCardWithTag(
                     }
                 }
 
-                // Favorite Badge (Top-start corner)
+                // Favorite Badge
                 if (isFavorite) {
                     Box(
                         modifier = Modifier
-                            .padding(4.dp)
+                            .padding(start = if (qualityTag != null) (if (qualityTag == "4K") 34.dp else 40.dp) else 4.dp, top = 4.dp)
                             .align(Alignment.TopStart)
                             .background(Color(0xCCFF4081), CircleShape)
                             .padding(3.dp)
@@ -840,25 +891,54 @@ fun MobilePosterCardWithTag(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // Dedicated Centered Title Card Box with Language Tag anchored to corner
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .background(Color(0xFF151B26)),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = if (languageTag != null) 30.dp else 4.dp,
+                            end = 4.dp,
+                            top = 2.dp,
+                            bottom = 2.dp
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = cleanTitle,
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
 
-            // Clean Text Placed strictly UNDER the poster (No overlays on image!)
-            Text(
-                text = cleanStreamName(title),
-                color = Color.White,
-                fontSize = 10.sp,
-                lineHeight = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = year ?: "VOD",
-                color = Color(0xFF8E95A5),
-                fontSize = 9.sp,
-                maxLines = 1
-            )
+                // Static Language Tag anchored to bottom-start corner with inverted curvature
+                if (languageTag != null) {
+                    Surface(
+                        color = Color(0xFFFF6D00),
+                        shape = RoundedCornerShape(bottomStart = 8.dp, topEnd = 6.dp),
+                        modifier = Modifier.align(Alignment.BottomStart)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = Color.Black,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp)
+                        )
+                    }
+                }
+            }
         }
 
         if (onToggleFavorite != null) {
@@ -870,7 +950,7 @@ fun MobilePosterCardWithTag(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                            text = stringResource(if (isFavorite) R.string.fav_remove else R.string.fav_add),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
@@ -887,11 +967,87 @@ fun MobilePosterCardWithTag(
                     onClick = {
                         showMenu = false
                         onToggleFavorite()
-                        val msg = if (isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                        val msg = if (isFavorite) favRemovedMsg else favAddedMsg
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun MobileSeeMorePosterCard(
+    title: String? = null,
+    subtitle: String? = null,
+    width: Dp = 102.dp,
+    onClick: () -> Unit
+) {
+    val resolvedTitle = title ?: stringResource(R.string.action_see_more)
+    Column(
+        modifier = Modifier
+            .width(width)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF1A2332), Color(0xFF131822))
+                )
+            )
+            .border(1.dp, Color(0xFF00D2C4).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = Color(0xFF00D2C4).copy(alpha = 0.18f),
+                    shape = CircleShape,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = resolvedTitle,
+                            tint = Color(0xFF00D2C4),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = resolvedTitle,
+                    color = Color(0xFF00D2C4),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .background(Color(0xFF11151D)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = subtitle ?: stringResource(R.string.action_browse_all),
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
         }
     }
 }
@@ -969,7 +1125,7 @@ private fun MobileContinueWatchingCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "خيارات",
+                    contentDescription = stringResource(R.string.action_options),
                     tint = Color.White,
                     modifier = Modifier.size(15.dp)
                 )
@@ -983,7 +1139,7 @@ private fun MobileContinueWatchingCard(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = "إزالة من قائمة المتابعة",
+                            text = stringResource(R.string.action_remove_continue),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium

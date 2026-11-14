@@ -2,9 +2,11 @@ package com.eliteprime.app.ui.screens.myarea
 
 import android.content.res.Configuration
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -61,22 +63,22 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class MyAreaTab(val label: String, val icon: ImageVector) {
-    FAVORITES("المفضلة", Icons.Rounded.Favorite),
-    CONTINUE_WATCHING("متابعة المشاهدة", Icons.Rounded.History)
+enum class MyAreaTab(@param:StringRes val labelRes: Int, val icon: ImageVector) {
+    CONTINUE_WATCHING(R.string.home_continue_watching, Icons.Rounded.History),
+    FAVORITES(R.string.my_area_favorites, Icons.Rounded.Favorite)
 }
 
-enum class FavoriteSubFilter(val label: String, val icon: ImageVector) {
-    ALL("الكل", Icons.Rounded.Favorite),
-    CHANNELS("مباشر", Icons.Default.LiveTv),
-    MOVIES("أفلام", Icons.Default.Movie),
-    SERIES("مسلسلات", Icons.Default.Tv)
+enum class FavoriteSubFilter(@param:StringRes val labelRes: Int, val icon: ImageVector) {
+    ALL(R.string.live_scope_all, Icons.Rounded.Favorite),
+    MOVIES(R.string.nav_movies, Icons.Default.Movie),
+    SERIES(R.string.nav_series, Icons.Default.Tv),
+    CHANNELS(R.string.badge_live, Icons.Default.LiveTv)
 }
 
-enum class HistorySubFilter(val label: String, val icon: ImageVector) {
-    ALL("الكل", Icons.Rounded.History),
-    MOVIES("أفلام", Icons.Default.Movie),
-    SERIES("مسلسلات", Icons.Default.Tv)
+enum class HistorySubFilter(@param:StringRes val labelRes: Int, val icon: ImageVector) {
+    ALL(R.string.live_scope_all, Icons.Rounded.History),
+    MOVIES(R.string.nav_movies, Icons.Default.Movie),
+    SERIES(R.string.nav_series, Icons.Default.Tv)
 }
 
 @HiltViewModel
@@ -89,7 +91,7 @@ class MyAreaViewModel @Inject constructor(
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val seriesBox = boxStore.boxFor(Series::class.java)
 
-    private val _selectedTab = MutableStateFlow(MyAreaTab.FAVORITES)
+    private val _selectedTab = MutableStateFlow(MyAreaTab.CONTINUE_WATCHING)
     val selectedTab = _selectedTab.asStateFlow()
 
     private val _favoriteFilter = MutableStateFlow(FavoriteSubFilter.ALL)
@@ -193,13 +195,14 @@ typealias FavoritesViewModel = MyAreaViewModel
 
 @Composable
 fun MyAreaScreen(
-    initialTab: MyAreaTab = MyAreaTab.FAVORITES,
+    initialTab: MyAreaTab = MyAreaTab.CONTINUE_WATCHING,
     onBack: () -> Unit,
     onMovieClick: (Movie) -> Unit,
     onSeriesClick: (Series) -> Unit,
     onChannelClick: (LiveStream) -> Unit,
     onNavigateToMovieDetails: (Long) -> Unit = { id -> onMovieClick(Movie(id = id)) },
     onNavigateToSeriesDetails: (Long) -> Unit = { id -> onSeriesClick(Series(id = id)) },
+    onResumeHistoryItem: ((PlaybackHistory) -> Unit)? = null,
     onNavigateToHome: () -> Unit = {},
     onNavigateToLiveTv: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
@@ -251,6 +254,9 @@ fun MyAreaScreen(
                 .systemBarsPadding()
         ) {
             // 1. In Landscape Mobile: Top Navigation Bar
+            val syncStartedMsg = stringResource(R.string.sync_started_toast)
+            val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+            val syncFailedMsg = stringResource(R.string.sync_failed_toast)
             if (!isPortrait) {
                 MobileTopBar(
                     activeTab = MobileNavTab.MY_AREA,
@@ -268,11 +274,11 @@ fun MyAreaScreen(
                     onNavigateToSearch = onNavigateToSearch,
                     onNavigateToSettings = onNavigateToSettings,
                     onSyncClick = {
-                        Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                         viewModel.syncCatalog { success ->
                             Toast.makeText(
                                 context,
-                                if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                if (success) syncSuccessMsg else syncFailedMsg,
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -284,7 +290,7 @@ fun MyAreaScreen(
                 )
             }
 
-            // 2. Header: Back button + Title ("منطقتي" / My Area) + Primary Tab Segmented Switcher
+            // 2. Header: Back button + Title (My Area) + Primary Tab Segmented Switcher
             if (isPortrait) {
                 // Portrait Header Row
                 Row(
@@ -306,13 +312,13 @@ fun MyAreaScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = stringResource(R.string.generic_back),
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         Text(
-                            text = "منطقتي",
+                            text = stringResource(R.string.nav_my_area),
                             color = Color.White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
@@ -329,7 +335,7 @@ fun MyAreaScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
-                                contentDescription = "مسح الكل",
+                                contentDescription = stringResource(R.string.cw_clear_all),
                                 tint = Color(0xFFFF5252),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -337,11 +343,11 @@ fun MyAreaScreen(
                     } else if (selectedTab == MyAreaTab.FAVORITES) {
                         IconButton(
                             onClick = {
-                                Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                                 viewModel.syncCatalog { success ->
                                     Toast.makeText(
                                         context,
-                                        if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                        if (success) syncSuccessMsg else syncFailedMsg,
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
@@ -352,7 +358,7 @@ fun MyAreaScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Sync,
-                                contentDescription = "تحديث",
+                                contentDescription = stringResource(R.string.action_refresh),
                                 tint = Color(0xFF00E5FF),
                                 modifier = Modifier.size(19.dp)
                             )
@@ -382,7 +388,7 @@ fun MyAreaScreen(
                     ) {
                         items(FavoriteSubFilter.entries.toTypedArray()) { filter ->
                             SubFilterChip(
-                                label = filter.label,
+                                label = stringResource(filter.labelRes),
                                 icon = filter.icon,
                                 isSelected = favoriteFilter == filter,
                                 count = when (filter) {
@@ -405,7 +411,7 @@ fun MyAreaScreen(
                     ) {
                         items(HistorySubFilter.entries.toTypedArray()) { filter ->
                             SubFilterChip(
-                                label = filter.label,
+                                label = stringResource(filter.labelRes),
                                 icon = filter.icon,
                                 isSelected = historyFilter == filter,
                                 count = when (filter) {
@@ -432,7 +438,7 @@ fun MyAreaScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "منطقتي",
+                            text = stringResource(R.string.nav_my_area),
                             color = Color.White,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
@@ -462,7 +468,7 @@ fun MyAreaScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteSweep,
-                                    contentDescription = "مسح الكل",
+                                    contentDescription = stringResource(R.string.cw_clear_all),
                                     tint = Color(0xFFFF5252),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -475,7 +481,7 @@ fun MyAreaScreen(
                             ) {
                                 items(FavoriteSubFilter.entries.toTypedArray()) { filter ->
                                     SubFilterChip(
-                                        label = filter.label,
+                                        label = stringResource(filter.labelRes),
                                         icon = filter.icon,
                                         isSelected = favoriteFilter == filter,
                                         count = when (filter) {
@@ -494,7 +500,7 @@ fun MyAreaScreen(
                             ) {
                                 items(HistorySubFilter.entries.toTypedArray()) { filter ->
                                     SubFilterChip(
-                                        label = filter.label,
+                                        label = stringResource(filter.labelRes),
                                         icon = filter.icon,
                                         isSelected = historyFilter == filter,
                                         count = when (filter) {
@@ -536,11 +542,19 @@ fun MyAreaScreen(
                         continueWatching = continueWatching,
                         isPortrait = isPortrait,
                         onMovieClick = { history ->
-                            onNavigateToMovieDetails(history.streamId)
+                            if (onResumeHistoryItem != null) {
+                                onResumeHistoryItem(history)
+                            } else {
+                                onNavigateToMovieDetails(history.streamId)
+                            }
                         },
                         onSeriesClick = { history ->
-                            val seriesId = history.seriesId ?: history.streamId
-                            onNavigateToSeriesDetails(seriesId)
+                            if (onResumeHistoryItem != null) {
+                                onResumeHistoryItem(history)
+                            } else {
+                                val seriesId = history.seriesId ?: history.streamId
+                                onNavigateToSeriesDetails(seriesId)
+                            }
                         },
                         onRemove = { historyToDelete = it }
                     )
@@ -622,6 +636,7 @@ fun MyAreaScreen(
 
         // Clear All History Confirmation Dialog
         if (showClearAllDialog) {
+            val cwClearedMsg = stringResource(R.string.cw_cleared_toast)
             AlertDialog(
                 onDismissRequest = { showClearAllDialog = false },
                 shape = RoundedCornerShape(20.dp),
@@ -643,7 +658,7 @@ fun MyAreaScreen(
                 },
                 title = {
                     Text(
-                        text = "مسح سجل المشاهدة",
+                        text = stringResource(R.string.cw_clear_title),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
@@ -653,7 +668,7 @@ fun MyAreaScreen(
                 },
                 text = {
                     Text(
-                        text = "هل أنت متأكد من رغبتك في مسح جميع عناصر متابعة المشاهدة؟ لا يمكن التراجع عن هذه الخطوة.",
+                        text = stringResource(R.string.cw_clear_msg),
                         color = Color.White.copy(alpha = 0.75f),
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
@@ -665,13 +680,13 @@ fun MyAreaScreen(
                         onClick = {
                             viewModel.clearAllHistory()
                             showClearAllDialog = false
-                            Toast.makeText(context, "تم مسح سجل المشاهدة بالكامل", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, cwClearedMsg, Toast.LENGTH_SHORT).show()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            text = "مسح الكل",
+                            text = stringResource(R.string.cw_clear_all),
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
@@ -722,41 +737,44 @@ private fun PrimaryTabsSwitcher(
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (isSelected) Color(0xFF00E5FF) else Color.Transparent)
                         .clickable { onTabSelected(tab) }
-                        .padding(horizontal = if (isCompact) 12.dp else 16.dp, vertical = if (isCompact) 6.dp else 9.dp),
+                        .padding(
+                            horizontal = if (isCompact) 10.dp else 8.dp,
+                            vertical = if (isCompact) 6.dp else 8.dp
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = null,
                             tint = if (isSelected) Color.Black else Color(0xFFA0A5B5),
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = tab.label,
+                            text = stringResource(tab.labelRes),
                             color = if (isSelected) Color.Black else Color.White,
-                            fontSize = if (isCompact) 12.sp else 13.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = if (isCompact) 11.sp else 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (count > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .background(
-                                        if (isSelected) Color.Black.copy(alpha = 0.15f) else Color(0x2600E5FF),
-                                        CircleShape
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "$count",
-                                    color = if (isSelected) Color.Black else Color(0xFF00E5FF),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    color = if (isSelected) Color.Black.copy(alpha = 0.18f) else Color(0x2600E5FF),
+                                    shape = RoundedCornerShape(10.dp)
                                 )
-                            }
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "$count",
+                                color = if (isSelected) Color.Black else Color(0xFF00E5FF),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
                 }
@@ -783,7 +801,7 @@ private fun SubFilterChip(
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -794,11 +812,26 @@ private fun SubFilterChip(
                 modifier = Modifier.size(15.dp)
             )
             Text(
-                text = "$label ($count)",
+                text = label,
                 color = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
                 fontSize = 12.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
             )
+            Box(
+                modifier = Modifier
+                    .background(
+                        color = if (isSelected) Color(0xFF00E5FF).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "$count",
+                    color = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -850,14 +883,14 @@ private fun FavoritesTabContent(
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "لا توجد عناصر في المفضلة",
+                    text = stringResource(R.string.my_area_fav_empty_title),
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "أضف قنواتك أو أفلامك أو مسلسلاتك المفضلة لتظهر هنا",
+                    text = stringResource(R.string.my_area_fav_empty_desc),
                     color = Color(0xFFA0A5B5),
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center
@@ -898,7 +931,7 @@ private fun FavoritesTabContent(
                             title = movie.name,
                             posterUrl = movie.streamIcon,
                             rating = movie.rating,
-                            badgeText = "فيلم",
+                            badgeText = stringResource(R.string.badge_movie),
                             badgeColor = Color(0xFF00E5FF),
                             onCardClick = { onMovieClick(movie) },
                             onRemoveFavorite = { onToggleMovieFavorite(movie) }
@@ -921,7 +954,7 @@ private fun FavoritesTabContent(
                             title = item.name,
                             posterUrl = item.cover,
                             rating = item.rating,
-                            badgeText = "مسلسل",
+                            badgeText = stringResource(R.string.badge_series),
                             badgeColor = Color(0xFFB388FF),
                             onCardClick = { onSeriesClick(item) },
                             onRemoveFavorite = { onToggleSeriesFavorite(item) }
@@ -936,9 +969,59 @@ private fun FavoritesTabContent(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    if (movies.isNotEmpty()) {
+                        item {
+                            MyAreaSectionHeader(title = stringResource(R.string.my_area_fav_movies), count = movies.size)
+                        }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(movies, key = { "all_m_${it.id}" }) { movie ->
+                                    Box(modifier = Modifier.width(if (isPortrait) 120.dp else 135.dp)) {
+                                        MyAreaFavoriteMediaCard(
+                                            title = movie.name,
+                                            posterUrl = movie.streamIcon,
+                                            rating = movie.rating,
+                                            badgeText = stringResource(R.string.badge_movie),
+                                            badgeColor = Color(0xFF00E5FF),
+                                            onCardClick = { onMovieClick(movie) },
+                                            onRemoveFavorite = { onToggleMovieFavorite(movie) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (series.isNotEmpty()) {
+                        item {
+                            MyAreaSectionHeader(title = stringResource(R.string.my_area_fav_series), count = series.size)
+                        }
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(series, key = { "all_s_${it.id}" }) { item ->
+                                    Box(modifier = Modifier.width(if (isPortrait) 120.dp else 135.dp)) {
+                                        MyAreaFavoriteMediaCard(
+                                            title = item.name,
+                                            posterUrl = item.cover,
+                                            rating = item.rating,
+                                            badgeText = stringResource(R.string.badge_series),
+                                            badgeColor = Color(0xFFB388FF),
+                                            onCardClick = { onSeriesClick(item) },
+                                            onRemoveFavorite = { onToggleSeriesFavorite(item) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (channels.isNotEmpty()) {
                         item {
-                            MyAreaSectionHeader(title = "قنوات البث المباشر", count = channels.size)
+                            MyAreaSectionHeader(title = stringResource(R.string.my_area_live_channels), count = channels.size)
                         }
                         val channelChunks = channels.take(8).chunked(if (isPortrait) 1 else 2)
                         items(channelChunks) { pair ->
@@ -956,56 +1039,6 @@ private fun FavoritesTabContent(
                                 }
                                 if (pair.size == 1 && !isPortrait) {
                                     Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-
-                    if (movies.isNotEmpty()) {
-                        item {
-                            MyAreaSectionHeader(title = "الأفلام المفضلة", count = movies.size)
-                        }
-                        item {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(movies, key = { "all_m_${it.id}" }) { movie ->
-                                    Box(modifier = Modifier.width(if (isPortrait) 120.dp else 135.dp)) {
-                                        MyAreaFavoriteMediaCard(
-                                            title = movie.name,
-                                            posterUrl = movie.streamIcon,
-                                            rating = movie.rating,
-                                            badgeText = "فيلم",
-                                            badgeColor = Color(0xFF00E5FF),
-                                            onCardClick = { onMovieClick(movie) },
-                                            onRemoveFavorite = { onToggleMovieFavorite(movie) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (series.isNotEmpty()) {
-                        item {
-                            MyAreaSectionHeader(title = "المسلسلات المفضلة", count = series.size)
-                        }
-                        item {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(series, key = { "all_s_${it.id}" }) { item ->
-                                    Box(modifier = Modifier.width(if (isPortrait) 120.dp else 135.dp)) {
-                                        MyAreaFavoriteMediaCard(
-                                            title = item.name,
-                                            posterUrl = item.cover,
-                                            rating = item.rating,
-                                            badgeText = "مسلسل",
-                                            badgeColor = Color(0xFFB388FF),
-                                            onCardClick = { onSeriesClick(item) },
-                                            onRemoveFavorite = { onToggleSeriesFavorite(item) }
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1111,7 +1144,7 @@ private fun MyAreaFavoriteMediaCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Favorite,
-                            contentDescription = "إزالة من المفضلة",
+                            contentDescription = stringResource(R.string.fav_remove),
                             tint = Color(0xFFFF5252),
                             modifier = Modifier.size(15.dp)
                         )
@@ -1224,7 +1257,7 @@ private fun MyAreaFavoriteChannelCard(
 
             Icon(
                 imageVector = Icons.Default.PlayCircle,
-                contentDescription = "تشغيل",
+                contentDescription = stringResource(R.string.action_play),
                 tint = Color(0xFF00E5FF),
                 modifier = Modifier.size(28.dp)
             )
@@ -1273,13 +1306,13 @@ private fun ContinueWatchingTabContent(
                     )
                 }
                 Text(
-                    text = "لا توجد عناصر للمشاهدة حالياً",
+                    text = stringResource(R.string.cw_empty_title),
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "ابدأ بمشاهدة الأفلام أو المسلسلات وستظهر تقدم المشاهدة هنا تلقائياً",
+                    text = stringResource(R.string.cw_empty_desc),
                     color = Color.White.copy(alpha = 0.5f),
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
@@ -1336,6 +1369,12 @@ private fun MyAreaContinueWatchingCard(
     } else 0f
 
     val isSeries = history.type == "series" || history.type == "series_episode"
+    val seasonNum = remember(history.seasonNumber, history.name) {
+        history.seasonNumber ?: extractSeasonNumber(history.name)
+    }
+    val episodeNum = remember(history.episodeNumber, history.name) {
+        history.episodeNumber ?: extractEpisodeNumber(history.name)
+    }
 
     Surface(
         modifier = modifier
@@ -1350,130 +1389,145 @@ private fun MyAreaContinueWatchingCard(
         color = Color(0xFF131824),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-        ) {
-            // Backdrop / Thumbnail
-            SubcomposeAsyncImage(
-                model = history.backdropUrl ?: history.posterUrl,
-                contentDescription = cleanTitle,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.85f),
-                contentScale = ContentScale.Crop,
-                loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
-            )
-
-            // Scrim overlay
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.35f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.92f)
-                            )
-                        )
-                    )
-            )
-
-            // Top Badges Row: Content Type & More Menu
-            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .aspectRatio(16f / 9f)
             ) {
-                // Type Badge
+                // Backdrop / Thumbnail
+                SubcomposeAsyncImage(
+                    model = history.backdropUrl ?: history.posterUrl,
+                    contentDescription = cleanTitle,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.88f),
+                    contentScale = ContentScale.Crop,
+                    loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                    error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                )
+
+                // Scrim overlay
                 Box(
                     modifier = Modifier
+                        .fillMaxSize()
                         .background(
-                            Color.Black.copy(alpha = 0.65f),
-                            RoundedCornerShape(6.dp)
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.45f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.75f)
+                                )
+                            )
                         )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+
+                // Top Badges Row: Content Type & More Menu
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (isSeries) "مسلسل" else "فيلم",
-                        color = if (isSeries) Color(0xFFB388FF) else Color(0xFF00E5FF),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                    // Type Badge
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (isSeries) Color(0xFF7C4DFF).copy(alpha = 0.85f) else Color(0xFF00E5FF).copy(alpha = 0.85f),
+                                RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (isSeries) stringResource(R.string.badge_series) else stringResource(R.string.badge_movie),
+                            color = if (isSeries) Color.White else Color.Black,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+
+                    // Options Menu Button
+                    Box {
+                        IconButton(
+                            onClick = { showMenu = true },
+                            modifier = Modifier
+                                .size(26.dp)
+                                .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = stringResource(R.string.action_options),
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                            modifier = Modifier.background(Color(0xFF131824))
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.action_remove_continue),
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF5252),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onRemove()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Center Play Icon Indicator
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(32.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                        .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.5f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
-                // Options Menu Button
-                Box {
-                    IconButton(
-                        onClick = { showMenu = true },
+                // Bottom Progress Bar on the thumbnail
+                if (progress > 0) {
+                    LinearProgressIndicator(
+                        progress = { progress },
                         modifier = Modifier
-                            .size(28.dp)
-                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "خيارات",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                        modifier = Modifier.background(Color(0xFF131824))
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "إزالة من قائمة المتابعة",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF5252),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                showMenu = false
-                                onRemove()
-                            }
-                        )
-                    }
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter),
+                        color = Color(0xFF00E5FF),
+                        trackColor = Color.White.copy(alpha = 0.2f)
+                    )
                 }
             }
 
-            // Center Play Icon Indicator
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(34.dp)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = Color(0xFF00E5FF),
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            // Bottom Content Information
+            // Bottom Content Information (Outside 16:9 box to prevent clipping)
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
@@ -1481,37 +1535,85 @@ private fun MyAreaContinueWatchingCard(
                     text = cleanTitle,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                if (isSeries && (history.seasonNumber != null || history.episodeNumber != null)) {
-                    val s = history.seasonNumber ?: 1
-                    val e = history.episodeNumber ?: 1
-                    Text(
-                        text = "الموسم $s • الحلقة $e",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+                Spacer(modifier = Modifier.height(3.dp))
 
-            // Bottom Progress Bar
-            if (progress > 0) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.5.dp)
-                        .align(Alignment.BottomCenter),
-                    color = Color(0xFF00E5FF),
-                    trackColor = Color.White.copy(alpha = 0.2f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Season / Episode or Status badge
+                    if (isSeries && (seasonNum != null || episodeNum != null)) {
+                        val s = seasonNum ?: 1
+                        val e = episodeNum ?: 1
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFF7C4DFF).copy(alpha = 0.2f),
+                            border = BorderStroke(0.5.dp, Color(0xFF7C4DFF).copy(alpha = 0.4f))
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cw_season_ep_short, s, e),
+                                color = Color(0xFFD1B3FF),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    } else {
+                        if (progress > 0f) {
+                            val percent = (progress * 100).toInt()
+                            Text(
+                                text = "$percent%",
+                                color = Color(0xFF00E5FF),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.cw_new_badge),
+                                color = Color(0xFFA0A5B5),
+                                fontSize = 9.5.sp
+                            )
+                        }
+                    }
+
+                    // Progress percentage or duration
+                    if (progress > 0f && isSeries && (seasonNum != null || episodeNum != null)) {
+                        val percent = (progress * 100).toInt()
+                        Text(
+                            text = "$percent%",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else if (history.durationMs > 0 && history.lastPositionMs > 0) {
+                        val remainingMin = ((history.durationMs - history.lastPositionMs) / 60000).coerceAtLeast(1)
+                        Text(
+                            text = stringResource(R.string.cw_remaining_min, remainingMin),
+                            color = Color(0xFFA0A5B5),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+private fun extractSeasonNumber(name: String): Int? {
+    val regex = Regex("""(?i)(?:s|season|الموسم)\s*[:.]?\s*(\d+)""")
+    return regex.find(name)?.groupValues?.get(1)?.toIntOrNull()
+}
+
+private fun extractEpisodeNumber(name: String): Int? {
+    val regex = Regex("""(?i)(?:e|ep|episode|الحلقة)\s*[:.]?\s*(\d+)""")
+    return regex.find(name)?.groupValues?.get(1)?.toIntOrNull()
 }
 
 @Composable
@@ -1530,7 +1632,7 @@ private fun MyAreaSectionHeader(title: String, count: Int) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "$count عنصر",
+            text = stringResource(R.string.items_count, count),
             color = Color(0xFFA0A5B5),
             fontSize = 11.5.sp
         )

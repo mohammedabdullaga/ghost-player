@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -80,17 +81,17 @@ fun AppUpdateDialog(
     ) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 460.dp)
+                .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .wrapContentHeight(),
             shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF1A1A1A),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            color = Color(0xFF141720),
+            border = BorderStroke(1.2.dp, AppColors.ArenaOrange.copy(alpha = 0.3f)),
             tonalElevation = 24.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.padding(horizontal = 26.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 // Header with App Update Icon
                 Row(
@@ -100,29 +101,30 @@ fun AppUpdateDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .background(AppColors.ArenaOrange.copy(alpha = 0.18f), CircleShape),
+                            .size(52.dp)
+                            .background(AppColors.ArenaOrange.copy(alpha = 0.15f), CircleShape)
+                            .border(1.dp, AppColors.ArenaOrange.copy(alpha = 0.35f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.SystemUpdate,
                             contentDescription = null,
                             tint = AppColors.ArenaOrange,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
 
                     Column {
                         Text(
-                            text = if (isForced) "Required App Update" else "Update Available",
+                            text = stringResource(if (isForced) R.string.update_mandatory_title else R.string.update_available_title),
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black
                         )
                         Text(
-                            text = "v${updateConfig.resolvedVersionName} (Current: v${BuildConfig.VERSION_NAME})",
-                            color = Color.White.copy(alpha = 0.6f),
-                            fontSize = 13.sp,
+                            text = stringResource(R.string.update_version_format, updateConfig.resolvedVersionName, BuildConfig.VERSION_NAME),
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -140,21 +142,22 @@ fun AppUpdateDialog(
                                     .fillMaxWidth()
                                     .heightIn(max = 160.dp)
                                     .verticalScroll(rememberScrollState())
-                                    .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(14.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
                                     .padding(14.dp)
                             ) {
                                 Text(
-                                    text = "What's New:",
+                                    text = stringResource(R.string.update_whats_new),
                                     color = AppColors.ArenaOrange,
-                                    fontSize = 12.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = updateConfig.release_notes,
                                     color = Color.White.copy(alpha = 0.85f),
                                     fontSize = 13.sp,
-                                    lineHeight = 18.sp
+                                    lineHeight = 19.sp
                                 )
                             }
                         }
@@ -173,9 +176,9 @@ fun AppUpdateDialog(
                                     shape = RoundedCornerShape(14.dp),
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                    modifier = Modifier.weight(1f).height(46.dp)
+                                    modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
-                                    Text("LATER", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(stringResource(R.string.update_later), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
                                 }
                             }
 
@@ -192,12 +195,12 @@ fun AppUpdateDialog(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(46.dp)
+                                    .height(48.dp)
                                     .focusRequester(primaryFocusRequester)
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("UPDATE NOW", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                Text(stringResource(R.string.update_now), fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1)
                             }
                         }
                     }
@@ -209,9 +212,9 @@ fun AppUpdateDialog(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "Downloading update... ${(state.progress * 100).toInt()}%",
+                                text = stringResource(R.string.update_downloading_percent, (state.progress * 100).toInt()),
                                 color = Color.White,
-                                fontSize = 14.sp,
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
@@ -238,9 +241,9 @@ fun AppUpdateDialog(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CircularProgressIndicator(color = AppColors.ArenaOrange, modifier = Modifier.size(32.dp))
+                            CircularProgressIndicator(color = AppColors.ArenaOrange, modifier = Modifier.size(34.dp))
                             Text(
-                                text = "Verifying package integrity (SHA-256)...",
+                                text = stringResource(R.string.update_verifying_pkg),
                                 color = Color.White.copy(alpha = 0.8f),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
@@ -261,7 +264,7 @@ fun AppUpdateDialog(
                             ) {
                                 Icon(Icons.Default.Security, contentDescription = null, tint = AppColors.ArenaOrange, modifier = Modifier.size(24.dp))
                                 Text(
-                                    text = "Permission Required",
+                                    text = stringResource(R.string.update_install_perm_title),
                                     color = AppColors.ArenaOrange,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
@@ -269,10 +272,11 @@ fun AppUpdateDialog(
                             }
 
                             Text(
-                                text = "This app needs permission to install updates — you'll be taken to a system settings screen, please enable 'Allow from this source' and return.",
+                                text = stringResource(R.string.update_install_perm_msg),
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 13.sp,
-                                lineHeight = 18.sp
+                                lineHeight = 19.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
 
                             Button(
@@ -284,10 +288,10 @@ fun AppUpdateDialog(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .height(48.dp)
                                     .focusRequester(primaryFocusRequester)
                             ) {
-                                Text("OPEN SYSTEM SETTINGS", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                Text(stringResource(R.string.update_open_settings), fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1)
                             }
                         }
                     }
@@ -299,9 +303,9 @@ fun AppUpdateDialog(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "Download complete. Ready to install.",
+                                text = stringResource(R.string.update_ready_msg),
                                 color = Color.White,
-                                fontSize = 14.sp,
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
@@ -312,9 +316,9 @@ fun AppUpdateDialog(
                                     containerColor = AppColors.ArenaOrange,
                                     contentColor = Color.Black
                                 ),
-                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
-                                Text("INSTALL NOW", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                Text(stringResource(R.string.update_install_now), fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1)
                             }
                         }
                     }

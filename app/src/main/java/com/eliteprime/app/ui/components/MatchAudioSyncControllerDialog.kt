@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -30,6 +31,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
@@ -91,7 +93,7 @@ fun TimeshiftWelcomeStudioDialog(
                 }
 
                 Text(
-                    text = "استوديو التايم شفت المباشر",
+                    text = stringResource(R.string.match_sync_studio_title),
                     color = Color(0xFF00E5FF),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -99,7 +101,7 @@ fun TimeshiftWelcomeStudioDialog(
                 )
 
                 Text(
-                    text = "أهلاً بك في استوديو التايم شفت للتحكم بالتعليق الصوتي المباشر. هذه الخدمة الحصرية متوفرة خصيصاً في تطبيق Arena Live لمطابقة التعليق الصوتي مع الصورة بدقة فائقة... هل أنت جاهز؟",
+                    text = stringResource(R.string.match_sync_studio_desc),
                     color = Color.White,
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,
@@ -126,10 +128,11 @@ fun TimeshiftWelcomeStudioDialog(
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "جاهز - ابدأ التزامن",
+                            text = stringResource(R.string.match_sync_ready),
                             color = Color.Black,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
                         )
                     }
                 }
@@ -199,7 +202,7 @@ fun TopLeftZoomedPreviewPlayer(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "اختر قناة التعليق (beIN 1-4) لمعاينة ساعة المباراة ومزامنة الصوت والصورة معاً",
+                    text = stringResource(R.string.match_sync_select_channel),
                     color = Color(0xFFA0A5B5),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -235,7 +238,7 @@ fun TopLeftZoomedPreviewPlayer(
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "صوت + صورة التعليق متزامنان (RAM 30s)",
+                    text = stringResource(R.string.match_sync_ram_synced),
                     color = Color(0xFF00E5FF),
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold

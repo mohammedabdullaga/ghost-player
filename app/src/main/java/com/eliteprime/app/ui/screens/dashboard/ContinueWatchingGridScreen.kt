@@ -51,13 +51,18 @@ import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
+import com.eliteprime.app.ui.tv.screens.extractLanguageTag
+import com.eliteprime.app.ui.tv.screens.extractQualityTag
+import com.eliteprime.app.ui.tv.screens.QualityBadge
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
-enum class ContinueWatchingFilter(val label: String, val icon: ImageVector) {
-    ALL("الكل", Icons.Rounded.History),
-    MOVIES("أفلام", Icons.Default.Movie),
-    SERIES("مسلسلات", Icons.Default.Tv)
+import androidx.annotation.StringRes
+
+enum class ContinueWatchingFilter(@param:StringRes val labelRes: Int, val icon: ImageVector) {
+    ALL(R.string.filter_all, Icons.Rounded.History),
+    MOVIES(R.string.filter_movies, Icons.Default.Movie),
+    SERIES(R.string.filter_series, Icons.Default.Tv)
 }
 
 @Composable
@@ -121,6 +126,11 @@ fun ContinueWatchingGridScreen(
 
     BackHandler { onBack() }
 
+    val syncStartedMsg = stringResource(R.string.sync_started_toast)
+    val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+    val syncFailedMsg = stringResource(R.string.sync_failed_toast)
+    val resources = context.resources
+
     AppBackground {
         Column(
             modifier = Modifier
@@ -145,11 +155,11 @@ fun ContinueWatchingGridScreen(
                     onNavigateToSearch = onNavigateToSearch,
                     onNavigateToSettings = onNavigateToSettings,
                     onSyncClick = {
-                        Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                         viewModel.syncCatalog { success ->
                             Toast.makeText(
                                 context,
-                                if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                if (success) syncSuccessMsg else syncFailedMsg,
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -189,10 +199,12 @@ fun ContinueWatchingGridScreen(
                             )
                         }
                         Text(
-                            text = "متابعة المشاهدة",
+                            text = stringResource(R.string.home_continue_watching),
                             color = Color.White,
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -207,10 +219,11 @@ fun ContinueWatchingGridScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = "$totalCount عنصر",
+                                    text = stringResource(R.string.items_count, totalCount),
                                     color = Color(0xFF00E5FF),
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                             IconButton(
@@ -221,7 +234,7 @@ fun ContinueWatchingGridScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteSweep,
-                                    contentDescription = "مسح الكل",
+                                    contentDescription = stringResource(R.string.cw_clear_all),
                                     tint = Color(0xFFFF5252),
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -278,10 +291,12 @@ fun ContinueWatchingGridScreen(
                             )
                         }
                         Text(
-                            text = "متابعة المشاهدة",
+                            text = stringResource(R.string.home_continue_watching),
                             color = Color.White,
                             fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (totalCount > 0) {
                             Box(
@@ -304,7 +319,7 @@ fun ContinueWatchingGridScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteSweep,
-                                    contentDescription = "مسح الكل",
+                                    contentDescription = stringResource(R.string.cw_clear_all),
                                     tint = Color(0xFFFF5252),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -362,13 +377,14 @@ fun ContinueWatchingGridScreen(
                                 )
                             }
                             Text(
-                                text = "لا توجد عناصر للمشاهدة حالياً",
+                                text = stringResource(R.string.cw_empty_title),
                                 color = Color.White,
                                 fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "ابدأ بمشاهدة الأفلام أو المسلسلات وستظهر تقدم المشاهدة هنا تلقائياً",
+                                text = stringResource(R.string.cw_empty_desc),
                                 color = Color.White.copy(alpha = 0.5f),
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center
@@ -531,7 +547,7 @@ fun ContinueWatchingGridScreen(
                 },
                 title = {
                     Text(
-                        text = "مسح سجل المشاهدة",
+                        text = stringResource(R.string.cw_clear_title),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
@@ -541,7 +557,7 @@ fun ContinueWatchingGridScreen(
                 },
                 text = {
                     Text(
-                        text = "هل أنت متأكد من رغبتك في مسح جميع عناصر متابعة المشاهدة؟ لا يمكن التراجع عن هذه الخطوة.",
+                        text = stringResource(R.string.cw_clear_msg),
                         color = Color.White.copy(alpha = 0.75f),
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
@@ -553,15 +569,16 @@ fun ContinueWatchingGridScreen(
                         onClick = {
                             viewModel.clearAllHistory()
                             showClearAllDialog = false
-                            Toast.makeText(context, "تم مسح سجل المشاهدة بالكامل", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, resources.getString(R.string.cw_cleared_toast), Toast.LENGTH_SHORT).show()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            text = "مسح الكل",
+                            text = stringResource(R.string.cw_clear_all),
                             color = Color.White,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 },
@@ -610,10 +627,11 @@ private fun ContinueWatchingFilterChip(
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = filter.label,
+                text = stringResource(filter.labelRes),
                 color = if (isSelected) Color.White else Color.White.copy(alpha = 0.7f),
                 fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
             )
             if (count > 0) {
                 Box(
@@ -646,6 +664,8 @@ private fun ContinueWatchingCardContent(
     onRemove: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    val languageTag = remember(history.name) { extractLanguageTag(history.name) }
+    val qualityTag = remember(history.name) { extractQualityTag(history.name) }
 
     Box(
         modifier = Modifier
@@ -687,21 +707,32 @@ private fun ContinueWatchingCardContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Type Badge
-            Box(
-                modifier = Modifier
-                    .background(
-                        Color.Black.copy(alpha = 0.65f),
-                        RoundedCornerShape(6.dp)
-                    )
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text(
-                    text = if (isSeries) "مسلسل" else "فيلم",
-                    color = if (isSeries) Color(0xFFB388FF) else Color(0xFF00E5FF),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
+                // 4K Ultra HD Badge / Quality Tag
+                QualityBadge(
+                    qualityTag = qualityTag
                 )
+
+                // Type Badge
+                Box(
+                    modifier = Modifier
+                        .background(
+                            Color.Black.copy(alpha = 0.65f),
+                            RoundedCornerShape(6.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = stringResource(if (isSeries) R.string.badge_series else R.string.badge_movie),
+                        color = if (isSeries) Color(0xFFB388FF) else Color(0xFF00E5FF),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
 
             // Options Menu Button
@@ -715,7 +746,7 @@ private fun ContinueWatchingCardContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "خيارات",
+                            contentDescription = stringResource(R.string.action_options),
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
                         )
@@ -729,7 +760,7 @@ private fun ContinueWatchingCardContent(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = "إزالة من قائمة المتابعة",
+                                    text = stringResource(R.string.action_remove_continue),
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
@@ -776,23 +807,43 @@ private fun ContinueWatchingCardContent(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            Text(
-                text = cleanTitle,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = Color(0xFFFF6D00),
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.padding(end = 5.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = Color.Black,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             if (isSeries && (history.seasonNumber != null || history.episodeNumber != null)) {
                 val s = history.seasonNumber ?: 1
                 val e = history.episodeNumber ?: 1
                 Text(
-                    text = "الموسم $s • الحلقة $e",
+                    text = stringResource(R.string.cw_season_episode, s, e),
                     color = Color.White.copy(alpha = 0.65f),
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
                 )
             }
         }

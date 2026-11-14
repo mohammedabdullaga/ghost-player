@@ -1,6 +1,7 @@
 package com.eliteprime.app.ui.tv.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +16,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -38,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
@@ -104,12 +109,6 @@ private val NUMBER_KEYS = listOf(
     "4K", "HD", "FHD", "MAX", "PRO", "VIP", "TV"
 )
 
-private val QUICK_SEARCH_SUGGESTIONS = listOf(
-    "beIN", "MBC", "أكشن", "رمضان",
-    "4K", "شاهد", "نتفليكس", "وثائقي",
-    "كوميديا", "دراما", "رياضة", "أطفال"
-)
-
 @Composable
 fun TvSearchScreen(
     onBack: () -> Unit,
@@ -129,7 +128,12 @@ fun TvSearchScreen(
     val selectedFilter = uiState.activeFilter
     val gridState = rememberLazyGridState()
 
-    var keyboardMode by rememberSaveable { mutableStateOf(TvKeyboardMode.ARABIC) }
+    var keyboardMode by rememberSaveable {
+        val appLang = AppCompatDelegate.getApplicationLocales()[0]?.language ?: java.util.Locale.getDefault().language
+        mutableStateOf(
+            if (appLang.equals("ar", ignoreCase = true)) TvKeyboardMode.ARABIC else TvKeyboardMode.ENGLISH
+        )
+    }
     val firstKeyFocusRequester = remember { FocusRequester() }
     val firstResultFocusRequester = remember { FocusRequester() }
 
@@ -213,7 +217,7 @@ fun TvSearchScreen(
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "رجوع",
+                                    contentDescription = stringResource(R.string.generic_back),
                                     tint = if (isBackFocused) Color(0xFF080A0F) else Color.White,
                                     modifier = Modifier.size(17.dp)
                                 )
@@ -222,16 +226,20 @@ fun TvSearchScreen(
 
                         Column {
                             Text(
-                                text = "البحث الذكي",
+                                text = stringResource(R.string.tv_search_title),
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "أفلام • مسلسلات • قنوات مباشرة",
+                                text = stringResource(R.string.tv_search_subtitle),
                                 color = SearchTvTheme.TextMuted,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -244,7 +252,7 @@ fun TvSearchScreen(
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = "$totalResultsCount نتيجة",
+                                text = stringResource(R.string.tv_search_results_count, totalResultsCount),
                                 color = SearchTvTheme.AccentCyan,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -282,7 +290,7 @@ fun TvSearchScreen(
                     ) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "اكتب اسم الفيلم أو المسلسل أو القناة...",
+                                text = stringResource(R.string.tv_search_input_placeholder),
                                 color = SearchTvTheme.TextMuted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -315,13 +323,13 @@ fun TvSearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     TvSearchKeyActionBtn(
-                        label = "مسافة",
+                        label = stringResource(R.string.tv_key_space),
                         icon = Icons.Default.SpaceBar,
                         modifier = Modifier.weight(1.2f),
                         onClick = { viewModel.onQueryChange("$query ") }
                     )
                     TvSearchKeyActionBtn(
-                        label = "حذف",
+                        label = stringResource(R.string.tv_key_del),
                         icon = Icons.AutoMirrored.Filled.Backspace,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -331,7 +339,7 @@ fun TvSearchScreen(
                         }
                     )
                     TvSearchKeyActionBtn(
-                        label = "مسح",
+                        label = stringResource(R.string.tv_key_clear),
                         icon = Icons.Default.DeleteSweep,
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.onQueryChange("") }
@@ -415,7 +423,7 @@ fun TvSearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         TvSearchFilterButton(
-                            label = "الكل",
+                            label = stringResource(R.string.live_scope_all),
                             count = totalResultsCount,
                             icon = Icons.Default.Apps,
                             isSelected = selectedFilter == SearchResultFilter.ALL,
@@ -425,7 +433,7 @@ fun TvSearchScreen(
                             onClick = { viewModel.setFilter(SearchResultFilter.ALL) }
                         )
                         TvSearchFilterButton(
-                            label = "الأفلام",
+                            label = stringResource(R.string.nav_movies),
                             count = uiState.movies.size,
                             icon = Icons.Default.Movie,
                             isSelected = selectedFilter == SearchResultFilter.MOVIES,
@@ -442,7 +450,7 @@ fun TvSearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         TvSearchFilterButton(
-                            label = "المسلسلات",
+                            label = stringResource(R.string.nav_series),
                             count = uiState.series.size,
                             icon = Icons.Default.VideoLibrary,
                             isSelected = selectedFilter == SearchResultFilter.SERIES,
@@ -452,7 +460,7 @@ fun TvSearchScreen(
                             onClick = { viewModel.setFilter(SearchResultFilter.SERIES) }
                         )
                         TvSearchFilterButton(
-                            label = "المباشر",
+                            label = stringResource(R.string.nav_live_short),
                             count = uiState.channels.size,
                             icon = Icons.Default.LiveTv,
                             isSelected = selectedFilter == SearchResultFilter.LIVE_TV,
@@ -501,13 +509,13 @@ fun TvSearchScreen(
                         )
                         Text(
                             text = if (query.trim().length < 2) {
-                                "البحث السريع والاقتراحات"
+                                stringResource(R.string.tv_search_quick_suggestions)
                             } else {
                                 when (selectedFilter) {
-                                    SearchResultFilter.ALL -> "جميع نتائج البحث عن «${query.trim()}»"
-                                    SearchResultFilter.MOVIES -> "نتائج الأفلام لـ «${query.trim()}»"
-                                    SearchResultFilter.SERIES -> "نتائج المسلسلات لـ «${query.trim()}»"
-                                    SearchResultFilter.LIVE_TV -> "نتائج القنوات المباشرة لـ «${query.trim()}»"
+                                    SearchResultFilter.ALL -> stringResource(R.string.tv_search_header_all, query.trim())
+                                    SearchResultFilter.MOVIES -> stringResource(R.string.tv_search_header_movies, query.trim())
+                                    SearchResultFilter.SERIES -> stringResource(R.string.tv_search_header_series, query.trim())
+                                    SearchResultFilter.LIVE_TV -> stringResource(R.string.tv_search_header_live, query.trim())
                                 }
                             },
                             color = Color.White,
@@ -537,7 +545,7 @@ fun TvSearchScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = "$activeFilterCount نتيجة",
+                                    text = stringResource(R.string.tv_search_results_count, activeFilterCount),
                                     color = SearchTvTheme.AccentCyan,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -549,71 +557,114 @@ fun TvSearchScreen(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
 
-                // Content Body: Quick Suggestions, Loading, Empty State, or Full-Height 4-Column Results Grid
+                // Content Body: Content Type Filters, Loading, Empty State, or Full-Height 4-Column Results Grid
                 when {
                     query.trim().length < 2 -> {
-                        // Discovery & Quick Search Suggestions right at the top of the pane
+                        // Content Type Selector in place of shortcuts so user can choose type before searching
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
+                                    imageVector = Icons.Default.Tune,
                                     contentDescription = null,
                                     tint = SearchTvTheme.AccentCyan,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Text(
-                                    text = "عمليات بحث شائعة (اضغط للبحث الفوري)",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.5.sp
-                                )
-                            }
-
-                            // 4-Column Quick Search Suggestion Chips
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                QUICK_SEARCH_SUGGESTIONS.chunked(4).forEach { rowSuggestions ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        rowSuggestions.forEach { suggestion ->
-                                            TvQuickSuggestionCard(
-                                                label = suggestion,
-                                                modifier = Modifier.weight(1f),
-                                                onClick = { viewModel.onQueryChange(suggestion) }
-                                            )
-                                        }
-                                    }
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.tv_search_pick_type_title),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tv_search_pick_type_desc),
+                                        color = SearchTvTheme.TextMuted,
+                                        fontSize = 12.sp
+                                    )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            // 2x2 Grid of Content Types
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    TvSearchTypeSelectionCard(
+                                        title = stringResource(R.string.tv_search_type_all_title),
+                                        subtitle = stringResource(R.string.tv_search_type_all_sub),
+                                        icon = Icons.Default.Apps,
+                                        isSelected = selectedFilter == SearchResultFilter.ALL,
+                                        onClick = { viewModel.setFilter(SearchResultFilter.ALL) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TvSearchTypeSelectionCard(
+                                        title = stringResource(R.string.tv_search_type_movies_title),
+                                        subtitle = stringResource(R.string.tv_search_type_movies_sub),
+                                        icon = Icons.Default.Movie,
+                                        isSelected = selectedFilter == SearchResultFilter.MOVIES,
+                                        onClick = { viewModel.setFilter(SearchResultFilter.MOVIES) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
 
-                            // Helpful Feature Cards
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    TvSearchTypeSelectionCard(
+                                        title = stringResource(R.string.tv_search_type_series_title),
+                                        subtitle = stringResource(R.string.tv_search_type_series_sub),
+                                        icon = Icons.Default.VideoLibrary,
+                                        isSelected = selectedFilter == SearchResultFilter.SERIES,
+                                        onClick = { viewModel.setFilter(SearchResultFilter.SERIES) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TvSearchTypeSelectionCard(
+                                        title = stringResource(R.string.tv_search_type_live_title),
+                                        subtitle = stringResource(R.string.tv_search_type_live_sub),
+                                        icon = Icons.Default.LiveTv,
+                                        isSelected = selectedFilter == SearchResultFilter.LIVE_TV,
+                                        onClick = { viewModel.setFilter(SearchResultFilter.LIVE_TV) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            // Hint banner below
+                            Surface(
+                                color = Color.White.copy(alpha = 0.04f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                TvSearchFeatureTipCard(
-                                    icon = Icons.Default.Movie,
-                                    title = "الأفلام والمسلسلات",
-                                    subtitle = "تظهر النتائج فوراً في الأعلى أثناء الكتابة",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TvSearchFeatureTipCard(
-                                    icon = Icons.Default.LiveTv,
-                                    title = "قنوات البث المباشر",
-                                    subtitle = "ابحث باسم القناة أو الباقة أو الجودة 4K / HD",
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Keyboard,
+                                        contentDescription = null,
+                                        tint = SearchTvTheme.PrimaryTeal,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tv_search_keyboard_hint),
+                                        color = Color.White.copy(alpha = 0.8f),
+                                        fontSize = 12.sp
+                                    )
+                                }
                             }
                         }
                     }
@@ -633,7 +684,7 @@ fun TvSearchScreen(
                                     modifier = Modifier.size(44.dp)
                                 )
                                 Text(
-                                    text = "جاري البحث في الأفلام والمسلسلات والقنوات...",
+                                    text = stringResource(R.string.tv_search_searching),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -668,16 +719,16 @@ fun TvSearchScreen(
                                     )
                                 }
                                 Text(
-                                    text = "لا توجد نتائج مطابقة لـ «${query.trim()}»",
+                                    text = stringResource(R.string.tv_search_no_match, query.trim()),
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 16.5.sp
                                 )
                                 Text(
                                     text = if (totalResultsCount > 0 && selectedFilter != SearchResultFilter.ALL) {
-                                        "يوجد $totalResultsCount نتيجة في الأقسام الأخرى — اختر «الكل» من القائمة الجانبية"
+                                        stringResource(R.string.tv_search_other_sections_hint, totalResultsCount)
                                     } else {
-                                        "جرّب كتابة جزء من الاسم أو تغيير حروف البحث"
+                                        stringResource(R.string.tv_search_try_different_hint)
                                     },
                                     color = SearchTvTheme.TextMuted,
                                     fontSize = 13.sp,
@@ -705,7 +756,7 @@ fun TvSearchScreen(
                                 if (selectedFilter == SearchResultFilter.ALL) {
                                     item(span = { GridItemSpan(maxLineSpan) }) {
                                         TvSearchSectionHeader(
-                                            title = "الأفلام",
+                                            title = stringResource(R.string.nav_movies),
                                             count = uiState.movies.size,
                                             icon = Icons.Default.Movie
                                         )
@@ -720,7 +771,7 @@ fun TvSearchScreen(
                                         rawTitle = movie.name,
                                         posterUrl = movie.streamIcon ?: movie.backdropUrl,
                                         rating = movie.rating,
-                                        badgeText = "فيلم",
+                                        badgeText = stringResource(R.string.badge_movie),
                                         isFavorite = movie.isFavorite,
                                         modifier = if (index == 0) Modifier.focusRequester(firstResultFocusRequester) else Modifier,
                                         onClick = { onMovieClick(movie) },
@@ -733,7 +784,7 @@ fun TvSearchScreen(
                                 if (selectedFilter == SearchResultFilter.ALL) {
                                     item(span = { GridItemSpan(maxLineSpan) }) {
                                         TvSearchSectionHeader(
-                                            title = "المسلسلات",
+                                            title = stringResource(R.string.nav_series),
                                             count = uiState.series.size,
                                             icon = Icons.Default.VideoLibrary
                                         )
@@ -748,7 +799,7 @@ fun TvSearchScreen(
                                         rawTitle = series.name,
                                         posterUrl = series.cover ?: series.backdropUrl,
                                         rating = series.rating,
-                                        badgeText = "مسلسل",
+                                        badgeText = stringResource(R.string.badge_series),
                                         isFavorite = series.isFavorite,
                                         modifier = if (!showMovies && index == 0) Modifier.focusRequester(firstResultFocusRequester) else Modifier,
                                         onClick = { onSeriesClick(series) },
@@ -761,7 +812,7 @@ fun TvSearchScreen(
                                 if (selectedFilter == SearchResultFilter.ALL) {
                                     item(span = { GridItemSpan(maxLineSpan) }) {
                                         TvSearchSectionHeader(
-                                            title = "قنوات البث المباشر",
+                                            title = stringResource(R.string.my_area_live_channels),
                                             count = uiState.channels.size,
                                             icon = Icons.Default.LiveTv
                                         )
@@ -890,7 +941,8 @@ private fun TvSearchKeyActionBtn(
                 },
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -948,6 +1000,7 @@ private fun TvSearchFilterButton(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -966,7 +1019,8 @@ private fun TvSearchFilterButton(
                     color = contentColor,
                     fontSize = 12.sp,
                     fontWeight = if (isFocused || isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -991,6 +1045,124 @@ private fun TvSearchFilterButton(
                     },
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSearchTypeSelectionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.04f else 1.0f,
+        animationSpec = tween(220),
+        label = "typeCardScale"
+    )
+
+    TvSurfaceCard(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(105.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .onFocusChanged { isFocused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isFocused) {
+                SearchTvTheme.PrimaryTeal
+            } else if (isSelected) {
+                Color(0xFF142E35)
+            } else {
+                Color(0xFF121722)
+            },
+            focusedContainerColor = SearchTvTheme.PrimaryTeal
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.5.dp, SearchTvTheme.AccentCyan)),
+            border = Border(
+                BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) SearchTvTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f)
+                )
+            )
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                color = if (isFocused) Color.Black.copy(alpha = 0.2f) else {
+                    if (isSelected) SearchTvTheme.PrimaryTeal.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f)
+                },
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isFocused) Color.Black else {
+                            if (isSelected) SearchTvTheme.PrimaryTeal else Color.White
+                        },
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        color = if (isFocused) Color(0xFF080B10) else Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isSelected) {
+                        Surface(
+                            color = if (isFocused) Color.Black else SearchTvTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tv_search_selected),
+                                color = if (isFocused) SearchTvTheme.PrimaryTeal else Color.Black,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    color = if (isFocused) Color(0xFF14202B) else SearchTvTheme.TextMuted,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1188,15 +1360,20 @@ private fun TvSearchVodPosterCard(
                     error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
-                // Type badge & BOLD 4K Orange tag top-start
+                // Type badge & 4K Ultra HD Badge / Quality Tag top-start
                 Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(7.dp),
+                    modifier = Modifier.align(Alignment.TopStart),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    QualityBadge(
+                        qualityTag = qualityTag,
+                        modifier = Modifier.padding(start = 5.dp, top = 5.dp)
+                    )
+
                     Box(
                         modifier = Modifier
+                            .padding(top = 5.dp, start = if (qualityTag == null) 5.dp else 0.dp)
                             .background(Color(0xCC0B0E14), RoundedCornerShape(6.dp))
                             .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1207,21 +1384,6 @@ private fun TvSearchVodPosterCard(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
-                    }
-
-                    if (qualityTag != null) {
-                        Surface(
-                            color = Color(0xFFFF6D00),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = qualityTag,
-                                color = Color.Black,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                            )
-                        }
                     }
                 }
 
@@ -1264,38 +1426,25 @@ private fun TvSearchVodPosterCard(
                 }
             }
 
-            // Always-visible high-contrast bottom title bar with language tag before title
+            // Always-visible high-contrast bottom title bar with static language tag
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .background(if (isFocused) SearchTvTheme.PrimaryTeal else SearchTvTheme.CardTitleBg)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .background(if (isFocused) SearchTvTheme.PrimaryTeal else SearchTvTheme.CardTitleBg),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .padding(
+                            start = if (languageTag != null) 36.dp else 8.dp,
+                            end = 8.dp,
+                            top = 4.dp,
+                            bottom = 4.dp
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (languageTag != null) {
-                        Surface(
-                            color = if (isFocused) Color(0xFF080A0F).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                            shape = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                            modifier = Modifier.padding(end = 4.dp)
-                        ) {
-                            Text(
-                                text = languageTag,
-                                color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
                     Text(
                         text = title,
                         color = if (isFocused) Color(0xFF080A0F) else SearchTvTheme.TextWhite,
@@ -1304,8 +1453,26 @@ private fun TvSearchVodPosterCard(
                         maxLines = if (isFocused) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        lineHeight = 15.5.sp
+                        lineHeight = 15.5.sp,
+                        modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                     )
+                }
+
+                // Static Language Tag anchored to bottom-start corner with inverted curvature
+                if (languageTag != null) {
+                    Surface(
+                        color = Color(0xFFFF6D00),
+                        shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
+                        modifier = Modifier.align(Alignment.BottomStart)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = Color.Black,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                        )
+                    }
                 }
             }
         }

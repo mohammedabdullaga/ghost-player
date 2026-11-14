@@ -340,9 +340,9 @@ fun TvLiteHubScreen(
                 )
 
                 val orderedSpecs = listOf(
-                    CardSpec(stringResource(R.string.nav_live_tv), "تصفح جميع القنوات المباشرة", Icons.Default.LiveTv, uiState.liveCount, "قناة", "HD / 4K", true, 1.25f, firstTileRequester, iconRes = R.drawable.arena_tv_icon, onClick = { logNav("Live TV", onNavigateToLive) }),
-                    CardSpec(stringResource(R.string.nav_movies), "شاهد أحدث وأفضل الأفلام", Icons.Default.Movie, uiState.movieCount, "فيلم", weight = 1f, focusRequester = null, onClick = { logNav("Movies", onNavigateToMovies) }),
-                    CardSpec(stringResource(R.string.nav_series), "مجموعة كبيرة من المسلسلات", Icons.Default.VideoLibrary, uiState.seriesCount, "مسلسل", weight = 1f, focusRequester = null, onClick = { logNav("Series", onNavigateToSeries) })
+                    CardSpec(stringResource(R.string.nav_live_tv), stringResource(R.string.hub_live_desc), Icons.Default.LiveTv, uiState.liveCount, stringResource(R.string.hub_channels_unit), "HD / 4K", true, 1.25f, firstTileRequester, iconRes = R.drawable.arena_tv_icon, onClick = { logNav("Live TV", onNavigateToLive) }),
+                    CardSpec(stringResource(R.string.nav_movies), stringResource(R.string.hub_movies_desc), Icons.Default.Movie, uiState.movieCount, stringResource(R.string.hub_movies_unit), weight = 1f, focusRequester = null, onClick = { logNav("Movies", onNavigateToMovies) }),
+                    CardSpec(stringResource(R.string.nav_series), stringResource(R.string.hub_series_desc), Icons.Default.VideoLibrary, uiState.seriesCount, stringResource(R.string.hub_series_unit), weight = 1f, focusRequester = null, onClick = { logNav("Series", onNavigateToSeries) })
                 )
 
                 Row(
@@ -395,13 +395,13 @@ fun TvLiteHubScreen(
                 ) {
                     Row(modifier = Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HubCard(
-                            title = stringResource(R.string.nav_live_tv), subtitle = "تصفح جميع القنوات المباشرة",
-                            icon = Icons.Default.LiveTv, iconRes = R.drawable.arena_tv_icon, count = uiState.liveCount, countLabel = "قناة",
+                            title = stringResource(R.string.nav_live_tv), subtitle = stringResource(R.string.hub_live_desc),
+                            icon = Icons.Default.LiveTv, iconRes = R.drawable.arena_tv_icon, count = uiState.liveCount, countLabel = stringResource(R.string.hub_channels_unit),
                             featured = false, focusRequester = null, isTv = false,
                             modifier = Modifier.weight(1f), onClick = { logNav("Mobile Live TV", onNavigateToLive) }
                         )
                         HubCard(
-                            title = stringResource(R.string.nav_sports), subtitle = "شاهد الفعاليات والمباريات المباشرة",
+                            title = stringResource(R.string.nav_sports), subtitle = stringResource(R.string.hub_sports_desc),
                             icon = Icons.Default.EmojiEvents, count = null, countLabel = null,
                             featured = false, focusRequester = null, isTv = false,
                             modifier = Modifier.weight(1f), onClick = { logNav("Mobile Sports", onNavigateToSports) }
@@ -409,13 +409,13 @@ fun TvLiteHubScreen(
                     }
                     Row(modifier = Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HubCard(
-                            title = stringResource(R.string.nav_series), subtitle = "مجموعة كبيرة من المسلسلات",
-                            icon = Icons.Default.VideoLibrary, count = uiState.seriesCount, countLabel = "مسلسل",
+                            title = stringResource(R.string.nav_series), subtitle = stringResource(R.string.hub_series_desc),
+                            icon = Icons.Default.VideoLibrary, count = uiState.seriesCount, countLabel = stringResource(R.string.hub_series_unit),
                             featured = false, focusRequester = null, isTv = false,
                             modifier = Modifier.weight(1f), onClick = { logNav("Mobile Series", onNavigateToSeries) }
                         )
                         HubCard(
-                            title = stringResource(R.string.nav_search), subtitle = "ابحث عن أي محتوى",
+                            title = stringResource(R.string.nav_search), subtitle = stringResource(R.string.hub_search_desc),
                             icon = Icons.Default.Search, count = null, countLabel = null,
                             featured = false, focusRequester = null, isTv = false,
                             modifier = Modifier.weight(1f), onClick = { logNav("Mobile Search", onNavigateToSearch) }

@@ -28,6 +28,21 @@ import com.eliteprime.app.ui.screens.player.PlayerViewModel
 import com.eliteprime.app.ui.tv.screens.*
 import com.eliteprime.app.ui.tv.screens.sports.SportsScreen
 import com.eliteprime.app.util.DeviceRenderProfile
+import androidx.compose.ui.platform.LocalContext
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import io.objectbox.BoxStore
+import com.eliteprime.app.data.local.entity.Episode
+import com.eliteprime.app.data.local.entity.Episode_
+import com.eliteprime.app.data.local.entity.PlaybackHistory
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface TvAppNavigationEntryPoint {
+    fun boxStore(): BoxStore
+}
 
 /**
  * TV Specific Navigation.
@@ -60,6 +75,39 @@ fun TvAppNavigation(
             popUpTo(defaultLanding) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    val context = LocalContext.current
+
+    val onResumeHistoryItem: (PlaybackHistory) -> Unit = { history ->
+        globalPlayerState.hide()
+        playerEngine.stop()
+        val cleanName = history.name.ifBlank { if (history.type == "movie") "Movie" else "Series" }
+        if (history.type == "movie") {
+            navController.navigate("player/${history.streamId}/movie/${Uri.encode(cleanName)}")
+        } else {
+            var targetSeriesId = history.seriesId ?: 0L
+            if (targetSeriesId == 0L) {
+                val boxStore = runCatching {
+                    EntryPointAccessors.fromApplication(context.applicationContext, TvAppNavigationEntryPoint::class.java).boxStore()
+                }.getOrNull()
+                if (boxStore != null) {
+                    val epBox = boxStore.boxFor(Episode::class.java)
+                    val ep = runCatching { epBox.get(history.streamId) }.getOrNull()
+                        ?: runCatching {
+                            epBox.query().equal(Episode_.streamId, history.streamId).build().use { it.findFirst() }
+                        }.getOrNull()
+                    if (ep != null && ep.seriesId != 0L) {
+                        targetSeriesId = ep.seriesId
+                    }
+                }
+            }
+            if (targetSeriesId == 0L) {
+                targetSeriesId = history.streamId
+            }
+            navController.navigate("series_details/$targetSeriesId")
+            navController.navigate("player/${history.streamId}/series/${Uri.encode(cleanName)}")
         }
     }
 
@@ -122,7 +170,15 @@ fun TvAppNavigation(
                 onNavigateToDownloads = { navController.navigate("downloads") },
                 onNavigateToContinueWatching = { stopPlayerAndNavigate("continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
-                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onCategoryClick = { catId, catName, type ->
+                    if (type == "series") {
+                        navController.navigate("series_category_detail/$catId/${Uri.encode(catName)}")
+                    } else {
+                        navController.navigate("movie_category_detail/$catId/${Uri.encode(catName)}")
+                    }
+                },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
 
@@ -142,7 +198,8 @@ fun TvAppNavigation(
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
-                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
 
@@ -173,9 +230,7 @@ fun TvAppNavigation(
                 onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
-                onResumeHistoryItem = { history ->
-                    navController.navigate("movie_details/${history.streamId}")
-                }
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
 
@@ -225,10 +280,7 @@ fun TvAppNavigation(
                 onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
-                onResumeHistoryItem = { history ->
-                    val seriesId = history.seriesId ?: history.streamId
-                    navController.navigate("series_details/$seriesId")
-                }
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
 

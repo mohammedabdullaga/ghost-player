@@ -38,9 +38,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.annotation.StringRes
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewModelScope
+import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.XtreamAccount
 import com.eliteprime.app.data.local.entity.XtreamAccount_
 import com.eliteprime.app.data.repository.XtreamRepository
@@ -58,12 +61,12 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 
-sealed class BottomNavScreen(val route: String, val title: String, val icon: ImageVector) {
-    object Home : BottomNavScreen("home", "الرئيسية", Icons.Rounded.Home)
-    object Live : BottomNavScreen("live", "البث المباشر", Icons.Rounded.LiveTv)
-    object Movies : BottomNavScreen("movies", "الأفلام", Icons.Rounded.Movie)
-    object Series : BottomNavScreen("series", "المسلسلات", Icons.Rounded.Tv)
-    object Favorites : BottomNavScreen("favorites", "المفضلة", Icons.Rounded.Favorite)
+sealed class BottomNavScreen(val route: String, @param:StringRes val titleRes: Int, val icon: ImageVector) {
+    object Home : BottomNavScreen("home", R.string.nav_home, Icons.Rounded.Home)
+    object Live : BottomNavScreen("live", R.string.nav_live_tv, Icons.Rounded.LiveTv)
+    object Movies : BottomNavScreen("movies", R.string.nav_movies, Icons.Rounded.Movie)
+    object Series : BottomNavScreen("series", R.string.nav_series, Icons.Rounded.Tv)
+    object Favorites : BottomNavScreen("favorites", R.string.nav_favorites, Icons.Rounded.Favorite)
 }
 
 @Composable
@@ -91,6 +94,7 @@ fun ArenaBottomNavigation(
     ) {
         items.forEach { screen ->
             val isSelected = currentRoute == screen.route
+            val title = stringResource(screen.titleRes)
             NavigationBarItem(
                 selected = isSelected,
                 onClick = { onNavigate(screen.route) },
@@ -101,7 +105,7 @@ fun ArenaBottomNavigation(
                     ) {
                         Icon(
                             imageVector = screen.icon,
-                            contentDescription = screen.title,
+                            contentDescription = title,
                             tint = if (isSelected) Color(0xFF00E5FF) else Color(0x8AFFFFFF),
                             modifier = Modifier.size(20.dp)
                         )
@@ -117,10 +121,12 @@ fun ArenaBottomNavigation(
                 },
                 label = {
                     Text(
-                        text = screen.title,
+                        text = title,
                         color = if (isSelected) Color.White else Color(0x8AFFFFFF),
                         fontSize = 9.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 alwaysShowLabel = true,
@@ -183,6 +189,11 @@ fun ArenaBottomNavigationBar(
     var showMoreDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
+    val syncStartedMsg = stringResource(R.string.sync_started_toast)
+    val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+    val unknownErrorMsg = stringResource(R.string.generic_unknown)
+    val resources = context.resources
+
     if (showMoreDialog) {
         ArenaSideMenuDialog(
             account = activeAccount,
@@ -191,12 +202,12 @@ fun ArenaBottomNavigationBar(
             onNavigate = onNavigate,
             onToggleOrientation = onToggleOrientation,
             onSync = {
-                Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                 viewModel.syncCatalog { success, error ->
                     if (success) {
-                        Toast.makeText(context, "تم تحديث القنوات والمحتوى بنجاح", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, syncSuccessMsg, Toast.LENGTH_LONG).show()
                     } else {
-                        Toast.makeText(context, "فشل التحديث: ${error ?: "خطأ غير معروف"}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, resources.getString(R.string.sync_failed_reason_toast, error ?: unknownErrorMsg), Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -220,10 +231,10 @@ fun ArenaBottomNavigationBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val tabs = listOf(
-                Triple("home", Icons.Rounded.Home, "الرئيسية"),
-                Triple("live", Icons.Rounded.LiveTv, "مباشر"),
-                Triple("movies", Icons.Rounded.Movie, "أفلام"),
-                Triple("series", Icons.Rounded.Tv, "مسلسلات")
+                Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)),
+                Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)),
+                Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)),
+                Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series))
             )
 
             tabs.forEach { (route, icon, label) ->
@@ -257,12 +268,14 @@ fun ArenaBottomNavigationBar(
                         fontSize = 10.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = if (isSelected) Color(0xFF00E5FF) else Color(0xFF8E95A5),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // 5th Tab: 3-dots "المزيد" (More) button opening side popup
+            // 5th Tab: 3-dots "More" button opening side popup
+            val moreLabel = stringResource(R.string.nav_more)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -281,18 +294,19 @@ fun ArenaBottomNavigationBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "المزيد",
+                        contentDescription = moreLabel,
                         tint = if (showMoreDialog) Color(0xFF00E5FF) else Color(0xFF8E95A5),
                         modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "المزيد",
+                    text = moreLabel,
                     fontSize = 10.sp,
                     fontWeight = if (showMoreDialog) FontWeight.Bold else FontWeight.Medium,
                     color = if (showMoreDialog) Color(0xFF00E5FF) else Color(0xFF8E95A5),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -351,7 +365,7 @@ fun ArenaSideMenuDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "المزيد",
+                            text = stringResource(R.string.nav_more),
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
@@ -362,7 +376,7 @@ fun ArenaSideMenuDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "إغلاق",
+                                contentDescription = stringResource(R.string.generic_close),
                                 tint = Color(0xFFA0A5B5),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -405,7 +419,7 @@ fun ArenaSideMenuDialog(
                                     }
                                     Column {
                                         Text(
-                                            text = account?.username?.ifBlank { account.name } ?: "حساب Xtream",
+                                            text = account?.username?.ifBlank { account.name } ?: stringResource(R.string.nav_xtream_account),
                                             color = Color.White,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Bold,
@@ -413,7 +427,7 @@ fun ArenaSideMenuDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "معلومات الاشتراك",
+                                            text = stringResource(R.string.nav_subscription_info),
                                             color = Color(0xFFA0A5B5),
                                             fontSize = 10.5.sp
                                         )
@@ -427,7 +441,7 @@ fun ArenaSideMenuDialog(
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
                                     Text(
-                                        text = if (isActive) "نشط" else (account?.status ?: "نشط"),
+                                        text = if (isActive) stringResource(R.string.generic_status_active) else (account?.status ?: stringResource(R.string.generic_status_active)),
                                         color = if (isActive) Color(0xFF00E676) else Color(0xFFFFA726),
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold
@@ -442,19 +456,19 @@ fun ArenaSideMenuDialog(
                             // Expiration date
                             val expiryText = account?.expiryDate?.let {
                                 SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(it))
-                            } ?: "غير محدد"
-                            SideInfoRow(label = "تاريخ الانتهاء", value = expiryText)
+                            } ?: stringResource(R.string.nav_not_specified)
+                            SideInfoRow(label = stringResource(R.string.nav_expiry_date), value = expiryText)
 
                             // Connections
-                            val connectionsText = "${account?.maxConnections ?: 1} جهاز متزامن"
-                            SideInfoRow(label = "عدد الاتصالات", value = connectionsText)
+                            val connectionsText = stringResource(R.string.nav_connections_format, account?.maxConnections ?: 1)
+                            SideInfoRow(label = stringResource(R.string.nav_connections), value = connectionsText)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(20.dp))
 
                     Text(
-                        text = "الوصول السريع",
+                        text = stringResource(R.string.nav_quick_access),
                         color = Color(0xFFA0A5B5),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold
@@ -466,8 +480,8 @@ fun ArenaSideMenuDialog(
                     SideMenuItem(
                         icon = Icons.Default.Search,
                         iconTint = Color(0xFF00E5FF),
-                        title = "البحث",
-                        subtitle = "البحث عن القنوات، الأفلام، والمسلسلات",
+                        title = stringResource(R.string.nav_search),
+                        subtitle = stringResource(R.string.nav_search_subtitle),
                         onClick = {
                             onDismiss()
                             onNavigate("search")
@@ -477,8 +491,8 @@ fun ArenaSideMenuDialog(
                     SideMenuItem(
                         icon = Icons.Rounded.Favorite,
                         iconTint = Color(0xFF00E5FF),
-                        title = "منطقتي",
-                        subtitle = "المفضلة وقائمة متابعة المشاهدة",
+                        title = stringResource(R.string.nav_my_area),
+                        subtitle = stringResource(R.string.nav_my_area_subtitle),
                         onClick = {
                             onDismiss()
                             onNavigate("my_area")
@@ -488,8 +502,8 @@ fun ArenaSideMenuDialog(
                     SideMenuItem(
                         icon = Icons.Default.Download,
                         iconTint = Color(0xFF00E5FF),
-                        title = "التنزيلات",
-                        subtitle = "المحتوى المحفوظ بدون إنترنت",
+                        title = stringResource(R.string.nav_downloads),
+                        subtitle = stringResource(R.string.nav_downloads_subtitle),
                         onClick = {
                             onDismiss()
                             onNavigate("downloads")
@@ -499,8 +513,8 @@ fun ArenaSideMenuDialog(
                     SideMenuItem(
                         icon = Icons.Default.Sync,
                         iconTint = Color(0xFF00E5FF),
-                        title = if (isSyncing) "جارٍ التحديث..." else "تحديث المحتوى",
-                        subtitle = if (isSyncing) "يتم جلب البيانات من السيرفر..." else "مزامنة القنوات والأفلام والمسلسلات مع السيرفر",
+                        title = stringResource(if (isSyncing) R.string.nav_refreshing else R.string.nav_refresh_content),
+                        subtitle = stringResource(if (isSyncing) R.string.nav_refreshing_subtitle else R.string.nav_refresh_subtitle),
                         isLoading = isSyncing,
                         onClick = {
                             if (!isSyncing) {
@@ -512,8 +526,8 @@ fun ArenaSideMenuDialog(
                     SideMenuItem(
                         icon = Icons.Default.Settings,
                         iconTint = Color(0xFF00E5FF),
-                        title = "الإعدادات",
-                        subtitle = "تخصيص المشغل وتفضيلات العرض",
+                        title = stringResource(R.string.nav_settings),
+                        subtitle = stringResource(R.string.nav_settings_subtitle),
                         onClick = {
                             onDismiss()
                             onNavigate("settings")
@@ -523,8 +537,8 @@ fun ArenaSideMenuDialog(
                     SideMenuItem(
                         icon = Icons.Default.ScreenRotation,
                         iconTint = Color(0xFF00E5FF),
-                        title = "تدوير الشاشة",
-                        subtitle = "تبديل بين الوضع العمودي والأفقي",
+                        title = stringResource(R.string.nav_rotate_screen),
+                        subtitle = stringResource(R.string.nav_rotate_screen_subtitle),
                         onClick = {
                             onDismiss()
                             onToggleOrientation()

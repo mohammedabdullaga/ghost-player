@@ -207,7 +207,7 @@ fun MobilePortraitSeriesDetailScreen(
                     }
 
                     if (seasons.isNotEmpty()) {
-                        Text("•  ${seasons.size} مواسم", color = Color(0xFFA0A5B5), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.detail_seasons_count, seasons.size), color = Color(0xFFA0A5B5), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
 
@@ -252,12 +252,13 @@ fun MobilePortraitSeriesDetailScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = when {
-                                resumeEpisode != null -> "متابعة الحلقة ${resumeEpisode.episodeNumber}"
-                                selectedSeason != null -> "تشغيل الحلقة 1"
-                                else -> "تشغيل الآن"
+                                resumeEpisode != null -> stringResource(R.string.detail_continue_episode, resumeEpisode.episodeNumber)
+                                selectedSeason != null -> stringResource(R.string.detail_play_episode_1)
+                                else -> stringResource(R.string.action_play_now)
                             },
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp
+                            fontSize = 13.5.sp,
+                            maxLines = 1
                         )
                     }
                 }
@@ -267,7 +268,7 @@ fun MobilePortraitSeriesDetailScreen(
                 // Plot Summary
                 if (!series.plot.isNullOrBlank()) {
                     Text(
-                        text = "القصة",
+                        text = stringResource(R.string.detail_story),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
@@ -298,7 +299,7 @@ fun MobilePortraitSeriesDetailScreen(
                             if (!series.director.isNullOrBlank()) {
                                 Row {
                                     Text(
-                                        text = "الإخراج: ",
+                                        text = stringResource(R.string.detail_director_prefix),
                                         color = Color(0xFFA0A5B5),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -313,7 +314,7 @@ fun MobilePortraitSeriesDetailScreen(
                             if (!series.cast.isNullOrBlank()) {
                                 Row {
                                     Text(
-                                        text = "طاقم العمل: ",
+                                        text = stringResource(R.string.detail_cast_prefix),
                                         color = Color(0xFFA0A5B5),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -349,14 +350,14 @@ fun MobilePortraitSeriesDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "المواسم والحلقات",
+                            text = stringResource(R.string.detail_seasons_episodes),
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         selectedSeason?.let { s ->
                             Text(
-                                text = "${s.episodes.size} حلقة",
+                                text = stringResource(R.string.detail_episodes_count, s.episodes.size),
                                 color = cyanAccent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -429,7 +430,7 @@ fun MobilePortraitSeriesDetailScreen(
             }
         }
 
-        // 4. SIMILAR CONTENT SHELF ("المزيد مثل هذا")
+        // 4. SIMILAR CONTENT SHELF (More Like This)
         if (relatedSeries.isNotEmpty()) {
             item {
                 Column(modifier = Modifier.padding(top = 22.dp)) {
@@ -447,7 +448,7 @@ fun MobilePortraitSeriesDetailScreen(
                     ) {
                         items(relatedSeries) { related ->
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(related.name),
+                                title = related.name,
                                 posterUrl = related.cover ?: related.backdropUrl,
                                 rating = if (related.rating > 0) "%.1f".format(related.rating) else null,
                                 year = related.releaseDate?.take(4),
@@ -553,14 +554,15 @@ private fun MobileEpisodeRowItem(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                val epTitle = stringResource(R.string.detail_episode_num, episode.episodeNumber)
                 Text(
-                    text = "الحلقة ${episode.episodeNumber}",
+                    text = epTitle,
                     color = cyanAccent,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = episode.title.ifBlank { "الحلقة ${episode.episodeNumber}" },
+                    text = episode.title.ifBlank { epTitle },
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -569,7 +571,7 @@ private fun MobileEpisodeRowItem(
                 )
                 if (episode.watchProgress > 10000) {
                     Text(
-                        text = "تمت المشاهدة إلى ${formatPositionMs(episode.watchProgress)}",
+                        text = stringResource(R.string.detail_watched_until, formatPositionMs(episode.watchProgress)),
                         color = Color(0xFFA0A5B5),
                         fontSize = 10.sp
                     )

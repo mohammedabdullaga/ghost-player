@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.AppBackground
@@ -138,7 +140,7 @@ fun VodCategoryDetailScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val typeLabel = if (isMovieType) "فيلم" else "مسلسل"
+                            val typeLabel = stringResource(if (isMovieType) R.string.badge_movie else R.string.badge_series)
                             Text(
                                 text = "$totalCount $typeLabel",
                                 color = Color(0xFFA0A5B5),
@@ -212,9 +214,11 @@ fun VodCategoryDetailScreen(
                                 decorationBox = { innerTextField ->
                                     if (searchQuery.isEmpty()) {
                                         Text(
-                                            text = "بحث داخل هذا القسم...",
+                                            text = stringResource(R.string.cat_detail_search_hint),
                                             color = Color(0xFF7E869E),
-                                            fontSize = 12.5.sp
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     innerTextField()
@@ -273,7 +277,7 @@ fun VodCategoryDetailScreen(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        val typeLabel = if (isMovieType) "فيلم" else "مسلسل"
+                        val typeLabel = stringResource(if (isMovieType) R.string.badge_movie else R.string.badge_series)
                         Box(
                             modifier = Modifier
                                 .background(Color(0x2600E5FF), RoundedCornerShape(10.dp))
@@ -283,7 +287,8 @@ fun VodCategoryDetailScreen(
                                 text = "$currentCount $typeLabel",
                                 color = Color(0xFF00E5FF),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -324,9 +329,10 @@ fun VodCategoryDetailScreen(
                                 decorationBox = { innerTextField ->
                                     if (searchQuery.isEmpty()) {
                                         Text(
-                                            text = "بحث...",
+                                            text = stringResource(R.string.cat_detail_search_short),
                                             color = Color(0xFF7E869E),
-                                            fontSize = 11.5.sp
+                                            fontSize = 11.5.sp,
+                                            maxLines = 1
                                         )
                                     }
                                     innerTextField()
@@ -377,14 +383,15 @@ fun VodCategoryDetailScreen(
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = if (searchQuery.isNotEmpty()) "لا توجد نتائج مطابقة لبحثك" else "لا يوجد محتوى في هذا القسم حالياً",
+                            text = stringResource(if (searchQuery.isNotEmpty()) R.string.cat_detail_no_results else R.string.cat_detail_empty),
                             color = Color.White,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (searchQuery.isNotEmpty()) "جرّب البحث بكلمات أخرى" else "يرجى التحقق من الأقسام الأخرى",
+                            text = stringResource(if (searchQuery.isNotEmpty()) R.string.cat_detail_try_other_words else R.string.cat_detail_check_other_cats),
                             color = Color(0xFFA0A5B5),
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center

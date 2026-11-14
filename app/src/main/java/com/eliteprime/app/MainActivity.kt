@@ -72,6 +72,30 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
+        // Resolve orientation immediately after Hilt injection
+        val isTv = isTelevisionDevice()
+        val accountBox = boxStore.boxFor(XtreamAccount::class.java)
+        val hasActiveAccount = runCatching {
+            accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() } != null
+        }.getOrDefault(false)
+
+        if (isTv) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            if (!hasActiveAccount) {
+                // Login page on mobile is always strictly portrait
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                preferenceRepository.setPreferredOrientation("PORTRAIT")
+            } else {
+                val savedOrientation = preferenceRepository.preferredOrientation.value
+                requestedOrientation = if (savedOrientation == "LANDSCAPE") {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                }
+            }
+        }
+
         FirebaseCrashlytics.getInstance().log("MainActivity onCreate started")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -82,17 +106,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         preferenceRepository.applySavedLocale()
-
-        if (isTelevisionDevice()) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            val savedOrientation = preferenceRepository.preferredOrientation.value
-            requestedOrientation = if (savedOrientation == "LANDSCAPE") {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            }
-        }
         
         // Initialize render profile taking saved Lite Mode into account
         val isLite = preferenceRepository.isLiteModeEnabled.value
@@ -101,10 +114,6 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applyImmersiveMode()
 
-        val accountBox = boxStore.boxFor(XtreamAccount::class.java)
-        val hasActiveAccount = runCatching {
-            accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() } != null
-        }.getOrDefault(false)
         val startDest = if (hasActiveAccount) "home" else "login"
 
         _pictureInPictureModeFlow.value = isInPictureInPictureMode

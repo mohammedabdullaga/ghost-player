@@ -117,11 +117,18 @@ class PlayerViewModel @Inject constructor(
     val aspectRatio = globalPlayerState.resizeMode.map { mode ->
         when (mode) {
             PlayerSurfaceResizeMode.FIT -> AspectRatio.FIT.modeName
-            PlayerSurfaceResizeMode.FILL -> AspectRatio.FILL.modeName
+            PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatio.FILL.modeName
             PlayerSurfaceResizeMode.ZOOM -> AspectRatio.ZOOM.modeName
-            PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatio.MATCH_PARENT.modeName
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AspectRatio.FIT.modeName)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        when (globalPlayerState.resizeMode.value) {
+            PlayerSurfaceResizeMode.FIT -> AspectRatio.FIT.modeName
+            PlayerSurfaceResizeMode.ZOOM -> AspectRatio.ZOOM.modeName
+            else -> AspectRatio.FILL.modeName
+        }
+    )
 
     private val _showDiagnostics = MutableStateFlow(false)
     val showDiagnostics = _showDiagnostics.asStateFlow()
@@ -897,9 +904,8 @@ class PlayerViewModel @Inject constructor(
     fun toggleAspectRatio() {
         val nextMode = when (globalPlayerState.resizeMode.value) {
             PlayerSurfaceResizeMode.FIT -> PlayerSurfaceResizeMode.FILL
-            PlayerSurfaceResizeMode.FILL -> PlayerSurfaceResizeMode.ZOOM
-            PlayerSurfaceResizeMode.ZOOM -> PlayerSurfaceResizeMode.MATCH_PARENT
-            PlayerSurfaceResizeMode.MATCH_PARENT -> PlayerSurfaceResizeMode.FIT
+            PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> PlayerSurfaceResizeMode.ZOOM
+            PlayerSurfaceResizeMode.ZOOM -> PlayerSurfaceResizeMode.FIT
         }
         globalPlayerState.updateResizeMode(nextMode)
     }

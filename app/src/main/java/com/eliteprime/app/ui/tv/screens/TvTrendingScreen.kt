@@ -81,10 +81,11 @@ fun TvTrendingScreen(
     onMovieClick: (Movie) -> Unit,
     onSeriesClick: (Series) -> Unit,
     onBack: () -> Unit,
-    initialTab: MyAreaTab = MyAreaTab.FAVORITES,
+    initialTab: MyAreaTab = MyAreaTab.CONTINUE_WATCHING,
     onChannelClick: (LiveStream) -> Unit = {},
     onNavigateToMovieDetails: (Long) -> Unit = { id -> onMovieClick(Movie(id = id)) },
     onNavigateToSeriesDetails: (Long) -> Unit = { id -> onSeriesClick(Series(id = id)) },
+    onResumeHistoryItem: ((PlaybackHistory) -> Unit)? = null,
     onNavigateToHome: () -> Unit = onBack,
     onNavigateToLive: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
@@ -202,18 +203,20 @@ fun TvTrendingScreen(
                         }
                         Column {
                             Text(
-                                text = "منطقتي • المفضلة",
+                                text = stringResource(R.string.tv_my_area_header),
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$totalFavoritesCount بالمفضلة • $totalHistoryCount بالسجل",
+                                text = stringResource(R.string.tv_my_area_stats, totalFavoritesCount, totalHistoryCount),
                                 color = MyAreaTvTheme.TextMuted,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 11.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -229,7 +232,7 @@ fun TvTrendingScreen(
                     ) {
                         item {
                             Text(
-                                text = "الأقسام الرئيسية",
+                                text = stringResource(R.string.tv_my_area_main_sections),
                                 color = MyAreaTvTheme.TextMuted,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -237,30 +240,30 @@ fun TvTrendingScreen(
                             )
                         }
 
-                        // Primary Mode: Favorites
+                        // Primary Mode: Continue Watching (1st)
                         item {
                             TvMyAreaSidebarItem(
-                                label = "المفضلة",
-                                icon = Icons.Rounded.Favorite,
-                                count = totalFavoritesCount,
-                                isSelected = selectedTab == MyAreaTab.FAVORITES,
+                                label = stringResource(R.string.home_continue_watching),
+                                icon = Icons.Rounded.History,
+                                count = totalHistoryCount,
+                                isSelected = selectedTab == MyAreaTab.CONTINUE_WATCHING,
                                 modifier = Modifier.focusRequester(firstSidebarRequester),
                                 onClick = {
-                                    viewModel.setTab(MyAreaTab.FAVORITES)
+                                    viewModel.setTab(MyAreaTab.CONTINUE_WATCHING)
                                     scope.launch { gridState.scrollToItem(0) }
                                 }
                             )
                         }
 
-                        // Primary Mode: Continue Watching
+                        // Primary Mode: Favorites (2nd)
                         item {
                             TvMyAreaSidebarItem(
-                                label = "متابعة المشاهدة",
-                                icon = Icons.Rounded.History,
-                                count = totalHistoryCount,
-                                isSelected = selectedTab == MyAreaTab.CONTINUE_WATCHING,
+                                label = stringResource(R.string.my_area_favorites),
+                                icon = Icons.Rounded.Favorite,
+                                count = totalFavoritesCount,
+                                isSelected = selectedTab == MyAreaTab.FAVORITES,
                                 onClick = {
-                                    viewModel.setTab(MyAreaTab.CONTINUE_WATCHING)
+                                    viewModel.setTab(MyAreaTab.FAVORITES)
                                     scope.launch { gridState.scrollToItem(0) }
                                 }
                             )
@@ -271,7 +274,7 @@ fun TvTrendingScreen(
                             HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = if (selectedTab == MyAreaTab.FAVORITES) "تصفية المفضلة" else "تصفية السجل",
+                                text = stringResource(if (selectedTab == MyAreaTab.FAVORITES) R.string.tv_my_area_filter_fav else R.string.tv_my_area_filter_hist),
                                 color = MyAreaTvTheme.TextMuted,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -282,7 +285,7 @@ fun TvTrendingScreen(
                         if (selectedTab == MyAreaTab.FAVORITES) {
                             item {
                                 TvMyAreaSidebarItem(
-                                    label = "كل المفضلة",
+                                    label = stringResource(R.string.tv_my_area_all_fav),
                                     icon = Icons.Default.GridView,
                                     count = totalFavoritesCount,
                                     isSelected = favoriteFilter == FavoriteSubFilter.ALL,
@@ -294,19 +297,7 @@ fun TvTrendingScreen(
                             }
                             item {
                                 TvMyAreaSidebarItem(
-                                    label = "قنوات البث المباشر",
-                                    icon = Icons.Default.LiveTv,
-                                    count = channels.size,
-                                    isSelected = favoriteFilter == FavoriteSubFilter.CHANNELS,
-                                    onClick = {
-                                        viewModel.setFavoriteFilter(FavoriteSubFilter.CHANNELS)
-                                        scope.launch { gridState.scrollToItem(0) }
-                                    }
-                                )
-                            }
-                            item {
-                                TvMyAreaSidebarItem(
-                                    label = "الأفلام المفضلة",
+                                    label = stringResource(R.string.my_area_fav_movies),
                                     icon = Icons.Default.Movie,
                                     count = movies.size,
                                     isSelected = favoriteFilter == FavoriteSubFilter.MOVIES,
@@ -318,7 +309,7 @@ fun TvTrendingScreen(
                             }
                             item {
                                 TvMyAreaSidebarItem(
-                                    label = "المسلسلات المفضلة",
+                                    label = stringResource(R.string.my_area_fav_series),
                                     icon = Icons.Default.VideoLibrary,
                                     count = series.size,
                                     isSelected = favoriteFilter == FavoriteSubFilter.SERIES,
@@ -328,10 +319,22 @@ fun TvTrendingScreen(
                                     }
                                 )
                             }
+                            item {
+                                TvMyAreaSidebarItem(
+                                    label = stringResource(R.string.my_area_live_channels),
+                                    icon = Icons.Default.LiveTv,
+                                    count = channels.size,
+                                    isSelected = favoriteFilter == FavoriteSubFilter.CHANNELS,
+                                    onClick = {
+                                        viewModel.setFavoriteFilter(FavoriteSubFilter.CHANNELS)
+                                        scope.launch { gridState.scrollToItem(0) }
+                                    }
+                                )
+                            }
                         } else {
                             item {
                                 TvMyAreaSidebarItem(
-                                    label = "كل السجل",
+                                    label = stringResource(R.string.tv_my_area_all_hist),
                                     icon = Icons.Default.GridView,
                                     count = totalHistoryCount,
                                     isSelected = historyFilter == HistorySubFilter.ALL,
@@ -343,7 +346,7 @@ fun TvTrendingScreen(
                             }
                             item {
                                 TvMyAreaSidebarItem(
-                                    label = "أفلام قيد المشاهدة",
+                                    label = stringResource(R.string.tv_my_area_cw_movies),
                                     icon = Icons.Default.Movie,
                                     count = moviesHistoryCount,
                                     isSelected = historyFilter == HistorySubFilter.MOVIES,
@@ -355,7 +358,7 @@ fun TvTrendingScreen(
                             }
                             item {
                                 TvMyAreaSidebarItem(
-                                    label = "مسلسلات قيد المشاهدة",
+                                    label = stringResource(R.string.tv_my_area_cw_series),
                                     icon = Icons.Default.VideoLibrary,
                                     count = seriesHistoryCount,
                                     isSelected = historyFilter == HistorySubFilter.SERIES,
@@ -402,7 +405,7 @@ fun TvTrendingScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "مسح سجل المشاهدة",
+                                        text = stringResource(R.string.cw_clear_title),
                                         color = if (isClearFocused) Color.White else MyAreaTvTheme.DangerRed,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 12.5.sp
@@ -411,13 +414,16 @@ fun TvTrendingScreen(
                             }
                         } else {
                             var isSyncFocused by remember { mutableStateOf(false) }
+                            val syncStartedMsg = stringResource(R.string.sync_started_toast)
+                            val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+                            val syncFailedMsg = stringResource(R.string.sync_failed_toast)
                             TvSurfaceCard(
                                 onClick = {
-                                    Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                                     viewModel.syncCatalog { success ->
                                         Toast.makeText(
                                             context,
-                                            if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                            if (success) syncSuccessMsg else syncFailedMsg,
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -457,7 +463,7 @@ fun TvTrendingScreen(
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (isSyncing) "جاري التحديث..." else "تحديث المحتوى",
+                                        text = stringResource(if (isSyncing) R.string.nav_refreshing else R.string.nav_refresh_content),
                                         color = if (isSyncFocused) Color(0xFF080A0F) else MyAreaTvTheme.TextWhite,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 12.5.sp
@@ -479,15 +485,15 @@ fun TvTrendingScreen(
                 ) {
                     val activeHeaderTitle = when (selectedTab) {
                         MyAreaTab.FAVORITES -> when (favoriteFilter) {
-                            FavoriteSubFilter.ALL -> "جميع عناصر المفضلة"
-                            FavoriteSubFilter.CHANNELS -> "قنوات البث المباشر المفضلة"
-                            FavoriteSubFilter.MOVIES -> "الأفلام المفضلة"
-                            FavoriteSubFilter.SERIES -> "المسلسلات المفضلة"
+                            FavoriteSubFilter.ALL -> stringResource(R.string.tv_my_area_header_all_fav)
+                            FavoriteSubFilter.CHANNELS -> stringResource(R.string.tv_my_area_header_fav_channels)
+                            FavoriteSubFilter.MOVIES -> stringResource(R.string.my_area_fav_movies)
+                            FavoriteSubFilter.SERIES -> stringResource(R.string.my_area_fav_series)
                         }
                         MyAreaTab.CONTINUE_WATCHING -> when (historyFilter) {
-                            HistorySubFilter.ALL -> "متابعة المشاهدة • الكل"
-                            HistorySubFilter.MOVIES -> "متابعة مشاهدة الأفلام"
-                            HistorySubFilter.SERIES -> "متابعة مشاهدة المسلسلات"
+                            HistorySubFilter.ALL -> stringResource(R.string.tv_my_area_header_cw_all)
+                            HistorySubFilter.MOVIES -> stringResource(R.string.tv_my_area_header_cw_movies)
+                            HistorySubFilter.SERIES -> stringResource(R.string.tv_my_area_header_cw_series)
                         }
                     }
 
@@ -539,7 +545,7 @@ fun TvTrendingScreen(
                                     .padding(horizontal = 10.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = "$activeHeaderCount عنصر",
+                                    text = stringResource(R.string.items_count, activeHeaderCount),
                                     color = MyAreaTvTheme.AccentCyan,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -549,7 +555,7 @@ fun TvTrendingScreen(
 
                         if (activeHeaderCount > 0) {
                             Text(
-                                text = "اضغط مطولاً على العنصر للحذف",
+                                text = stringResource(R.string.tv_my_area_long_press_hint),
                                 color = MyAreaTvTheme.TextMuted,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium
@@ -586,17 +592,16 @@ fun TvTrendingScreen(
                                     )
                                 }
                                 Text(
-                                    text = if (selectedTab == MyAreaTab.FAVORITES) "لا توجد عناصر في المفضلة حالياً" else "سجل المشاهدة فارغ حالياً",
+                                    text = stringResource(if (selectedTab == MyAreaTab.FAVORITES) R.string.my_area_fav_empty_title else R.string.home_history_empty),
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 17.sp
                                 )
                                 Text(
-                                    text = if (selectedTab == MyAreaTab.FAVORITES) {
-                                        "أضف قنواتك وأفلامك ومسلسلاتك المفضلة للوصول إليها بسرعة من هنا"
-                                    } else {
-                                        "ابدأ مشاهدة أي فيلم أو مسلسل وسيظهر تلقائياً هنا لمتابعة المشاهدة"
-                                    },
+                                    text = stringResource(
+                                        if (selectedTab == MyAreaTab.FAVORITES) R.string.tv_my_area_empty_fav_desc
+                                        else R.string.tv_my_area_empty_cw_desc
+                                    ),
                                     color = MyAreaTvTheme.TextMuted,
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.Center
@@ -616,30 +621,12 @@ fun TvTrendingScreen(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
-                            if (showChannels && channels.isNotEmpty()) {
-                                if (favoriteFilter == FavoriteSubFilter.ALL) {
-                                    item(span = { GridItemSpan(maxLineSpan) }) {
-                                        TvMyAreaSectionHeader(
-                                            title = "قنوات البث المباشر",
-                                            count = channels.size,
-                                            icon = Icons.Default.LiveTv
-                                        )
-                                    }
-                                }
-                                itemsIndexed(channels, key = { _, ch -> "fav_ch_${ch.id}" }) { _, channel ->
-                                    TvMyAreaChannelCard(
-                                        channel = channel,
-                                        onClick = { onChannelClick(channel) },
-                                        onLongClick = { viewModel.toggleFavorite(channel) }
-                                    )
-                                }
-                            }
-
+                            // 1. Movies (1st)
                             if (showMovies && movies.isNotEmpty()) {
                                 if (favoriteFilter == FavoriteSubFilter.ALL) {
                                     item(span = { GridItemSpan(maxLineSpan) }) {
                                         TvMyAreaSectionHeader(
-                                            title = "الأفلام المفضلة",
+                                            title = stringResource(R.string.my_area_fav_movies),
                                             count = movies.size,
                                             icon = Icons.Default.Movie
                                         )
@@ -651,18 +638,19 @@ fun TvTrendingScreen(
                                         rawTitle = movie.name,
                                         posterUrl = movie.streamIcon ?: movie.backdropUrl,
                                         rating = movie.rating,
-                                        badgeText = "فيلم",
+                                        badgeText = stringResource(R.string.badge_movie),
                                         onClick = { onMovieClick(movie) },
                                         onLongClick = { viewModel.toggleFavorite(movie) }
                                     )
                                 }
                             }
 
+                            // 2. Series (2nd)
                             if (showSeries && series.isNotEmpty()) {
                                 if (favoriteFilter == FavoriteSubFilter.ALL) {
                                     item(span = { GridItemSpan(maxLineSpan) }) {
                                         TvMyAreaSectionHeader(
-                                            title = "المسلسلات المفضلة",
+                                            title = stringResource(R.string.my_area_fav_series),
                                             count = series.size,
                                             icon = Icons.Default.VideoLibrary
                                         )
@@ -674,9 +662,29 @@ fun TvTrendingScreen(
                                         rawTitle = seriesItem.name,
                                         posterUrl = seriesItem.cover ?: seriesItem.backdropUrl,
                                         rating = seriesItem.rating,
-                                        badgeText = "مسلسل",
+                                        badgeText = stringResource(R.string.badge_series),
                                         onClick = { onSeriesClick(seriesItem) },
                                         onLongClick = { viewModel.toggleFavorite(seriesItem) }
+                                    )
+                                }
+                            }
+
+                            // 3. Channels (3rd / Last)
+                            if (showChannels && channels.isNotEmpty()) {
+                                if (favoriteFilter == FavoriteSubFilter.ALL) {
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
+                                        TvMyAreaSectionHeader(
+                                            title = stringResource(R.string.my_area_live_channels),
+                                            count = channels.size,
+                                            icon = Icons.Default.LiveTv
+                                        )
+                                    }
+                                }
+                                itemsIndexed(channels, key = { _, ch -> "fav_ch_${ch.id}" }) { _, channel ->
+                                    TvMyAreaChannelCard(
+                                        channel = channel,
+                                        onClick = { onChannelClick(channel) },
+                                        onLongClick = { viewModel.toggleFavorite(channel) }
                                     )
                                 }
                             }
@@ -712,11 +720,13 @@ fun TvTrendingScreen(
                                     title = cleanStreamName(history.name),
                                     rawTitle = history.name,
                                     thumbnailUrl = history.backdropUrl ?: history.posterUrl,
-                                    badgeText = if (isSeriesItem) "مسلسل" else "فيلم",
+                                    badgeText = stringResource(if (isSeriesItem) R.string.badge_series else R.string.badge_movie),
                                     episodeBadge = episodeBadge,
                                     progressFraction = progressFraction,
                                     onClick = {
-                                        if (isSeriesItem) {
+                                        if (onResumeHistoryItem != null) {
+                                            onResumeHistoryItem(history)
+                                        } else if (isSeriesItem) {
                                             val targetSeriesId = history.seriesId ?: history.streamId
                                             onNavigateToSeriesDetails(targetSeriesId)
                                         } else {
@@ -740,7 +750,7 @@ fun TvTrendingScreen(
             shape = RoundedCornerShape(20.dp),
             title = {
                 Text(
-                    text = "مسح سجل المشاهدة",
+                    text = stringResource(R.string.cw_clear_title),
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 18.sp
@@ -748,7 +758,7 @@ fun TvTrendingScreen(
             },
             text = {
                 Text(
-                    text = "هل أنت متأكد من رغبتك في مسح سجل متابعة المشاهدة بالكامل؟",
+                    text = stringResource(R.string.tv_my_area_clear_confirm),
                     color = Color.White.copy(alpha = 0.75f),
                     fontSize = 14.sp
                 )
@@ -762,12 +772,12 @@ fun TvTrendingScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MyAreaTvTheme.DangerRed),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("مسح الكل", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.cw_clear_all), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearHistoryDialog = false }) {
-                    Text("إلغاء", color = MyAreaTvTheme.TextMuted, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.generic_cancel), color = MyAreaTvTheme.TextMuted, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -981,15 +991,20 @@ private fun TvMyAreaVodCard(
                     error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
-                // Type badge & BOLD 4K Orange tag top-start
+                // Type badge & 4K Ultra HD Badge / Quality Tag top-start
                 Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(7.dp),
+                    modifier = Modifier.align(Alignment.TopStart),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    QualityBadge(
+                        qualityTag = qualityTag,
+                        modifier = Modifier.padding(start = 5.dp, top = 5.dp)
+                    )
+
                     Box(
                         modifier = Modifier
+                            .padding(top = 5.dp, start = if (qualityTag == null) 5.dp else 0.dp)
                             .background(Color(0xCC0B0E14), RoundedCornerShape(6.dp))
                             .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1000,21 +1015,6 @@ private fun TvMyAreaVodCard(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
-                    }
-
-                    if (qualityTag != null) {
-                        Surface(
-                            color = Color(0xFFFF6D00),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = qualityTag,
-                                color = Color.Black,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                            )
-                        }
                     }
                 }
 
@@ -1038,38 +1038,25 @@ private fun TvMyAreaVodCard(
                 }
             }
 
-            // Always-visible high-contrast bottom title bar with language tag before title
+            // Always-visible high-contrast bottom title bar with static language tag
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .background(if (isFocused) MyAreaTvTheme.PrimaryTeal else MyAreaTvTheme.CardTitleBg)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .background(if (isFocused) MyAreaTvTheme.PrimaryTeal else MyAreaTvTheme.CardTitleBg),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .padding(
+                            start = if (languageTag != null) 36.dp else 8.dp,
+                            end = 8.dp,
+                            top = 4.dp,
+                            bottom = 4.dp
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (languageTag != null) {
-                        Surface(
-                            color = if (isFocused) Color(0xFF080A0F).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                            shape = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF)),
-                            modifier = Modifier.padding(end = 4.dp)
-                        ) {
-                            Text(
-                                text = languageTag,
-                                color = if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
                     Text(
                         text = title,
                         color = if (isFocused) Color(0xFF080A0F) else MyAreaTvTheme.TextWhite,
@@ -1078,8 +1065,26 @@ private fun TvMyAreaVodCard(
                         maxLines = if (isFocused) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        lineHeight = 15.5.sp
+                        lineHeight = 15.5.sp,
+                        modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                     )
+                }
+
+                // Static Language Tag anchored to bottom-start corner with inverted curvature
+                if (languageTag != null) {
+                    Surface(
+                        color = Color(0xFFFF6D00),
+                        shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
+                        modifier = Modifier.align(Alignment.BottomStart)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = Color.Black,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1147,15 +1152,20 @@ private fun TvMyAreaContinueWatchingCard(
                     error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
-                // Type badge & BOLD 4K Orange tag top-start
+                // Type badge & 4K Ultra HD Badge / Quality Tag top-start
                 Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(7.dp),
+                    modifier = Modifier.align(Alignment.TopStart),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    QualityBadge(
+                        qualityTag = qualityTag,
+                        modifier = Modifier.padding(start = 5.dp, top = 5.dp)
+                    )
+
                     Box(
                         modifier = Modifier
+                            .padding(top = 5.dp, start = if (qualityTag == null) 5.dp else 0.dp)
                             .background(Color(0xCC0B0E14), RoundedCornerShape(6.dp))
                             .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1166,21 +1176,6 @@ private fun TvMyAreaContinueWatchingCard(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
-                    }
-
-                    if (qualityTag != null) {
-                        Surface(
-                            color = Color(0xFFFF6D00),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = qualityTag,
-                                color = Color.Black,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                            )
-                        }
                     }
                 }
 
@@ -1241,48 +1236,53 @@ private fun TvMyAreaContinueWatchingCard(
                 }
             }
 
-            // Always-visible high-contrast bottom title bar with language tag before title
+            // Always-visible high-contrast bottom title bar with static language tag
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
-                    .background(if (isFocused) MyAreaTvTheme.PrimaryTeal else MyAreaTvTheme.CardTitleBg)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .background(if (isFocused) MyAreaTvTheme.PrimaryTeal else MyAreaTvTheme.CardTitleBg),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .padding(
+                            start = if (languageTag != null) 36.dp else 8.dp,
+                            end = 8.dp,
+                            top = 3.dp,
+                            bottom = 3.dp
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (languageTag != null) {
-                        Surface(
-                            color = if (isFocused) Color(0xFF080A0F).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                            shape = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF)),
-                            modifier = Modifier.padding(end = 4.dp)
-                        ) {
-                            Text(
-                                text = languageTag,
-                                color = if (isFocused) Color(0xFF080A0F) else Color(0xFF00E5FF),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
                     Text(
                         text = title,
                         color = if (isFocused) Color(0xFF080A0F) else MyAreaTvTheme.TextWhite,
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
                         maxLines = if (isFocused) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        lineHeight = 15.sp
+                        lineHeight = 15.5.sp,
+                        modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                     )
+                }
+
+                // Static Language Tag anchored to bottom-start corner with inverted curvature
+                if (languageTag != null) {
+                    Surface(
+                        color = Color(0xFFFF6D00),
+                        shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
+                        modifier = Modifier.align(Alignment.BottomStart)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = Color.Black,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                        )
+                    }
                 }
             }
         }

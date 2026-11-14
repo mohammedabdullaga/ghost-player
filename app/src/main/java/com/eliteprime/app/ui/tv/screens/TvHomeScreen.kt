@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -40,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -131,6 +135,38 @@ fun extractQualityTag(rawName: String): String? {
 // Backward-compatible helper returning all stream badges
 fun extractStreamBadges(rawName: String): List<String> {
     return listOfNotNull(extractLanguageTag(rawName), extractQualityTag(rawName))
+}
+
+@Composable
+fun QualityBadge(
+    qualityTag: String?,
+    modifier: Modifier = Modifier
+) {
+    if (qualityTag.isNullOrBlank()) return
+
+    if (qualityTag == "4K") {
+        Image(
+            painter = painterResource(id = R.drawable.ic_4k_ultra_hd),
+            contentDescription = "4K Ultra HD",
+            modifier = modifier.size(30.dp),
+            contentScale = ContentScale.Fit
+        )
+    } else {
+        Surface(
+            color = Color(0xD90B0E14),
+            shape = RoundedCornerShape(6.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+            modifier = modifier
+        ) {
+            Text(
+                text = qualityTag,
+                color = Color.White,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+            )
+        }
+    }
 }
 
 // Helper to strip technical IPTV stream prefixes and suffixes
@@ -263,6 +299,7 @@ fun TvHomeScreen(
     onNavigateToContinueWatching: () -> Unit = {},
     onMovieClick: (Movie) -> Unit = {},
     onSeriesClick: (Series) -> Unit = {},
+    onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
@@ -510,9 +547,8 @@ fun TvHomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
-                            // Primary "تشغيل الآن" Button
                             NeonPrimaryTvButton(
-                                text = "تشغيل الآن",
+                                text = stringResource(R.string.action_play_now),
                                 icon = Icons.Default.PlayArrow,
                                 onClick = {
                                     when (val item = hero.originalItem) {
@@ -527,9 +563,8 @@ fun TvHomeScreen(
                                 }
                             )
 
-                            // Secondary "المزيد من التفاصيل" Button
                             NeonSecondaryTvButton(
-                                text = "المزيد من التفاصيل",
+                                text = stringResource(R.string.action_more_details),
                                 icon = Icons.Default.Info,
                                 onClick = {
                                     when (val item = hero.originalItem) {
@@ -548,12 +583,10 @@ fun TvHomeScreen(
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
-            // ITEM 3: "أضيف حديثاً" (RECENTLY ADDED)
-            // Dense horizontal shelf of 2:3 posters shifted up so >60% is visible on boot
             if (uiState.recentlyAdded.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "أضيف حديثاً"
+                        title = stringResource(R.string.home_recently_added)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -575,11 +608,10 @@ fun TvHomeScreen(
                 }
             }
 
-            // ITEM 4: "متابعة المشاهدة" (CONTINUE WATCHING) - ONLY IF NOT EMPTY
             if (uiState.continueWatching.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "متابعة المشاهدة"
+                        title = stringResource(R.string.home_continue_watching)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -598,7 +630,7 @@ fun TvHomeScreen(
             }
 
             // ITEM 5+: DYNAMIC XTREAM CATEGORIES
-            // Render each category only if it has streams.
+            // Render each category only if it has streams (capped at 30 with See More button).
             itemsIndexed(uiState.categoryRows) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
                     TvContentRowSection(
@@ -608,7 +640,8 @@ fun TvHomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(horizontal = 44.dp)
                         ) {
-                            itemsIndexed(categoryRow.items) { _, item ->
+                            val itemsToShow = categoryRow.items.take(30)
+                            itemsIndexed(itemsToShow) { _, item ->
                                 MoviePosterCard(
                                     item = item,
                                     onClick = {
@@ -616,6 +649,15 @@ fun TvHomeScreen(
                                             is Movie -> onMovieClick(item)
                                             is Series -> onSeriesClick(item)
                                         }
+                                    }
+                                )
+                            }
+                            item {
+                                TvHomeSeeMorePosterCard(
+                                    title = stringResource(R.string.action_see_more),
+                                    subtitle = categoryRow.categoryName,
+                                    onClick = {
+                                        onCategoryClick(categoryRow.categoryId, categoryRow.categoryName, categoryRow.type)
                                     }
                                 )
                             }
@@ -883,25 +925,14 @@ private fun MoviePosterCard(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
-            // 4K / Quality Orange Tag on top-start corner
+            // 4K Ultra HD Badge / Quality Tag on top-start
             val qualityTag = remember(rawTitle) { extractQualityTag(rawTitle) }
-            if (qualityTag != null) {
-                Surface(
-                    color = Color(0xFFFF6D00),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = qualityTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    )
-                }
-            }
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 5.dp, top = 5.dp)
+            )
         }
 
         val languageTag = remember(rawTitle) { extractLanguageTag(rawTitle) }
@@ -909,33 +940,20 @@ private fun MoviePosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26)),
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(
+                        start = if (languageTag != null) 34.dp else 6.dp,
+                        end = 6.dp,
+                        top = 3.dp,
+                        bottom = 3.dp
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                if (languageTag != null) {
-                    Surface(
-                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Text(
                     text = cleanTitle,
                     color = if (isFocused) Color(0xFF080B10) else Color.White,
@@ -944,9 +962,136 @@ private fun MoviePosterCard(
                     lineHeight = 14.5.sp,
                     maxLines = if (isFocused) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                 )
             }
+
+            // Static Language Tag anchored to bottom-start corner with inverted curvature
+            if (languageTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = languageTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvHomeSeeMorePosterCard(
+    title: String? = null,
+    subtitle: String? = null,
+    onClick: () -> Unit
+) {
+    val displayTitle = title ?: stringResource(R.string.action_see_more)
+    val displaySubtitle = subtitle ?: stringResource(R.string.action_browse_all)
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
+        label = "homeSeeMorePosterScale"
+    )
+
+    Column(
+        modifier = Modifier
+            .width(138.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = ArenaTheme.PrimaryTeal,
+                            spotColor = ArenaTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = ArenaTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = ArenaTheme.PrimaryTeal.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isFocused) Brush.verticalGradient(
+                    listOf(ArenaTheme.PrimaryTeal.copy(alpha = 0.25f), Color(0xFF131822))
+                ) else Brush.verticalGradient(
+                    listOf(Color(0xFF1A2230), Color(0xFF111620))
+                )
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = if (isFocused) ArenaTheme.PrimaryTeal else ArenaTheme.PrimaryTeal.copy(alpha = 0.18f),
+                    shape = CircleShape,
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = displayTitle,
+                            tint = if (isFocused) Color.Black else ArenaTheme.PrimaryTeal,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = displayTitle,
+                    color = if (isFocused) ArenaTheme.PrimaryTeal else Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = displaySubtitle,
+                color = if (isFocused) Color(0xFF080B10) else ArenaTheme.TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
         }
     }
 }
@@ -1047,40 +1192,27 @@ private fun ContinueWatchingCard(
             ) {
                 Surface(
                     color = Color(0xD90B0E14),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
+                    shape = RoundedCornerShape(topStart = 12.dp, bottomEnd = 8.dp),
+                    modifier = Modifier.align(Alignment.TopStart)
                 ) {
                     Text(
                         text = "S${history.seasonNumber} E${history.episodeNumber}",
                         color = ArenaTheme.PrimaryTeal,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
 
-            // 4K / Quality Orange Tag on top-end
+            // 4K Ultra HD Badge / Quality Tag on top-end
             val qualityTag = remember(history.name) { extractQualityTag(history.name) }
-            if (qualityTag != null) {
-                Surface(
-                    color = Color(0xFFFF6D00),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = qualityTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    )
-                }
-            }
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 5.dp, top = 5.dp)
+            )
 
             // Play badge on bottom-end
             Box(
@@ -1118,33 +1250,20 @@ private fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(42.dp)
-                .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(if (isFocused) ArenaTheme.PrimaryTeal else Color(0xFF151B26)),
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(
+                        start = if (languageTag != null) 34.dp else 6.dp,
+                        end = 6.dp,
+                        top = 3.dp,
+                        bottom = 3.dp
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                if (languageTag != null) {
-                    Surface(
-                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Text(
                     text = cleanTitle,
                     color = if (isFocused) Color(0xFF080B10) else Color.White,
@@ -1153,8 +1272,26 @@ private fun ContinueWatchingCard(
                     lineHeight = 14.5.sp,
                     maxLines = if (isFocused) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                 )
+            }
+
+            // Static Language Tag anchored to bottom-start corner with inverted curvature
+            if (languageTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = languageTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }

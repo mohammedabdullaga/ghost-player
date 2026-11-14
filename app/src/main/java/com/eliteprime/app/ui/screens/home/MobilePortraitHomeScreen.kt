@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
@@ -55,6 +57,9 @@ import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
+import com.eliteprime.app.ui.tv.screens.extractLanguageTag
+import com.eliteprime.app.ui.tv.screens.extractQualityTag
+import com.eliteprime.app.ui.tv.screens.QualityBadge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -171,10 +176,13 @@ fun MobilePortraitHomeScreen(
     onNavigateToContinueWatching: () -> Unit,
     onMovieClick: (Movie) -> Unit = {},
     onSeriesClick: (Series) -> Unit = {},
+    onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
+    onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val cwRemovedMsg = stringResource(R.string.fav_removed)
     var showExitDialog by remember { mutableStateOf(false) }
     var currentTab by remember { mutableStateOf("home") }
 
@@ -326,7 +334,7 @@ fun MobilePortraitHomeScreen(
                                 modifier = Modifier.padding(top = 4.dp)
                             ) {
                                 MobilePrimaryButton(
-                                    text = "تشغيل الآن",
+                                    text = stringResource(R.string.action_play_now),
                                     icon = Icons.Default.PlayArrow,
                                     onClick = {
                                         when (val item = hero.originalItem) {
@@ -337,7 +345,7 @@ fun MobilePortraitHomeScreen(
                                 )
 
                                 MobileSecondaryButton(
-                                    text = "المزيد من التفاصيل",
+                                    text = stringResource(R.string.action_more_details),
                                     icon = Icons.Default.Info,
                                     onClick = {
                                         when (val item = hero.originalItem) {
@@ -352,10 +360,10 @@ fun MobilePortraitHomeScreen(
                 }
             }
 
-            // 2. "أضيف حديثاً" (RECENTLY ADDED SHELF WITH TITLE TAGS)
+            // 2. RECENTLY ADDED SHELF WITH TITLE TAGS
             if (uiState.recentlyAdded.isNotEmpty()) {
                 item {
-                    PortraitSectionHeader(title = "أضيف حديثاً") {
+                    PortraitSectionHeader(title = stringResource(R.string.home_recently_added)) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp)
@@ -394,7 +402,7 @@ fun MobilePortraitHomeScreen(
                                 }
 
                                 MobilePosterCardWithTag(
-                                    title = cleanStreamName(title),
+                                    title = title,
                                     posterUrl = posterUrl,
                                     rating = rating,
                                     year = year,
@@ -418,10 +426,13 @@ fun MobilePortraitHomeScreen(
                 }
             }
 
-            // 3. "متابعة المشاهدة"
+            // 3. CONTINUE WATCHING
             if (uiState.continueWatching.isNotEmpty()) {
                 item {
-                    PortraitSectionHeader(title = "متابعة المشاهدة") {
+                    PortraitSectionHeader(
+                        title = stringResource(R.string.home_continue_watching),
+                        onClick = onNavigateToContinueWatching
+                    ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp)
@@ -429,10 +440,10 @@ fun MobilePortraitHomeScreen(
                             itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
                                 PortraitContinueWatchingCard(
                                     history = history,
-                                    onClick = onNavigateToContinueWatching,
+                                    onClick = { onResumeHistoryItem(history) },
                                     onRemove = {
                                         viewModel.removeFromHistory(history)
-                                        Toast.makeText(context, "تمت الإزالة من قائمة المتابعة", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, cwRemovedMsg, Toast.LENGTH_SHORT).show()
                                     }
                                 )
                             }
@@ -441,10 +452,10 @@ fun MobilePortraitHomeScreen(
                 }
             }
 
-            // 4. "التحميلات"
+            // 4. DOWNLOADS
             if (uiState.downloadsCount > 0) {
                 item {
-                    PortraitSectionHeader(title = "التحميلات") {
+                    PortraitSectionHeader(title = stringResource(R.string.home_downloads)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -468,13 +479,13 @@ fun MobilePortraitHomeScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = "${uiState.downloadsCount} عناوين محملة",
+                                        text = stringResource(R.string.home_downloads_titles_count, uiState.downloadsCount),
                                         color = Color.White,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "اضغط للفتح والتصفح",
+                                        text = stringResource(R.string.home_tap_to_browse),
                                         color = PortraitTheme.TextMuted,
                                         fontSize = 11.sp
                                     )
@@ -493,7 +504,8 @@ fun MobilePortraitHomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            itemsIndexed(categoryRow.items) { _, item ->
+                            val itemsToShow = categoryRow.items.take(30)
+                            itemsIndexed(itemsToShow) { _, item ->
                                 val title = when (item) {
                                     is Movie -> item.name
                                     is Series -> item.name
@@ -521,7 +533,7 @@ fun MobilePortraitHomeScreen(
                                 }
 
                                 MobilePosterCardWithTag(
-                                    title = cleanStreamName(title),
+                                    title = title,
                                     posterUrl = posterUrl,
                                     rating = rating,
                                     year = year,
@@ -537,6 +549,16 @@ fun MobilePortraitHomeScreen(
                                             is Movie -> viewModel.toggleFavorite(item)
                                             is Series -> viewModel.toggleFavorite(item)
                                         }
+                                    }
+                                )
+                            }
+                            item {
+                                MobileSeeMorePosterCard(
+                                    title = stringResource(R.string.action_see_more),
+                                    subtitle = categoryRow.categoryName,
+                                    width = 102.dp,
+                                    onClick = {
+                                        onCategoryClick(categoryRow.categoryId, categoryRow.categoryName, categoryRow.type)
                                     }
                                 )
                             }
@@ -612,13 +634,16 @@ private fun PortraitHeroBadgesRow(hero: PortraitHeroDetails) {
 @Composable
 private fun PortraitSectionHeader(
     title: String,
+    onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+            modifier = Modifier
+                .padding(start = 16.dp, bottom = 8.dp)
+                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
         ) {
             Box(
                 modifier = Modifier
@@ -645,6 +670,8 @@ private fun PortraitContinueWatchingCard(
     onRemove: () -> Unit
 ) {
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val languageTag = remember(history.name) { extractLanguageTag(history.name) }
+    val qualityTag = remember(history.name) { extractQualityTag(history.name) }
     var showMenu by remember { mutableStateOf(false) }
 
     Box(
@@ -665,6 +692,14 @@ private fun PortraitContinueWatchingCard(
             error = { ShimmerBox(Modifier.fillMaxSize()) }
         )
 
+        // 4K Ultra HD Badge / Quality Tag on top-start
+        QualityBadge(
+            qualityTag = qualityTag,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp)
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -675,15 +710,34 @@ private fun PortraitContinueWatchingCard(
                 ),
             contentAlignment = Alignment.BottomStart
         ) {
-            Text(
-                text = cleanTitle,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(6.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = Color(0xFFFF6D00),
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = Color.Black,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
@@ -711,7 +765,7 @@ private fun PortraitContinueWatchingCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "خيارات",
+                    contentDescription = stringResource(R.string.action_options),
                     tint = Color.White,
                     modifier = Modifier.size(15.dp)
                 )
@@ -725,7 +779,7 @@ private fun PortraitContinueWatchingCard(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = "إزالة من قائمة المتابعة",
+                            text = stringResource(R.string.action_remove_continue),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium

@@ -12,6 +12,7 @@ import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.pairing.ProviderQrPairingManager
 import com.eliteprime.app.pairing.ProviderQrPairingState
 import com.eliteprime.app.pairing.ProviderQrPairingStatus
+import com.eliteprime.app.util.VpnSecurityGuard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -60,6 +61,10 @@ class LoginViewModel @Inject constructor(
         preferenceRepository.setSecureConnectionEnabled(enabled)
     }
 
+    fun setPreferredOrientation(orientation: String) {
+        preferenceRepository.setPreferredOrientation(orientation)
+    }
+
     fun startQrPairing() {
         viewModelScope.launch {
             pairingManager.startPairing()
@@ -75,6 +80,10 @@ class LoginViewModel @Inject constructor(
     fun login(user: String, pass: String) {
         viewModelScope.launch {
             Log.d(TAG, "Starting login for user: $user")
+            if (VpnSecurityGuard.isSecurityViolated(application)) {
+                _loginState.value = LoginState.Error(application.getString(R.string.login_error_vpn_detected))
+                return@launch
+            }
             _loginState.value = LoginState.Loading
             try {
                 val success = xtreamRepository.login(user, pass)
@@ -83,51 +92,121 @@ class LoginViewModel @Inject constructor(
                     startSync()
                 } else {
                     val activeHosts = configRepository.getActiveHosts()
-                    val errorMsg = if (activeHosts.isEmpty()) {
-                        "Service initialization failed. Please check your internet connection."
-                    } else {
-                        application.getString(R.string.login_error_invalid)
+                    val errorMsg = when {
+                        VpnSecurityGuard.isSecurityViolated(application) ->
+                            application.getString(R.string.login_error_vpn_detected)
+                        activeHosts.isEmpty() ->
+                            application.getString(R.string.login_error_service_init)
+                        else ->
+                            application.getString(R.string.login_error_invalid)
                     }
                     _loginState.value = LoginState.Error(errorMsg)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Login error: ${e.message}", e)
                 FirebaseCrashlytics.getInstance().recordException(e)
-                _loginState.value = LoginState.Error("Login error: ${e.message}")
+                val msg = if (VpnSecurityGuard.isSecurityViolated(application)) {
+                    application.getString(R.string.login_error_vpn_detected)
+                } else {
+                    "Login error: ${e.message}"
+                }
+                _loginState.value = LoginState.Error(msg)
             }
         }
     }
 
     private fun startSync() {
         viewModelScope.launch {
-            _syncProgress.update { it.copy(countdown = 15) }
-            
-            // 1. Run sync
-            xtreamRepository.syncCategories()
-            xtreamRepository.syncAllStreams(
-                onLiveProgress = { count -> _syncProgress.update { it.copy(liveCount = count) } },
-                onMovieProgress = { count -> _syncProgress.update { it.copy(movieCount = count) } },
-                onSeriesProgress = { count -> _syncProgress.update { it.copy(seriesCount = count) } }
+            val syncStartTime = System.currentTimeMillis()
+            _syncProgress.value = SyncProgress(
+                stage = SyncStage.CATEGORIES,
+                statusMessage = application.getString(R.string.sync_init_categories),
+                progressPercent = 0.08f,
+                elapsedSeconds = 0
             )
-            
-            // 2. Dynamic Finalization: If sync was fast, don't make user wait the full 15s
-            // We show a quick "Finishing" countdown
-            for (i in 3 downTo 0) {
-                _syncProgress.update { it.copy(countdown = i) }
-                delay(400)
-            }
-            
-            _loginState.value = LoginState.Success
-            preferenceRepository.setLastSyncTimestamp(System.currentTimeMillis())
-        }
-        
-        // Background countdown just to keep the UI number ticking if sync is slow
-        viewModelScope.launch {
-            while (_loginState.value is LoginState.Loading && _syncProgress.value.countdown > 3) {
-                delay(1000)
-                _syncProgress.update { 
-                    if (it.countdown > 3) it.copy(countdown = it.countdown - 1) else it 
+
+            // Timer ticker job: tracks actual elapsed seconds dynamically
+            val timerJob = viewModelScope.launch {
+                while (_loginState.value is LoginState.Loading) {
+                    delay(1000)
+                    val elapsed = ((System.currentTimeMillis() - syncStartTime) / 1000).toInt()
+                    _syncProgress.update { current ->
+                        current.copy(elapsedSeconds = elapsed)
+                    }
                 }
+            }
+
+            try {
+                // 1. Sync categories
+                _syncProgress.update { it.copy(
+                    stage = SyncStage.CATEGORIES,
+                    statusMessage = application.getString(R.string.sync_loading_categories),
+                    progressPercent = 0.15f
+                )}
+                xtreamRepository.syncCategories()
+                _syncProgress.update { it.copy(progressPercent = 0.22f) }
+
+                // 2. Sync Live Streams
+                _syncProgress.update { it.copy(
+                    stage = SyncStage.LIVE_CHANNELS,
+                    statusMessage = application.getString(R.string.sync_live_channels),
+                    progressPercent = 0.28f
+                )}
+                
+                // 3. Sync all streams with real progress updates
+                xtreamRepository.syncAllStreams(
+                    onLiveProgress = { count ->
+                        _syncProgress.update { cur ->
+                            val dynamicPct = (0.28f + (count.toFloat() / (count + 300).coerceAtLeast(1)) * 0.27f).coerceIn(0.28f, 0.55f)
+                            cur.copy(
+                                stage = SyncStage.LIVE_CHANNELS,
+                                statusMessage = application.getString(R.string.sync_live_channels),
+                                liveCount = count,
+                                progressPercent = maxOf(cur.progressPercent, dynamicPct)
+                            )
+                        }
+                    },
+                    onMovieProgress = { count ->
+                        _syncProgress.update { cur ->
+                            val dynamicPct = (0.55f + (count.toFloat() / (count + 300).coerceAtLeast(1)) * 0.25f).coerceIn(0.55f, 0.80f)
+                            cur.copy(
+                                stage = SyncStage.MOVIES,
+                                statusMessage = application.getString(R.string.sync_movies_vod),
+                                movieCount = count,
+                                progressPercent = maxOf(cur.progressPercent, dynamicPct)
+                            )
+                        }
+                    },
+                    onSeriesProgress = { count ->
+                        _syncProgress.update { cur ->
+                            val dynamicPct = (0.80f + (count.toFloat() / (count + 200).coerceAtLeast(1)) * 0.16f).coerceIn(0.80f, 0.96f)
+                            cur.copy(
+                                stage = SyncStage.SERIES,
+                                statusMessage = application.getString(R.string.sync_series_episodes),
+                                seriesCount = count,
+                                progressPercent = maxOf(cur.progressPercent, dynamicPct)
+                            )
+                        }
+                    }
+                )
+
+                // 4. Finalizing
+                _syncProgress.update { it.copy(
+                    stage = SyncStage.FINALIZING,
+                    statusMessage = application.getString(R.string.sync_done_preparing),
+                    progressPercent = 1.0f
+                )}
+                delay(700)
+
+                _syncProgress.update { it.copy(stage = SyncStage.COMPLETED) }
+                _loginState.value = LoginState.Success
+                preferenceRepository.setLastSyncTimestamp(System.currentTimeMillis())
+            } catch (e: Exception) {
+                Log.e(TAG, "Sync error: ${e.message}", e)
+                FirebaseCrashlytics.getInstance().recordException(e)
+                _loginState.value = LoginState.Success
+            } finally {
+                timerJob.cancel()
             }
         }
     }
@@ -138,10 +217,24 @@ class LoginViewModel @Inject constructor(
     }
 }
 
+enum class SyncStage {
+    IDLE,
+    CATEGORIES,
+    LIVE_CHANNELS,
+    MOVIES,
+    SERIES,
+    FINALIZING,
+    COMPLETED
+}
+
 data class SyncProgress(
+    val stage: SyncStage = SyncStage.IDLE,
     val liveCount: Int = 0,
     val movieCount: Int = 0,
     val seriesCount: Int = 0,
+    val progressPercent: Float = 0f,
+    val elapsedSeconds: Int = 0,
+    val statusMessage: String = "",
     val countdown: Int = -1
 )
 

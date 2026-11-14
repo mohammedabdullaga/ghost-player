@@ -384,13 +384,13 @@ fun TvMovieScreen(
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
                             NeonPrimaryTvButton(
-                                text = "تشغيل الآن",
+                                text = stringResource(R.string.action_play_now),
                                 icon = Icons.Default.PlayArrow,
                                 onClick = { onMovieClick(hero.movie) }
                             )
 
                             com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton(
-                                text = "المزيد من التفاصيل",
+                                text = stringResource(R.string.action_more_details),
                                 icon = Icons.Default.Info,
                                 onClick = { onMovieClick(hero.movie) }
                             )
@@ -399,7 +399,6 @@ fun TvMovieScreen(
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
-            // ITEM 3: MOVIE CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" POPUP BUTTON)
             if (movieCategories.isNotEmpty()) {
                 item {
                     Top10MovieCategoriesRow(
@@ -411,11 +410,10 @@ fun TvMovieScreen(
                 }
             }
 
-            // ITEM 4: ROW 1 - "أضيف حديثاً (أفلام)"
             if (recentlyAdded.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "أضيف حديثاً (أفلام)"
+                        title = stringResource(R.string.home_recently_added_movies)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -432,11 +430,10 @@ fun TvMovieScreen(
                 }
             }
 
-            // ITEM 5: "متابعة المشاهدة" (CONTINUE WATCHING MOVIES)
             if (continueWatching.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "متابعة المشاهدة"
+                        title = stringResource(R.string.home_continue_watching)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -453,11 +450,10 @@ fun TvMovieScreen(
                 }
             }
 
-            // ITEM 5: ROW 2 - "الأفلام الأكثر تقييماً"
             if (topRated.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "الأفلام الأكثر تقييماً"
+                        title = stringResource(R.string.home_top_rated_movies)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -484,10 +480,20 @@ fun TvMovieScreen(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
                         ) {
-                            itemsIndexed(categoryRow.items, key = { _, m -> m.id }) { _, movie ->
+                            val itemsToShow = categoryRow.items.take(30)
+                            itemsIndexed(itemsToShow, key = { _, m -> m.id }) { _, movie ->
                                 MoviePosterCard(
                                     movie = movie,
                                     onClick = { onMovieClick(movie) }
+                                )
+                            }
+                            item {
+                                TvSeeMorePosterCard(
+                                    title = stringResource(R.string.action_see_more),
+                                    subtitle = categoryRow.categoryName,
+                                    onClick = {
+                                        onCategoryClick(categoryRow.categoryId, categoryRow.categoryName)
+                                    }
                                 )
                             }
                         }
@@ -555,13 +561,13 @@ private fun MovieCategoriesPopupDialog(
                 ) {
                     Column {
                         Text(
-                            text = "جميع باقات الأفلام",
+                            text = stringResource(R.string.home_all_movie_categories),
                             color = Color.White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${categories.size} باقة متاحة",
+                            text = stringResource(R.string.home_categories_available, categories.size),
                             color = MovieTheme.TextMuted,
                             fontSize = 12.sp
                         )
@@ -602,7 +608,9 @@ private fun MovieCategoriesPopupDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
-                        val count = categoryCounts[category.categoryId] ?: 0
+                        val count = categoryCounts[category.categoryId]
+                            ?: categoryCounts[category.categoryId.trim()]
+                            ?: viewModel.getCategoryCount(category.categoryId)
                         val modifier = if (index == 0) Modifier.focusRequester(initialRequester) else Modifier
 
                         MovieCategoryLineItem(
@@ -680,7 +688,7 @@ private fun MovieCategoryLineItem(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = "$movieCount فيلم",
+                        text = stringResource(R.string.home_movie_count, movieCount),
                         color = if (isFocused) Color.Black else MovieTheme.TextMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -691,10 +699,6 @@ private fun MovieCategoryLineItem(
         }
     }
 }
-
-// ============================================================================
-// MOVIE CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" BUTTON)
-// ============================================================================
 
 @Composable
 private fun Top10MovieCategoriesRow(
@@ -707,15 +711,21 @@ private fun Top10MovieCategoriesRow(
     val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
 
     TvContentRowSection(
-        title = "باقات الأفلام"
+        title = stringResource(R.string.home_movie_categories)
     ) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 54.dp, end = 54.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            item {
+                ShowAllCategoriesButton(onClick = onShowAllClick)
+            }
+
             itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
-                val count = categoryCounts[category.categoryId] ?: 0
+                val count = categoryCounts[category.categoryId]
+                    ?: categoryCounts[category.categoryId.trim()]
+                    ?: viewModel.getCategoryCount(category.categoryId)
 
                 NeonCategoryChip(
                     categoryName = category.categoryName,
@@ -725,11 +735,6 @@ private fun Top10MovieCategoriesRow(
                         onCategoryClick(category.categoryId, category.categoryName)
                     }
                 )
-            }
-
-            // "عرض الكل ▶" (Show All) Action Button
-            item {
-                ShowAllCategoriesButton(onClick = onShowAllClick)
             }
         }
     }
@@ -756,12 +761,12 @@ private fun ShowAllCategoriesButton(onClick: () -> Unit) {
             },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) MovieTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
+            containerColor = if (isFocused) MovieTheme.PrimaryTeal else Color(0x3300E5FF),
             focusedContainerColor = MovieTheme.PrimaryTeal
         ),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-            border = Border(BorderStroke(1.dp, MovieTheme.PrimaryTeal.copy(alpha = 0.6f)))
+            border = Border(BorderStroke(1.5.dp, MovieTheme.PrimaryTeal))
         )
     ) {
         Row(
@@ -772,7 +777,7 @@ private fun ShowAllCategoriesButton(onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "عرض الكل",
+                text = stringResource(R.string.action_show_all),
                 color = if (isFocused) Color.Black else Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
@@ -1172,23 +1177,13 @@ private fun MoviePosterCard(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
-            if (qualityTag != null) {
-                Surface(
-                    color = Color(0xFFFF6D00),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = qualityTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    )
-                }
-            }
+            // 4K Ultra HD Badge / Quality Tag on top-start
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 5.dp, top = 5.dp)
+            )
 
             if (movie.rating > 0) {
                 Surface(
@@ -1213,33 +1208,20 @@ private fun MoviePosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26)),
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(
+                        start = if (languageTag != null) 34.dp else 6.dp,
+                        end = 6.dp,
+                        top = 3.dp,
+                        bottom = 3.dp
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                if (languageTag != null) {
-                    Surface(
-                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Text(
                     text = cleanTitle,
                     color = if (isFocused) Color(0xFF080B10) else Color.White,
@@ -1248,9 +1230,138 @@ private fun MoviePosterCard(
                     lineHeight = 15.sp,
                     maxLines = if (isFocused) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                 )
             }
+
+            // Static Language Tag anchored to bottom-start corner with inverted curvature
+            if (languageTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = languageTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSeeMorePosterCard(
+    title: String? = null,
+    subtitle: String? = null,
+    onClick: () -> Unit
+) {
+    val displayTitle = title ?: stringResource(R.string.action_see_more)
+    val displaySubtitle = subtitle ?: stringResource(R.string.action_browse_all)
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
+        label = "seeMorePosterScale"
+    )
+
+    Column(
+        modifier = Modifier
+            .width(146.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = MovieTheme.PrimaryTeal,
+                            spotColor = MovieTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = MovieTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = MovieTheme.PrimaryTeal.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isFocused) Brush.verticalGradient(
+                    listOf(MovieTheme.PrimaryTeal.copy(alpha = 0.25f), Color(0xFF131822))
+                ) else Brush.verticalGradient(
+                    listOf(Color(0xFF1A2230), Color(0xFF111620))
+                )
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = if (isFocused) MovieTheme.PrimaryTeal else MovieTheme.PrimaryTeal.copy(alpha = 0.18f),
+                    shape = CircleShape,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = displayTitle,
+                            tint = if (isFocused) Color.Black else MovieTheme.PrimaryTeal,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = displayTitle,
+                    color = if (isFocused) MovieTheme.PrimaryTeal else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .background(
+                    if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = displaySubtitle,
+                color = if (isFocused) Color(0xFF080B10) else MovieTheme.TextMuted,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
         }
     }
 }
@@ -1328,23 +1439,13 @@ private fun MovieContinueWatchingCard(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
-            if (qualityTag != null) {
-                Surface(
-                    color = Color(0xFFFF6D00),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = qualityTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    )
-                }
-            }
+            // 4K Ultra HD Badge / Quality Tag on top-start
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 5.dp, top = 5.dp)
+            )
 
             Box(
                 modifier = Modifier
@@ -1379,33 +1480,20 @@ private fun MovieContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26)),
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(
+                        start = if (languageTag != null) 34.dp else 6.dp,
+                        end = 6.dp,
+                        top = 3.dp,
+                        bottom = 3.dp
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                if (languageTag != null) {
-                    Surface(
-                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Text(
                     text = cleanTitle,
                     color = if (isFocused) Color(0xFF080B10) else Color.White,
@@ -1414,8 +1502,26 @@ private fun MovieContinueWatchingCard(
                     lineHeight = 15.sp,
                     maxLines = if (isFocused) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                 )
+            }
+
+            // Static Language Tag anchored to bottom-start corner with inverted curvature
+            if (languageTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = languageTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }

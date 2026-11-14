@@ -66,6 +66,20 @@ import com.eliteprime.app.ui.tv.screens.TvLiteHubScreen
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import io.objectbox.BoxStore
+import com.eliteprime.app.data.local.entity.Episode
+import com.eliteprime.app.data.local.entity.Episode_
+import com.eliteprime.app.data.local.entity.PlaybackHistory
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface AppNavigationEntryPoint {
+    fun boxStore(): BoxStore
+}
 
 @Composable
 fun AppNavigation(
@@ -118,6 +132,39 @@ fun AppNavigation(
     }
 
     val context = LocalContext.current
+
+    val onResumeHistoryItem: (PlaybackHistory) -> Unit = { history ->
+        globalPlayerState.hide()
+        playerEngine.stop()
+        val cleanName = history.name.ifBlank { if (history.type == "movie") "Movie" else "Series" }
+        if (history.type == "movie") {
+            navController.navigate("player/${history.streamId}/movie/${Uri.encode(cleanName)}")
+        } else {
+            // Series: Smart continue watching
+            // Immediately open episode in player, but backstack takes user to series details
+            var targetSeriesId = history.seriesId ?: 0L
+            if (targetSeriesId == 0L) {
+                val boxStore = runCatching {
+                    EntryPointAccessors.fromApplication(context.applicationContext, AppNavigationEntryPoint::class.java).boxStore()
+                }.getOrNull()
+                if (boxStore != null) {
+                    val epBox = boxStore.boxFor(Episode::class.java)
+                    val ep = runCatching { epBox.get(history.streamId) }.getOrNull()
+                        ?: runCatching {
+                            epBox.query().equal(Episode_.streamId, history.streamId).build().use { it.findFirst() }
+                        }.getOrNull()
+                    if (ep != null && ep.seriesId != 0L) {
+                        targetSeriesId = ep.seriesId
+                    }
+                }
+            }
+            if (targetSeriesId == 0L) {
+                targetSeriesId = history.streamId
+            }
+            navController.navigate("series_details/$targetSeriesId")
+            navController.navigate("player/${history.streamId}/series/${Uri.encode(cleanName)}")
+        }
+    }
     val activity = context as? Activity
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -163,7 +210,11 @@ fun AppNavigation(
                 onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
                 onNavigateToContinueWatching = { navController.navigate("my_area?tab=continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
-                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onCategoryClick = { catId, catName, type ->
+                    navController.navigate("vod_category_detail/$type/$catId/${Uri.encode(catName)}")
+                },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
         composable("trending") {
@@ -203,7 +254,8 @@ fun AppNavigation(
                 },
                 onCategoryClick = { catId, catName ->
                     navController.navigate("vod_category_detail/movie/$catId/${Uri.encode(catName)}")
-                }
+                },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
         composable("series") {
@@ -220,7 +272,8 @@ fun AppNavigation(
                 },
                 onCategoryClick = { catId, catName ->
                     navController.navigate("vod_category_detail/series/$catId/${Uri.encode(catName)}")
-                }
+                },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
         composable(
@@ -303,7 +356,8 @@ fun AppNavigation(
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = {},
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
-                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
         composable("my_area") {
@@ -321,7 +375,8 @@ fun AppNavigation(
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = {},
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
-                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
         composable("favorites") {
@@ -339,7 +394,8 @@ fun AppNavigation(
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = {},
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
-                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
         composable(
@@ -414,7 +470,8 @@ fun AppNavigation(
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = {},
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
-                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
         composable("settings") {
@@ -455,8 +512,11 @@ fun AppNavigation(
     }
 
     val hideTopBar = currentRoute == "live" || 
+        currentRoute == "settings" ||
         currentRoute == "search" || 
         currentRoute == "favorites" || 
+        currentRoute == "continue_watching" ||
+        currentRoute?.startsWith("my_area") == true ||
         currentRoute == "downloads" || 
         currentRoute?.startsWith("movie_details") == true || 
         currentRoute?.startsWith("series_details") == true ||

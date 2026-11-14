@@ -35,6 +35,11 @@ import kotlinx.coroutines.withContext
 import java.util.Collections
 import javax.inject.Inject
 
+enum class LiveSearchScope {
+    CURRENT_CATEGORY,
+    ALL_CHANNELS
+}
+
 @HiltViewModel
 class LiveViewModel @Inject constructor(
     private val boxStore: BoxStore,
@@ -129,6 +134,7 @@ class LiveViewModel @Inject constructor(
     }
 
     private val _reorderCategories = MutableStateFlow<List<Category>>(emptyList())
+    val reorderCategories: StateFlow<List<Category>> = _reorderCategories.asStateFlow()
     private val _reorderChannels = MutableStateFlow<List<LiveStream>>(emptyList())
 
     // True lazy: counts are loaded per-category only when item scrolls into view
@@ -222,13 +228,29 @@ class LiveViewModel @Inject constructor(
         }
     }
 
+    private val _searchScope = MutableStateFlow(LiveSearchScope.CURRENT_CATEGORY)
+    val searchScope: StateFlow<LiveSearchScope> = _searchScope.asStateFlow()
+
+    fun setSearchScope(scope: LiveSearchScope) {
+        _searchScope.value = scope
+    }
+
+    fun toggleSearchScope() {
+        _searchScope.value = if (_searchScope.value == LiveSearchScope.CURRENT_CATEGORY) {
+            LiveSearchScope.ALL_CHANNELS
+        } else {
+            LiveSearchScope.CURRENT_CATEGORY
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val filteredChannelsFlow = combine(
         _selectedCategoryId,
         debouncedSearchQuery,
+        _searchScope,
         categoriesFlow,
         _channelRefreshTrigger
-    ) { selectedId, query, allCategories, _ ->
+    ) { selectedId, query, scope, allCategories, _ ->
         val currentId = selectedId 
             ?: allCategories.find { it.id == CAT_ID_FAVORITES }?.id 
             ?: allCategories.firstOrNull()?.id
@@ -238,12 +260,53 @@ class LiveViewModel @Inject constructor(
         try {
             if (query.isNotEmpty()) {
                 runCatching {
-                    liveBox.query()
-                        .equal(LiveStream_.isHidden, false)
-                        .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
-                        .order(LiveStream_.order)
-                        .build()
-                        .use { it.find() }
+                    if (scope == LiveSearchScope.ALL_CHANNELS) {
+                        liveBox.query()
+                            .equal(LiveStream_.isHidden, false)
+                            .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
+                            .order(LiveStream_.order)
+                            .build()
+                            .use { it.find() }
+                    } else {
+                        when (currentId) {
+                            CAT_ID_FAVORITES -> {
+                                liveBox.query()
+                                    .equal(LiveStream_.isHidden, false)
+                                    .equal(LiveStream_.isFavorite, true)
+                                    .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
+                                    .order(LiveStream_.order)
+                                    .build().use { it.find() }
+                            }
+                            CAT_ID_RECENT -> {
+                                liveBox.query()
+                                    .equal(LiveStream_.isHidden, false)
+                                    .greater(LiveStream_.lastWatchedAt, 0L)
+                                    .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
+                                    .orderDesc(LiveStream_.lastWatchedAt)
+                                    .build()
+                                    .use { it.find(0, 100) }
+                            }
+                            else -> {
+                                if (currentId >= 1000000) {
+                                    val realGroupId = currentId - 1000000
+                                    val memberships = groupMembershipBox.query()
+                                        .equal(GroupMembership_.groupId, realGroupId)
+                                        .order(GroupMembership_.order)
+                                        .build().use { it.find() }
+                                    val streamIds = memberships.map { it.streamId }
+                                    liveBox.get(streamIds).filterNotNull()
+                                        .filter { !it.isHidden && it.name.contains(query, ignoreCase = true) }
+                                } else {
+                                    liveBox.query()
+                                        .equal(LiveStream_.isHidden, false)
+                                        .equal(LiveStream_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
+                                        .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
+                                        .order(LiveStream_.order)
+                                        .build().use { it.find() }
+                                }
+                            }
+                        }
+                    }
                 }.getOrDefault(emptyList())
             } else {
                 runCatching {
@@ -304,13 +367,13 @@ class LiveViewModel @Inject constructor(
         _selectedCategoryId,
         filteredChannelsFlow,
         _categoryCounts,
-        combine(_isReorderMode, _reorderCategories, _isChannelReorderMode, _reorderChannels) { a, b, c, d -> Quad(a, b, c, d) }
-    ) { allCategories, selectedId, channels, counts, quad ->
+        combine(_isReorderMode, _reorderCategories, _isChannelReorderMode, _reorderChannels, _searchScope) { a, b, c, d, e -> Quint(a, b, c, d, e) }
+    ) { allCategories, selectedId, channels, counts, quint ->
         if (channels.isNotEmpty() && browsingTrace != null) {
             browsingTrace?.stop()
             browsingTrace = null
         }
-        val (reorderMode, reorderList, channelReorderMode, channelReorderList) = quad
+        val (reorderMode, reorderList, channelReorderMode, channelReorderList, scope) = quint
         
         val categories = if (reorderMode) reorderList else allCategories
         val currentId = selectedId 
@@ -327,7 +390,8 @@ class LiveViewModel @Inject constructor(
             filteredChannels = if (channelReorderMode) channelReorderList else (if (reorderMode) emptyList() else channels),
             isLoading = false,
             isCategoryReorderMode = reorderMode,
-            isChannelReorderMode = channelReorderMode
+            isChannelReorderMode = channelReorderMode,
+            searchScope = scope
         )
     }
     .flowOn(Dispatchers.Default)
@@ -455,7 +519,25 @@ class LiveViewModel @Inject constructor(
             .equal(LiveStream_.isHidden, false)
             .order(LiveStream_.order)
             .build().use { it.find() }
-        cats.map { cat ->
+
+        val favoriteStreams = allStreams.filter { it.isFavorite }
+        val favCategory = LiveCategory(
+            id = "favorites",
+            name = application.getString(R.string.nav_favorites),
+            channelCount = favoriteStreams.size,
+            channels = favoriteStreams.mapIndexed { idx, ch ->
+                ChannelItem(
+                    id = ch.id.toString(),
+                    channelNumber = (idx + 1).toString(),
+                    name = ch.name,
+                    quality = if (ch.name.contains("4K", ignoreCase = true)) "4K UHD" else "FHD",
+                    logoUrl = ch.streamIcon,
+                    isFavorite = true
+                )
+            }
+        )
+
+        val regularCategories = cats.map { cat ->
             val catStreams = allStreams
                 .filter { it.remoteCategoryId.equals(cat.categoryId, ignoreCase = true) }
                 .sortedBy { it.order }
@@ -469,11 +551,14 @@ class LiveViewModel @Inject constructor(
                         channelNumber = (idx + 1).toString(),
                         name = ch.name,
                         quality = if (ch.name.contains("4K", ignoreCase = true)) "4K UHD" else "FHD",
-                        logoUrl = ch.streamIcon
+                        logoUrl = ch.streamIcon,
+                        isFavorite = ch.isFavorite
                     )
                 }
             )
         }.filter { it.channels.isNotEmpty() }
+
+        listOf(favCategory) + regularCategories
     }
 
     fun getLiveStream(streamId: Long): LiveStream? = liveBox.get(streamId)
@@ -567,9 +652,8 @@ class LiveViewModel @Inject constructor(
     fun toggleAspectRatio() {
         val nextMode = when (globalPlayerState.resizeMode.value) {
             PlayerSurfaceResizeMode.FIT -> PlayerSurfaceResizeMode.FILL
-            PlayerSurfaceResizeMode.FILL -> PlayerSurfaceResizeMode.ZOOM
-            PlayerSurfaceResizeMode.ZOOM -> PlayerSurfaceResizeMode.MATCH_PARENT
-            PlayerSurfaceResizeMode.MATCH_PARENT -> PlayerSurfaceResizeMode.FIT
+            PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> PlayerSurfaceResizeMode.ZOOM
+            PlayerSurfaceResizeMode.ZOOM -> PlayerSurfaceResizeMode.FIT
         }
         globalPlayerState.updateResizeMode(nextMode)
     }
@@ -670,12 +754,28 @@ class LiveViewModel @Inject constructor(
     }
 
     fun enterCategoryReorderMode() {
-        _reorderCategories.value = uiState.value.categories
+        val providerCats = categoryBox.query()
+            .equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE)
+            .order(Category_.order)
+            .build().find()
+        val customGroups = customGroupBox.query()
+            .equal(com.eliteprime.app.data.local.entity.CustomGroup_.groupType, "live", StringOrder.CASE_INSENSITIVE)
+            .order(com.eliteprime.app.data.local.entity.CustomGroup_.groupOrder)
+            .build().find()
+        val virtualCats = listOf(
+            Category(id = CAT_ID_FAVORITES, categoryName = application.getString(R.string.nav_favorites), isVirtual = true),
+            Category(id = CAT_ID_RECENT, categoryName = application.getString(R.string.nav_recent), isVirtual = true)
+        )
+        val customGroupCats = customGroups.map { cg ->
+            Category(id = cg.id + 1000000, categoryName = cg.name, isVirtual = true, order = cg.groupOrder)
+        }
+        _reorderCategories.value = (virtualCats + customGroupCats + providerCats).sortedBy { it.order }
         _isReorderMode.value = true
         _selectedReorderCategoryIds.value = emptySet()
     }
 
     fun exitCategoryReorderMode() {
+        _reorderCategories.value = emptyList()
         _isReorderMode.value = false
         _selectedReorderCategoryIds.value = emptySet()
     }
@@ -684,6 +784,40 @@ class LiveViewModel @Inject constructor(
         _selectedReorderCategoryIds.update { current ->
             if (current.contains(categoryId)) current - categoryId
             else current + categoryId
+        }
+    }
+
+    fun selectAllReorderCategories() {
+        _selectedReorderCategoryIds.value = _reorderCategories.value
+            .filter { !it.isVirtual }
+            .map { it.id }
+            .toSet()
+    }
+
+    fun clearReorderSelection() {
+        _selectedReorderCategoryIds.value = emptySet()
+    }
+
+    fun toggleHideSelectedCategories() {
+        val selectedIds = _selectedReorderCategoryIds.value
+        if (selectedIds.isEmpty()) return
+
+        val list = _reorderCategories.value.map { cat ->
+            if (cat.id in selectedIds && !cat.isVirtual && cat.id < 1000000) {
+                cat.copy(isHidden = !cat.isHidden)
+            } else cat
+        }
+        _reorderCategories.value = list
+    }
+
+    fun toggleCategoryHidden(category: Category) {
+        if (category.isVirtual || category.id >= 1000000) return
+        val list = _reorderCategories.value.toMutableList()
+        val index = list.indexOfFirst { it.id == category.id }
+        if (index >= 0) {
+            val item = list[index]
+            list[index] = item.copy(isHidden = !item.isHidden)
+            _reorderCategories.value = list
         }
     }
 
@@ -760,6 +894,26 @@ class LiveViewModel @Inject constructor(
         }
     }
 
+    fun moveCategoryToTop(category: Category) {
+        val list = _reorderCategories.value.toMutableList()
+        val index = list.indexOfFirst { it.id == category.id }
+        if (index > 2) {
+            val item = list.removeAt(index)
+            list.add(2, item)
+            _reorderCategories.value = list
+        }
+    }
+
+    fun moveCategoryToBottom(category: Category) {
+        val list = _reorderCategories.value.toMutableList()
+        val index = list.indexOfFirst { it.id == category.id }
+        if (index >= 2 && index < list.size - 1) {
+            val item = list.removeAt(index)
+            list.add(item)
+            _reorderCategories.value = list
+        }
+    }
+
     fun saveCategoryOrder() {
         val list = _reorderCategories.value
         boxStore.runInTx {
@@ -776,7 +930,9 @@ class LiveViewModel @Inject constructor(
                 }
             }
         }
+        _reorderCategories.value = emptyList()
         _isReorderMode.value = false
+        _selectedReorderCategoryIds.value = emptySet()
     }
 
     // --- CHANNEL REORDER LOGIC ---
@@ -863,7 +1019,9 @@ data class LiveUiState(
     val filteredChannels: List<LiveStream> = emptyList(),
     val isLoading: Boolean = true,
     val isCategoryReorderMode: Boolean = false,
-    val isChannelReorderMode: Boolean = false
+    val isChannelReorderMode: Boolean = false,
+    val searchScope: LiveSearchScope = LiveSearchScope.CURRENT_CATEGORY
 )
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+private data class Quint<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)

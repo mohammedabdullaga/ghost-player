@@ -153,10 +153,11 @@ fun DownloadsScreen(
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = "${uiState.allCount} عنصر",
+                                        text = stringResource(R.string.items_count, uiState.allCount),
                                         color = cyanAccent,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -465,7 +466,7 @@ private fun MobileDownloadCard(
                     ) {
                         Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("تشغيل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_play), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                 }

@@ -106,7 +106,7 @@ fun MobilePlayerControls(
             delay(250)
             try {
                 if (contentType == PlayerContentType.LIVE_TV) {
-                    audioSyncFocusRequester.requestFocus()
+                    liveChannelSwitchFocusRequester.requestFocus()
                 } else {
                     playPauseFocusRequester.requestFocus()
                 }
@@ -297,7 +297,9 @@ fun MobilePlayerControls(
                                     contentDescription = stringResource(R.string.player_diagnostics),
                                     onClick = onToggleDiagnostics,
                                     onInteraction = onInteraction,
-                                    modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
+                                    modifier = Modifier
+                                        .focusRequester(audioSyncFocusRequester)
+                                        .focusProperties { down = bottomTargetFocusRequester }
                                 )
                                 if (audioTrackCount > 0) {
                                     PlayerTopIconButton(
@@ -309,15 +311,7 @@ fun MobilePlayerControls(
                                         modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                     )
                                 }
-                                PlayerTopIconButton(
-                                    icon = Icons.Default.Tune,
-                                    contentDescription = stringResource(R.string.player_audio_sync),
-                                    onClick = onOpenAudioSync,
-                                    onInteraction = onInteraction,
-                                    modifier = Modifier
-                                        .focusRequester(audioSyncFocusRequester)
-                                        .focusProperties { down = bottomTargetFocusRequester }
-                                )
+                                // Timeshift button hidden per user request (logic preserved)
                                 if (subtitleTrackCount > 0) {
                                     PlayerTopIconButton(
                                         icon = Icons.Default.Subtitles,
@@ -690,7 +684,7 @@ private fun ModernLiveBadge() {
                     .background(Color(0xFFFF1744).copy(alpha = alpha))
             )
             Text(
-                text = "مباشر",
+                text = stringResource(R.string.badge_live),
                 color = Color(0xFFFF5252),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
@@ -751,6 +745,13 @@ private fun PlayerAspectRatioChip(
     modifier: Modifier = Modifier
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
+    val localizedLabel = when (label.lowercase()) {
+        "fit" -> stringResource(R.string.player_aspect_fit)
+        "fill", "stretch" -> stringResource(R.string.player_aspect_fill)
+        "zoom" -> stringResource(R.string.player_aspect_zoom)
+        else -> label
+    }
+
     if (isTv) {
         var isFocused by remember { mutableStateOf(false) }
         TvSurface(
@@ -773,7 +774,7 @@ private fun PlayerAspectRatioChip(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(Icons.Default.AspectRatio, contentDescription = null, tint = if (isFocused) Color.Black else Color.White, modifier = Modifier.size(16.dp))
-                Text(label, color = if (isFocused) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(localizedLabel, color = if (isFocused) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     } else {
@@ -790,7 +791,7 @@ private fun PlayerAspectRatioChip(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
-                Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(localizedLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

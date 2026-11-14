@@ -8,13 +8,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.eliteprime.app.R
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.util.isTelevisionDevice
@@ -55,36 +59,38 @@ fun PlayerTrackSelectionDialog(
     val syncFocusRequester = remember { FocusRequester() }
     
     val isAnyTrackSelected = remember(tracks) { tracks.any { it.isSelected && it.id != "none" } }
+    var currentTab by remember { mutableStateOf(0) } // 0 = Tracks, 1 = Subtitle Sync
 
     LaunchedEffect(Unit) {
         if (isTv) {
             delay(200)
             try {
-                if (showSyncController && isAnyTrackSelected) {
-                    syncFocusRequester.requestFocus()
-                } else {
-                    initialFocusRequester.requestFocus()
-                }
+                initialFocusRequester.requestFocus()
             } catch (_: Exception) {}
         }
     }
 
-    Dialog(onDismissRequest = onDismissRequest) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 440.dp)
-                .fillMaxWidth()
-                .wrapContentHeight(),
+                .widthIn(min = 300.dp, max = 460.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 520.dp),
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF0C101B),
             border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.4f)),
             tonalElevation = 24.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Header with Icon & Title
+                // Header with Icon & Title & Close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -92,11 +98,11 @@ fun PlayerTrackSelectionDialog(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(40.dp)
                                 .background(Color(0xFF00E5FF).copy(alpha = 0.15f), CircleShape)
                                 .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), CircleShape),
                             contentAlignment = Alignment.Center
@@ -105,13 +111,13 @@ fun PlayerTrackSelectionDialog(
                                 imageVector = icon,
                                 contentDescription = null,
                                 tint = Color(0xFF00E5FF),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Text(
                             text = title,
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         )
@@ -120,7 +126,7 @@ fun PlayerTrackSelectionDialog(
                     IconButton(
                         onClick = onDismissRequest,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .background(Color.White.copy(alpha = 0.08f), CircleShape)
                     ) {
                         Icon(
@@ -134,34 +140,179 @@ fun PlayerTrackSelectionDialog(
 
                 HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
 
+                // Optional Tabs when Sync controller is available (Subtitles)
                 if (showSyncController) {
-                    SubtitleSyncController(
-                        currentDelayMs = currentDelayMs,
-                        isEnabled = isAnyTrackSelected,
-                        onAdjustDelay = onAdjustDelay,
-                        onResetDelay = onResetDelay,
-                        focusRequester = syncFocusRequester
-                    )
-                    HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF131824))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Tracks Tab
+                        Surface(
+                            onClick = { currentTab = 0 },
+                            modifier = Modifier.weight(1f).height(36.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (currentTab == 0) Color(0xFF00E5FF) else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Subtitles,
+                                    contentDescription = null,
+                                    tint = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.player_subs_tracks),
+                                    color = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        // Sync Tab
+                        Surface(
+                            onClick = { currentTab = 1 },
+                            modifier = Modifier.weight(1f).height(36.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (currentTab == 1) Color(0xFF00E5FF) else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Sync,
+                                    contentDescription = null,
+                                    tint = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.player_subs_sync) + if (currentDelayMs != 0L) " (${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms)" else "",
+                                    color = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Track Options List
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Main Content Area with Bounded Weight & Smooth Scrolling
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .weight(1f, fill = false)
                 ) {
-                    items(tracks) { track ->
-                        val isFirst = tracks.firstOrNull() == track
-                        TrackItem(
-                            track = track,
-                            modifier = if (isFirst) Modifier.focusRequester(initialFocusRequester) else Modifier,
-                            onClick = {
-                                onTrackSelected(track)
-                                onDismissRequest()
+                    if (currentTab == 0 || !showSyncController) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 280.dp)
+                            ) {
+                                items(tracks) { track ->
+                                    val isFirst = tracks.firstOrNull() == track
+                                    TrackItem(
+                                        track = track,
+                                        modifier = if (isFirst) Modifier.focusRequester(initialFocusRequester) else Modifier,
+                                        onClick = {
+                                            onTrackSelected(track)
+                                            onDismissRequest()
+                                        }
+                                    )
+                                }
                             }
-                        )
+
+                            // Quick link to sync if subtitles are active
+                            if (showSyncController && isAnyTrackSelected) {
+                                Surface(
+                                    onClick = { currentTab = 1 },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF131824),
+                                    border = BorderStroke(1.dp, Color(0x3300E5FF)),
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Sync,
+                                                contentDescription = null,
+                                                tint = Color(0xFF00E5FF),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                stringResource(R.string.player_subs_sync),
+                                                color = Color(0xFF00E5FF),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Text(
+                                            text = "${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms  ›",
+                                            color = Color.White.copy(alpha = 0.7f),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Subtitle Sync Controller tab
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SubtitleSyncController(
+                                currentDelayMs = currentDelayMs,
+                                isEnabled = isAnyTrackSelected,
+                                onAdjustDelay = onAdjustDelay,
+                                onResetDelay = onResetDelay,
+                                focusRequester = syncFocusRequester
+                            )
+
+                            if (!isAnyTrackSelected) {
+                                Surface(
+                                    color = Color(0x1AEF5350),
+                                    border = BorderStroke(1.dp, Color(0x40EF5350)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.subs_select_first_sync),
+                                        color = Color(0xFFEF5350),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -175,7 +326,7 @@ fun PlayerTrackSelectionDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(42.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.generic_close).uppercase(),
@@ -199,61 +350,53 @@ private fun SubtitleSyncController(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (isEnabled) 1f else 0.4f),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .alpha(if (isEnabled) 1f else 0.45f),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Label
-        Text(
-            text = "SUBTITLE SYNC",
-            color = if (isEnabled) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.4f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp
-        )
-
         // Centered Counter Card
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = Color(0xFF131824),
             border = BorderStroke(1.5.dp, if (currentDelayMs != 0L && isEnabled) Color(0xFF00E5FF) else Color(0x3300E5FF)),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(vertical = 18.dp),
+                modifier = Modifier.padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = "${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms",
                     color = if (currentDelayMs == 0L || !isEnabled) Color.White else Color(0xFF00E5FF),
-                    fontSize = 42.sp,
+                    fontSize = 32.sp,
                     fontWeight = FontWeight.Black,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
                 
-                if (isEnabled) {
-                    Text(
-                        text = when {
-                            currentDelayMs > 0 -> "Subtitles are delayed"
-                            currentDelayMs < 0 -> "Subtitles are advanced"
-                            else -> "Subtitles in sync"
-                        },
-                        color = Color(0xFFA0A5B5),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                Text(
+                    text = stringResource(
+                        when {
+                            !isEnabled -> R.string.subs_disabled_now
+                            currentDelayMs > 0 -> R.string.subs_delayed
+                            currentDelayMs < 0 -> R.string.subs_advanced
+                            else -> R.string.subs_perfectly_synced
+                        }
+                    ),
+                    color = Color(0xFFA0A5B5),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
         // Adjust Controls
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             SyncStepButton(
                 label = "-250",
@@ -270,9 +413,9 @@ private fun SubtitleSyncController(
             
             // Reset Button
             SyncStepButton(
-                label = "RESET",
+                label = "0ms",
                 enabled = isEnabled && currentDelayMs != 0L,
-                modifier = Modifier.weight(1.5f),
+                modifier = Modifier.weight(1.3f),
                 onClick = onResetDelay
             )
             
@@ -314,13 +457,13 @@ private fun SyncStepButton(
             color = if (isFocused) Color(0xFF00E5FF) else Color(0x3300E5FF)
         ),
         modifier = modifier
-            .height(38.dp)
+            .height(36.dp)
             .onFocusChanged { isFocused = it.isFocused }
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (isFocused || label == "RESET") Color(0xFF00E5FF) else Color.White,
+                color = if (isFocused || label == "0ms") Color(0xFF00E5FF) else Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp
             )
@@ -335,18 +478,21 @@ private fun TrackItem(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val isOff = track.id == "none"
 
     Surface(
         onClick = onClick,
         color = when {
             isFocused -> Color(0x3300E5FF)
             track.isSelected -> Color(0x2600E5FF)
+            isOff -> Color(0xFF161B26)
             else -> Color(0xFF131824)
         },
         border = BorderStroke(
             width = if (isFocused || track.isSelected) 1.5.dp else 1.dp,
             color = when {
                 isFocused || track.isSelected -> Color(0xFF00E5FF)
+                isOff -> Color(0x40EF5350)
                 else -> Color(0x26FFFFFF)
             }
         ),
@@ -358,20 +504,80 @@ private fun TrackItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = track.label,
-                color = if (track.isSelected || isFocused) Color(0xFF00E5FF) else Color.White,
-                fontWeight = if (track.isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 14.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
+                if (isOff) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(
+                                if (track.isSelected) Color(0xFF00E5FF).copy(alpha = 0.2f) else Color(0x26EF5350),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = null,
+                            tint = if (track.isSelected) Color(0xFF00E5FF) else Color(0xFFEF5350),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color.White.copy(alpha = 0.06f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Subtitles,
+                            contentDescription = null,
+                            tint = if (track.isSelected) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                Column {
+                    Text(
+                        text = track.label,
+                        color = when {
+                            track.isSelected || isFocused -> Color(0xFF00E5FF)
+                            isOff -> Color(0xFFFF8A80)
+                            else -> Color.White
+                        },
+                        fontWeight = if (track.isSelected || isFocused || isOff) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.5.sp
+                    )
+                    if (isOff) {
+                        Text(
+                            text = stringResource(R.string.subs_disable_on_screen),
+                            color = Color(0xFFA0A5B5),
+                            fontSize = 10.5.sp
+                        )
+                    } else if (!track.language.isNullOrBlank()) {
+                        Text(
+                            text = track.language.uppercase(),
+                            color = Color(0xFFA0A5B5),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
             if (track.isSelected) {
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(22.dp)
                         .background(Color(0xFF00E5FF), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -379,13 +585,14 @@ private fun TrackItem(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
                         tint = Color.Black,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
         }
     }
 }
+
 
 @Composable
 fun PlayerAudioSyncDialog(

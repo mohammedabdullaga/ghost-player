@@ -16,6 +16,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -54,6 +57,7 @@ import com.eliteprime.app.data.local.entity.EPGProgram
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.*
+import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.util.FocusRestoration
 import com.eliteprime.app.util.isTelevisionDevice
@@ -114,14 +118,20 @@ fun MobileLiveTvScreen(
     val playerStats by viewModel.playerEngine.playerStats.collectAsState()
     val epgList by viewModel.currentEpg.collectAsState()
     val currentTime = remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())) }
+    val reorderCategories by viewModel.reorderCategories.collectAsState()
+    val selectedReorderIds by viewModel.selectedReorderCategoryIds.collectAsState()
     
     var showAddGroupDialog by remember { mutableStateOf(false) }
+    var showCategoryManagementDialog by remember { mutableStateOf(false) }
     var newGroupName by remember { mutableStateOf("") }
     var selectedChannelForOptions by remember { mutableStateOf<LiveStream?>(null) }
     var selectedCategoryForOptions by remember { mutableStateOf<Category?>(null) }
 
     val channelListState = rememberLazyListState()
     val context = LocalContext.current
+    val syncStartedMsg = stringResource(R.string.sync_started_toast)
+    val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+    val syncFailedMsg = stringResource(R.string.sync_failed_toast)
     val keyboardController = LocalSoftwareKeyboardController.current
     val isTv = context.isTelevisionDevice()
     val channelFocusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
@@ -181,11 +191,11 @@ fun MobileLiveTvScreen(
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 onSyncClick = {
-                    Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                     viewModel.syncCatalog { success ->
                         Toast.makeText(
                             context,
-                            if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                            if (success) syncSuccessMsg else syncFailedMsg,
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -229,13 +239,33 @@ fun MobileLiveTvScreen(
                                     )
                                 }
                             } else {
-                                IconButton(onClick = { showAddGroupDialog = true }, modifier = Modifier.size(28.dp)) {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = "Add Group",
-                                        tint = Color(0xFF00E5FF),
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.enterCategoryReorderMode()
+                                            showCategoryManagementDialog = true
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SwapVert,
+                                            contentDescription = stringResource(R.string.cat_mgmt_title),
+                                            tint = AppColors.ArenaOrange,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    IconButton(onClick = { showAddGroupDialog = true }, modifier = Modifier.size(28.dp)) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add Group",
+                                            tint = Color(0xFF00E5FF),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -272,33 +302,135 @@ fun MobileLiveTvScreen(
                 // --- Pane 2: Channel List ---
                 PaneSurface(modifier = Modifier.weight(0.34f)) {
                     Column {
+                        var isLandscapeSearchActive by remember { mutableStateOf(false) }
+                        var landscapeSearchQuery by remember { mutableStateOf("") }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .height(42.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = uiState.selectedCategory?.categoryName ?: "القنوات",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .background(Color(0x2200E5FF), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
+                            if (isLandscapeSearchActive) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF141923))
+                                        .border(1.dp, Color(0x3300E5FF), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = Color(0xFF00E5FF),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    BasicTextField(
+                                        value = landscapeSearchQuery,
+                                        onValueChange = {
+                                            landscapeSearchQuery = it
+                                            viewModel.setSearchQuery(it)
+                                        },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = Color.White,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        cursorBrush = SolidColor(Color(0xFF00E5FF)),
+                                        modifier = Modifier.weight(1f),
+                                        decorationBox = { innerTextField ->
+                                            if (landscapeSearchQuery.isEmpty()) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.live_search_in_cat,
+                                                        uiState.selectedCategory?.categoryName ?: stringResource(R.string.live_default_category)
+                                                    ),
+                                                    color = Color(0xFF7E869E),
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (uiState.searchScope == LiveSearchScope.CURRENT_CATEGORY) Color(0x3300E5FF) else Color(0x26FFFFFF))
+                                            .clickable { viewModel.toggleSearchScope() }
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                if (uiState.searchScope == LiveSearchScope.CURRENT_CATEGORY) R.string.live_scope_category
+                                                else R.string.live_scope_all
+                                            ),
+                                            color = if (uiState.searchScope == LiveSearchScope.CURRENT_CATEGORY) Color(0xFF00E5FF) else Color.White,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = {
+                                            isLandscapeSearchActive = false
+                                            landscapeSearchQuery = ""
+                                            viewModel.setSearchQuery("")
+                                        },
+                                        modifier = Modifier.size(22.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Close",
+                                            tint = Color(0xFFA0A5B5),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            } else {
                                 Text(
-                                    text = "${uiState.filteredChannels.size} قناة",
-                                    color = Color(0xFF00E5FF),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = uiState.selectedCategory?.categoryName ?: stringResource(R.string.generic_channels),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IconButton(
+                                    onClick = { isLandscapeSearchActive = true },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = "Search channels",
+                                        tint = Color(0xFF00E5FF),
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0x2200E5FF), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.live_channels_count, uiState.filteredChannels.size),
+                                        color = Color(0xFF00E5FF),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0x14FFFFFF)))
@@ -425,7 +557,7 @@ fun MobileLiveTvScreen(
                                             fontSize = 12.5.sp
                                         )
                                         Text(
-                                            text = "انقر على أي قناة لبدء المعاينة الفورية",
+                                            text = stringResource(R.string.live_tap_to_preview),
                                             color = Color(0xFFA0A5B5),
                                             fontSize = 10.5.sp
                                         )
@@ -469,7 +601,7 @@ fun MobileLiveTvScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val catName = uiState.categories.find { it.categoryId == previewChannel!!.remoteCategoryId }?.categoryName ?: "بث مباشر"
+                                        val catName = uiState.categories.find { it.categoryId == previewChannel!!.remoteCategoryId }?.categoryName ?: stringResource(R.string.nav_live_tv)
                                         Text(
                                             text = catName,
                                             color = Color(0xFF00E5FF),
@@ -633,7 +765,7 @@ fun MobileLiveTvScreen(
                                     ) {
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                text = "البرنامج الحالي",
+                                                text = stringResource(R.string.live_current_program),
                                                 color = Color(0xFFA0A5B5),
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold
@@ -668,7 +800,7 @@ fun MobileLiveTvScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "جودة البث ممتازة وجاهز للمشاهدة",
+                                            text = stringResource(R.string.live_stream_ready),
                                             color = Color(0xFFA0A5B5),
                                             fontSize = 11.5.sp
                                         )
@@ -677,7 +809,7 @@ fun MobileLiveTvScreen(
                             } else {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = "اختر قناة لعرض معلومات البث والجودة",
+                                        text = stringResource(R.string.live_select_channel_info),
                                         color = Color(0xFF8E95A5),
                                         fontSize = 11.5.sp
                                     )
@@ -712,6 +844,30 @@ fun MobileLiveTvScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { showAddGroupDialog = false }) { Text(stringResource(R.string.generic_cancel)) }
+                }
+            )
+        }
+
+        if (showCategoryManagementDialog) {
+            CategoryManagementDialog(
+                categories = reorderCategories.ifEmpty { uiState.categories },
+                selectedIds = selectedReorderIds,
+                onToggleSelect = { viewModel.toggleReorderSelection(it) },
+                onSelectAll = { viewModel.selectAllReorderCategories() },
+                onClearSelect = { viewModel.clearReorderSelection() },
+                onMoveUp = { viewModel.moveSelectedCategoriesUp() },
+                onMoveDown = { viewModel.moveSelectedCategoriesDown() },
+                onMoveToTop = { viewModel.moveSelectedCategoriesToTop() },
+                onMoveToBottom = { viewModel.moveSelectedCategoriesToBottom() },
+                onToggleHide = { viewModel.toggleHideSelectedCategories() },
+                onToggleSingleHide = { viewModel.toggleCategoryHidden(it) },
+                onSave = {
+                    viewModel.saveCategoryOrder()
+                    showCategoryManagementDialog = false
+                },
+                onDismiss = {
+                    viewModel.exitCategoryReorderMode()
+                    showCategoryManagementDialog = false
                 }
             )
         }

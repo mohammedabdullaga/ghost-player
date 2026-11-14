@@ -21,11 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
@@ -135,7 +137,7 @@ fun MobilePortraitDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     NeonPrimaryTvButton(
-                        text = "تشغيل الآن",
+                        text = stringResource(R.string.action_play_now),
                         icon = Icons.Default.PlayArrow,
                         onClick = onPlay,
                         modifier = Modifier.weight(1f)
@@ -166,14 +168,14 @@ fun MobilePortraitDetailScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     if (!stream.director.isNullOrBlank()) {
                         Text(
-                            text = "إخراج: ${stream.director}",
+                            text = stringResource(R.string.detail_director_format, stream.director!!),
                             color = Color(0xFF8E95A5),
                             fontSize = 12.sp
                         )
                     }
                     if (!stream.cast.isNullOrBlank()) {
                         Text(
-                            text = "بطولة: ${stream.cast}",
+                            text = stringResource(R.string.detail_cast_format, stream.cast!!),
                             color = Color(0xFF8E95A5),
                             fontSize = 12.sp,
                             maxLines = 2,
@@ -189,7 +191,7 @@ fun MobilePortraitDetailScreen(
             item {
                 Column(modifier = Modifier.padding(top = 16.dp)) {
                     Text(
-                        text = "الحلقات".uppercase(),
+                        text = stringResource(R.string.detail_episodes_upper).uppercase(),
                         color = Color.White.copy(alpha = 0.6f),
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -275,7 +277,7 @@ private fun MobileEpisodeCardItem(episode: Episode, onClick: () -> Unit) {
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "الحلقة ${episode.episodeNumber}",
+            text = stringResource(R.string.detail_episode_num, episode.episodeNumber),
             color = Color.White,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,

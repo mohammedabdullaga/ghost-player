@@ -55,6 +55,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import androidx.compose.ui.unit.LayoutDirection
@@ -132,6 +133,8 @@ fun TvLiveTvScreen(
     val previewChannel by viewModel.previewChannel.collectAsState()
     val epgList by viewModel.currentEpg.collectAsState()
     val selectedReorderIds by viewModel.selectedReorderCategoryIds.collectAsState()
+    val reorderCategories by viewModel.reorderCategories.collectAsState()
+    var showCategoryManagementDialog by remember { mutableStateOf(false) }
     val globalMode by viewModel.globalPlayerState.mode.collectAsState()
     val resizeMode by viewModel.globalPlayerState.resizeMode.collectAsState()
 
@@ -168,6 +171,7 @@ fun TvLiveTvScreen(
     val searchInputFocusRequester = remember { FocusRequester() }
     val fsButtonRequester = remember { FocusRequester() }
     val favButtonRequester = remember { FocusRequester() }
+    val reorderButtonRequester = remember { FocusRequester() }
     val audioSyncButtonRequester = remember { FocusRequester() }
     val fullscreenTrapFocusRequester = remember { FocusRequester() }
 
@@ -198,7 +202,7 @@ fun TvLiveTvScreen(
     val isCommentaryInjecting by viewModel.isCommentaryInjecting.collectAsState()
 
     val isAnyFullscreenDialogOpen = showAudioSyncDialog || showTimeshiftWelcomeStudio || showFullscreenAudioDialog || showFullscreenSubtitleDialog
-    val isAnyPopupOpen = showAddGroupDialog || selectedChannelForOptions != null || selectedCategoryForOptions != null || isAnyFullscreenDialogOpen
+    val isAnyPopupOpen = showAddGroupDialog || selectedChannelForOptions != null || selectedCategoryForOptions != null || isAnyFullscreenDialogOpen || showCategoryManagementDialog
     val isLiteMode = DeviceRenderProfile.isLiteMode()
     var showExitDialog by remember { mutableStateOf(false) }
 
@@ -499,7 +503,7 @@ fun TvLiveTvScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${uiState.categories.size} باقة",
+                                    text = stringResource(R.string.live_categories_count, uiState.categories.size),
                                     color = Color(0xFF8A94A6),
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 11.sp
@@ -807,14 +811,31 @@ fun TvLiveTvScreen(
                                                 )
                                                 Box(modifier = Modifier.weight(1f)) {
                                                     if (searchText.isEmpty()) {
+                                                        val targetCat = uiState.selectedCategory?.categoryName
                                                         Text(
-                                                            text = stringResource(R.string.nav_search) + "...",
+                                                            text = if (!targetCat.isNullOrBlank()) stringResource(R.string.live_search_in_cat_prefix, targetCat) else stringResource(R.string.nav_search) + "...",
                                                             color = Color(0xFF8A94A6),
-                                                            fontSize = 13.sp,
-                                                            fontWeight = FontWeight.Medium
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                     innerTextField()
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(if (uiState.searchScope == com.eliteprime.app.ui.screens.live.LiveSearchScope.CURRENT_CATEGORY) Color(0x2B00E5FF) else Color(0x1AFFFFFF))
+                                                        .clickable { viewModel.toggleSearchScope() }
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (uiState.searchScope == com.eliteprime.app.ui.screens.live.LiveSearchScope.CURRENT_CATEGORY) stringResource(R.string.live_scope_category) else stringResource(R.string.live_scope_all),
+                                                        color = if (uiState.searchScope == com.eliteprime.app.ui.screens.live.LiveSearchScope.CURRENT_CATEGORY) Color(0xFF00E5FF) else Color.White,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
                                                 Box(
                                                     modifier = Modifier
@@ -970,6 +991,7 @@ fun TvLiveTvScreen(
                                 isFavorite = previewChannel?.isFavorite == true,
                                 fsFocusRequester = fsButtonRequester,
                                 favFocusRequester = favButtonRequester,
+                                reorderFocusRequester = reorderButtonRequester,
                                 onNavigateBackToChannels = {
                                     focusChannel(lastFocusedChannelIdRef.value ?: previewChannel?.id)
                                 },
@@ -978,6 +1000,10 @@ fun TvLiveTvScreen(
                                 },
                                 onToggleFavorite = {
                                     previewChannel?.let { viewModel.toggleFavorite(it) }
+                                },
+                                onManageCategories = {
+                                    viewModel.enterCategoryReorderMode()
+                                    showCategoryManagementDialog = true
                                 }
                             )
                         }
@@ -1010,38 +1036,46 @@ fun TvLiveTvScreen(
 
             val density = LocalDensity.current
             val showInlinePreview = !isFullScreen && !uiState.isCategoryReorderMode && previewWidthPx > 0 && previewHeightPx > 0
-            val videoContainerModifier = when {
-                isFullScreen -> Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                showInlinePreview -> with(density) {
-                    val insetPx = 1.dp.roundToPx()
-                    Modifier
-                        .offset { IntOffset(previewLeftPx + insetPx, previewTopPx + insetPx) }
-                        .size(
-                            (previewWidthPx - insetPx * 2).coerceAtLeast(1).toDp(),
-                            (previewHeightPx - insetPx * 2).coerceAtLeast(1).toDp()
+
+            // Force LTR layout direction for the persistent hardware video surface container.
+            // previewLeftPx & previewTopPx are physical window-relative coordinates (origin at top-left).
+            // Wrapping in Ltr ensures that in RTL layouts (Arabic), the preview is not mirrored over the channels pane.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val videoContainerModifier = when {
+                        isFullScreen -> Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                        showInlinePreview -> with(density) {
+                            val insetPx = 1.dp.roundToPx()
+                            Modifier
+                                .offset { IntOffset(previewLeftPx + insetPx, previewTopPx + insetPx) }
+                                .size(
+                                    (previewWidthPx - insetPx * 2).coerceAtLeast(1).toDp(),
+                                    (previewHeightPx - insetPx * 2).coerceAtLeast(1).toDp()
+                                )
+                                .clip(RoundedCornerShape(13.dp))
+                        }
+                        else -> Modifier.size(0.dp)
+                    }
+
+                    Box(modifier = videoContainerModifier) {
+                        PlayerRenderView(
+                            playerEngine = viewModel.playerEngine,
+                            globalPlayerState = null,
+                            resizeMode = if (isFullScreen) resizeMode else PlayerSurfaceResizeMode.FIT,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        .clip(RoundedCornerShape(13.dp))
-                }
-                else -> Modifier.size(0.dp)
-            }
 
-            Box(modifier = videoContainerModifier) {
-                PlayerRenderView(
-                    playerEngine = viewModel.playerEngine,
-                    globalPlayerState = null,
-                    resizeMode = if (isFullScreen) resizeMode else PlayerSurfaceResizeMode.FIT,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Inline preview buffering indicator
-                if (!isFullScreen && playbackState == PlaybackState.BUFFERING) {
-                    CircularProgressIndicator(
-                        color = Color(0xFF00E5FF),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.align(Alignment.Center).size(28.dp)
-                    )
+                        // Inline preview buffering indicator
+                        if (!isFullScreen && playbackState == PlaybackState.BUFFERING) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF00E5FF),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.align(Alignment.Center).size(28.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1050,9 +1084,8 @@ fun TvLiveTvScreen(
         if (isFullScreen && previewChannel != null) {
             val aspectRatioLabel = when (resizeMode) {
                 PlayerSurfaceResizeMode.FIT -> AspectRatio.FIT.modeName
-                PlayerSurfaceResizeMode.FILL -> AspectRatio.FILL.modeName
+                PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatio.FILL.modeName
                 PlayerSurfaceResizeMode.ZOOM -> AspectRatio.ZOOM.modeName
-                PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatio.MATCH_PARENT.modeName
             }
 
             Box(
@@ -1161,7 +1194,7 @@ fun TvLiveTvScreen(
                         CircularProgressIndicator(color = Color.White)
                         if (currentRetry != null) {
                             Text(
-                                text = "جاري إعادة الاتصال... (${currentRetry.attempt}/${currentRetry.maxAttempts})",
+                                text = stringResource(R.string.player_reconnecting, currentRetry.attempt, currentRetry.maxAttempts),
                                 color = Color(0xFF00E5FF),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
@@ -1232,7 +1265,7 @@ fun TvLiveTvScreen(
         val subOptions = listOf(
             PlayerTrack(
                 id = "none",
-                label = stringResource(R.string.generic_done).uppercase(),
+                label = stringResource(R.string.player_subtitles_off),
                 isSelected = !subtitleTracks.any { it.isSelected }
             )
         ) + subtitleTracks
@@ -1261,6 +1294,30 @@ fun TvLiveTvScreen(
             liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
             onApply = { showAudioSyncDialog = false },
             onClose = { showAudioSyncDialog = false }
+        )
+    }
+
+    if (showCategoryManagementDialog) {
+        CategoryManagementDialog(
+            categories = reorderCategories.ifEmpty { uiState.categories },
+            selectedIds = selectedReorderIds,
+            onToggleSelect = { viewModel.toggleReorderSelection(it) },
+            onSelectAll = { viewModel.selectAllReorderCategories() },
+            onClearSelect = { viewModel.clearReorderSelection() },
+            onMoveUp = { viewModel.moveSelectedCategoriesUp() },
+            onMoveDown = { viewModel.moveSelectedCategoriesDown() },
+            onMoveToTop = { viewModel.moveSelectedCategoriesToTop() },
+            onMoveToBottom = { viewModel.moveSelectedCategoriesToBottom() },
+            onToggleHide = { viewModel.toggleHideSelectedCategories() },
+            onToggleSingleHide = { viewModel.toggleCategoryHidden(it) },
+            onSave = {
+                viewModel.saveCategoryOrder()
+                showCategoryManagementDialog = false
+            },
+            onDismiss = {
+                viewModel.exitCategoryReorderMode()
+                showCategoryManagementDialog = false
+            }
         )
     }
 
@@ -1535,10 +1592,14 @@ private fun TvCategoryItem(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val isLite = DeviceRenderProfile.isLiteMode()
+    val isFavorites = category.id == -1L || category.categoryName.contains("مفضل", ignoreCase = true)
 
     val containerBg = when {
+        isFocused && isFavorites -> Color(0x38FF4081)
         isFocused -> Color(0x2E00E5FF)
+        isSelected && isFavorites -> Color(0x24FF4081)
         isSelected -> Color(0x1A00E5FF)
+        isFavorites -> Color(0x18FF4081)
         else -> Color(0x0AFFFFFF)
     }
 
@@ -1553,16 +1614,18 @@ private fun TvCategoryItem(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = containerBg,
-            focusedContainerColor = Color(0x2E00E5FF),
-            pressedContainerColor = Color(0x3D00E5FF)
+            focusedContainerColor = if (isFavorites) Color(0x38FF4081) else Color(0x2E00E5FF),
+            pressedContainerColor = if (isFavorites) Color(0x4DFF4081) else Color(0x3D00E5FF)
         ),
         border = ClickableSurfaceDefaults.border(
-            border = if (isSelected) {
+            border = if (isFavorites) {
+                Border(BorderStroke(1.dp, if (isSelected) Color(0xFFFF4081) else Color(0x66FF4081)))
+            } else if (isSelected) {
                 Border(BorderStroke(1.dp, Color(0x6600E5FF)))
             } else {
                 Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)))
             },
-            focusedBorder = Border(BorderStroke(2.dp, Color(0xFF00E5FF)))
+            focusedBorder = Border(BorderStroke(2.dp, if (isFavorites) Color(0xFFFF4081) else Color(0xFF00E5FF)))
         )
     ) {
         Row(
@@ -1579,8 +1642,11 @@ private fun TvCategoryItem(
                     .clip(RoundedCornerShape(2.dp))
                     .background(
                         when {
+                            isFocused && isFavorites -> Color(0xFFFF4081)
                             isFocused -> Color(0xFF00E5FF)
+                            isSelected && isFavorites -> Color(0xFFFF80AB)
                             isSelected -> Color(0xFF00D2C4)
+                            isFavorites -> Color(0x88FF4081)
                             else -> Color.White.copy(alpha = 0.14f)
                         }
                     )
@@ -1588,9 +1654,21 @@ private fun TvCategoryItem(
 
             Spacer(modifier = Modifier.width(10.dp))
 
+            if (isFavorites) {
+                Icon(
+                    imageVector = Icons.Filled.Favorite,
+                    contentDescription = null,
+                    tint = Color(0xFFFF4081),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+
             Text(
                 text = category.categoryName,
                 color = when {
+                    isFavorites && isFocused -> Color(0xFFFF80AB)
+                    isFavorites -> Color(0xFFFF4081)
                     isFocused -> Color.White
                     isSelected -> Color(0xFF00E5FF)
                     else -> Color(0xFFE2E8F0)
@@ -1614,8 +1692,11 @@ private fun TvCategoryItem(
                     modifier = Modifier
                         .background(
                             color = when {
+                                isFocused && isFavorites -> Color(0xFFFF4081)
                                 isFocused -> Color(0xFF00E5FF)
+                                isSelected && isFavorites -> Color(0x33FF4081)
                                 isSelected -> Color(0x2E00E5FF)
+                                isFavorites -> Color(0x22FF4081)
                                 else -> Color(0x14FFFFFF)
                             },
                             shape = RoundedCornerShape(8.dp)
@@ -1626,7 +1707,9 @@ private fun TvCategoryItem(
                     Text(
                         text = count.toString(),
                         color = when {
+                            isFocused && isFavorites -> Color.White
                             isFocused -> Color(0xFF080B10)
+                            isFavorites -> Color(0xFFFF80AB)
                             isSelected -> Color(0xFF00E5FF)
                             else -> Color(0xFF94A3B8)
                         },
@@ -2152,93 +2235,162 @@ private fun TvPreviewActionButtons(
     isFavorite: Boolean,
     fsFocusRequester: FocusRequester,
     favFocusRequester: FocusRequester,
+    reorderFocusRequester: FocusRequester,
     onNavigateBackToChannels: () -> Unit,
     onFullScreen: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    onManageCategories: () -> Unit
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Row(
+    Column(
         modifier = Modifier
-            .padding(horizontal = LiveSpacing.lg, vertical = 6.dp)
+            .padding(horizontal = LiveSpacing.lg, vertical = 4.dp)
             .fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        var isFsFocused by remember { mutableStateOf(false) }
+        // Row 1: Fullscreen + Favorite
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            var isFsFocused by remember { mutableStateOf(false) }
+            TvSurfaceCard(
+                onClick = onFullScreen,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .focusRequester(fsFocusRequester)
+                    .onFocusChanged { isFsFocused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val towardsFav = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                        val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                        when (event.key) {
+                            towardsFav -> {
+                                runCatching { favFocusRequester.requestFocus() }
+                                true
+                            }
+                            towardsChannels -> {
+                                onNavigateBackToChannels()
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                runCatching { reorderFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Color(0xFF141C29),
+                    focusedContainerColor = Color.White
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = Border(BorderStroke(2.dp, Color.White)),
+                    border = Border(BorderStroke(1.dp, Color(0x3300E5FF)))
+                )
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Default.Fullscreen, 
+                        null, 
+                        tint = if (isFsFocused) Color.Black else Color(0xFF00E5FF), 
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.player_fullscreen),
+                        color = if (isFsFocused) Color.Black else Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            var isFavFocused by remember { mutableStateOf(false) }
+            TvSurfaceCard(
+                onClick = onToggleFavorite,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .focusRequester(favFocusRequester)
+                    .onFocusChanged { isFavFocused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val towardsFs = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                        val towardsOuterEdge = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                        when (event.key) {
+                            towardsFs -> {
+                                runCatching { fsFocusRequester.requestFocus() }
+                                true
+                            }
+                            towardsOuterEdge -> true
+                            Key.DirectionDown -> {
+                                runCatching { reorderFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Color(0xFF141C29),
+                    focusedContainerColor = Color.White
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = Border(BorderStroke(2.dp, Color.White)),
+                    border = Border(BorderStroke(1.dp, if (isFavorite) Color(0xFFFFD700) else Color(0x3300E5FF)))
+                )
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        null,
+                        tint = if (isFavFocused) Color.Black else if (isFavorite) Color(0xFFFFD700) else Color(0xFF00E5FF),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (isFavorite) stringResource(R.string.fav_remove) else stringResource(R.string.fav_add),
+                        color = if (isFavFocused) Color.Black else Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Row 2: Reorder & Hide Categories Button below the preview
+        var isReorderFocused by remember { mutableStateOf(false) }
         TvSurfaceCard(
-            onClick = onFullScreen,
+            onClick = onManageCategories,
             modifier = Modifier
-                .weight(1f)
-                .height(36.dp)
-                .focusRequester(fsFocusRequester)
-                .onFocusChanged { isFsFocused = it.isFocused }
+                .fillMaxWidth()
+                .height(34.dp)
+                .focusRequester(reorderFocusRequester)
+                .onFocusChanged { isReorderFocused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val towardsFav = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                     val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
                     when (event.key) {
-                        towardsFav -> {
-                            runCatching { favFocusRequester.requestFocus() }
-                            true
-                        }
                         towardsChannels -> {
                             onNavigateBackToChannels()
                             true
                         }
-                        Key.DirectionDown -> true
-                        else -> false
-                    }
-                },
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color(0xFF141C29),
-                focusedContainerColor = Color.White
-            ),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(1.dp, Color(0x3300E5FF)))
-            )
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    Icons.Default.Fullscreen, 
-                    null, 
-                    tint = if (isFsFocused) Color.Black else Color(0xFF00E5FF), 
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(R.string.player_fullscreen),
-                    color = if (isFsFocused) Color.Black else Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        var isFavFocused by remember { mutableStateOf(false) }
-        TvSurfaceCard(
-            onClick = onToggleFavorite,
-            modifier = Modifier
-                .weight(1f)
-                .height(36.dp)
-                .focusRequester(favFocusRequester)
-                .onFocusChanged { isFavFocused = it.isFocused }
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val towardsFs = if (isRtl) Key.DirectionRight else Key.DirectionLeft
-                    val towardsOuterEdge = if (isRtl) Key.DirectionLeft else Key.DirectionRight
-                    when (event.key) {
-                        towardsFs -> {
+                        Key.DirectionUp -> {
                             runCatching { fsFocusRequester.requestFocus() }
                             true
                         }
-                        towardsOuterEdge -> true
-                        Key.DirectionDown -> true
                         else -> false
                     }
                 },
@@ -2249,7 +2401,7 @@ private fun TvPreviewActionButtons(
             ),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(1.dp, if (isFavorite) Color(0xFFFFD700) else Color(0x3300E5FF)))
+                border = Border(BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.4f)))
             )
         ) {
             Row(
@@ -2258,17 +2410,19 @@ private fun TvPreviewActionButtons(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    Icons.Default.SwapVert,
                     null,
-                    tint = if (isFavFocused) Color.Black else if (isFavorite) Color(0xFFFFD700) else Color(0xFF00E5FF),
+                    tint = if (isReorderFocused) Color.Black else AppColors.ArenaOrange,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (isFavorite) stringResource(R.string.fav_remove) else stringResource(R.string.fav_add),
-                    color = if (isFavFocused) Color.Black else Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    stringResource(R.string.cat_mgmt_title),
+                    color = if (isReorderFocused) Color.Black else Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

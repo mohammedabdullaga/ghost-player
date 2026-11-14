@@ -443,24 +443,37 @@ class VlcPlayerEngine @Inject constructor(
     }
 
     private fun applyAspectRatio(resizeMode: PlayerSurfaceResizeMode) {
-        mediaPlayer?.let { player ->
-            when (resizeMode) {
-                PlayerSurfaceResizeMode.FIT -> {
-                    player.aspectRatio = null
+        val player = mediaPlayer ?: return
+        when (resizeMode) {
+            PlayerSurfaceResizeMode.FIT -> {
+                // Original aspect ratio, letterboxed/pillarboxed within container, 0% cropped
+                player.aspectRatio = null
+                player.scale = 0f
+            }
+            PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> {
+                // Stretch to fill container/screen exactly without cropping any edges (crucial for sports/scoreboards)
+                val layout = videoLayout
+                val w = layout?.width ?: 0
+                val h = layout?.height ?: 0
+                if (w > 0 && h > 0) {
                     player.scale = 0f
-                }
-                PlayerSurfaceResizeMode.FILL -> {
-                    player.aspectRatio = "16:9"
+                    player.aspectRatio = "$w:$h"
+                } else {
+                    // Fallback to post when layout dimensions are measured
                     player.scale = 0f
-                }
-                PlayerSurfaceResizeMode.ZOOM -> {
                     player.aspectRatio = null
-                    player.scale = 1.25f
+                    layout?.post {
+                        if (videoLayout === layout && layout.width > 0 && layout.height > 0) {
+                            player.scale = 0f
+                            player.aspectRatio = "${layout.width}:${layout.height}"
+                        }
+                    }
                 }
-                PlayerSurfaceResizeMode.MATCH_PARENT -> {
-                    player.aspectRatio = null
-                    player.scale = 0f
-                }
+            }
+            PlayerSurfaceResizeMode.ZOOM -> {
+                // Uniformly zoomed/cropped to eliminate black bars
+                player.aspectRatio = null
+                player.scale = 1.25f
             }
         }
     }

@@ -10,6 +10,7 @@ import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.text.format.Formatter
 import android.util.Log
+import androidx.appcompat.app.AppCompatDelegate
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -299,94 +300,365 @@ class ProviderQrPairingManager @Inject constructor(
         }
     }
 
-    private fun formPage(token: String): String = """
+    private fun isArabicLocale(): Boolean {
+        val lang = AppCompatDelegate.getApplicationLocales()[0]?.language
+            ?: context.resources.configuration.locales[0]?.language
+            ?: Locale.getDefault().language
+        return lang.equals("ar", ignoreCase = true)
+    }
+
+    private fun formPage(token: String): String {
+        val isAr = isArabicLocale()
+        val htmlLang = if (isAr) "ar" else "en"
+        val htmlDir = if (isAr) "rtl" else "ltr"
+        val pageTitle = if (isAr) "ArenaLive - إقران التلفزيون" else "ArenaLive - TV Pairing"
+        val subtitle = if (isAr) "تسجيل الدخول وإقران التلفزيون بسرعة وأمان" else "Fast and secure TV sign-in & pairing"
+        val usernameLabel = if (isAr) "اسم المستخدم" else "Username"
+        val usernameHint = if (isAr) "أدخل اسم المستخدم" else "Enter username"
+        val passwordLabel = if (isAr) "كلمة المرور" else "Password"
+        val passwordHint = if (isAr) "أدخل كلمة المرور" else "Enter password"
+        val submitText = if (isAr) "إرسال إلى التلفزيون ✦" else "Send to TV ✦"
+        val securityHint = if (isAr) "🔒 يتم إرسال بياناتك بشكل آمن ومباشر عبر شبكتك المحلية." else "🔒 Your credentials are sent securely over your local Wi-Fi network."
+        val noSubTitle = if (isAr) "ليس لديك اشتراك؟" else "Don't have a subscription?"
+        val noSubDesc = if (isAr) "يمكنك الحصول على اشتراكك الآن من متجرنا" else "Get your subscription now from our store"
+        return """
         <!doctype html>
-        <html lang="ar">
+        <html lang="$htmlLang" dir="$htmlDir">
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>ArenaLive</title>
+          <title>$pageTitle</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
           <style>
-            *{direction:rtl;box-sizing:border-box}
-            body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0D0F14;color:#f8fafc;margin:0;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh}
-            main{width:100%;max-width:440px;background:rgba(31,31,31,0.95);border:1px solid rgba(255,96,41,0.3);border-radius:28px;padding:32px;box-shadow:0 24px 80px rgba(0,0,0,0.5)}
-            .logo{font-size:32px;font-weight:800;text-align:center;margin-bottom:8px}
-            .logo span{color:#FF6029}
-            h2{font-size:18px;font-weight:400;color:rgba(255,255,255,0.6);text-align:center;margin:0 0 24px}
-            label{display:block;margin-top:16px;font-size:14px;font-weight:600;color:rgba(255,255,255,0.8)}
-            input{width:100%;margin-top:8px;padding:16px;border-radius:14px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.05);color:#fff;font-size:16px;transition:border-color 0.2s}
-            input:focus{outline:none;border-color:#FF6029;background:rgba(255,255,255,0.08)}
-            button{width:100%;margin-top:28px;padding:18px;border:0;border-radius:16px;background:#FF6029;color:#fff;font-weight:700;font-size:17px;cursor:pointer;transition:transform 0.1s}
-            button:active{transform:scale(0.98)}
-            .hint{font-size:13px;color:rgba(255,255,255,0.4);text-align:center;margin-top:20px}
+            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
+            body {
+              background: #090B0E radial-gradient(circle at 50% 0%, rgba(255, 96, 41, 0.15) 0%, transparent 60%);
+              color: #F8FAFC;
+              min-height: 100vh;
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+              align-items: center;
+              padding: 20px;
+            }
+            .card {
+              width: 100%;
+              max-width: 440px;
+              background: rgba(18, 20, 26, 0.92);
+              backdrop-filter: blur(20px);
+              border: 1px solid rgba(255, 96, 41, 0.3);
+              border-radius: 28px;
+              padding: 36px 30px;
+              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px rgba(255, 96, 41, 0.1);
+              position: relative;
+              overflow: hidden;
+            }
+            .card::before {
+              content: '';
+              position: absolute;
+              top: 0; left: 0; right: 0;
+              height: 3px;
+              background: linear-gradient(90deg, transparent, #FF6029, #FF9100, transparent);
+            }
+            .logo {
+              font-size: 32px;
+              font-weight: 900;
+              text-align: center;
+              letter-spacing: 0.5px;
+              margin-bottom: 4px;
+            }
+            .logo span { color: #FF6029; }
+            .subtitle {
+              font-size: 14px;
+              color: rgba(255, 255, 255, 0.6);
+              text-align: center;
+              margin-bottom: 28px;
+              font-weight: 600;
+            }
+            .field-group {
+              margin-bottom: 18px;
+            }
+            label {
+              display: block;
+              margin-bottom: 8px;
+              font-size: 13px;
+              font-weight: 700;
+              color: rgba(255, 255, 255, 0.85);
+            }
+            .input-wrap {
+              position: relative;
+            }
+            input {
+              width: 100%;
+              padding: 15px 18px;
+              background: rgba(255, 255, 255, 0.05);
+              border: 1.5px solid rgba(255, 255, 255, 0.1);
+              border-radius: 14px;
+              color: #fff;
+              font-size: 15px;
+              font-weight: 600;
+              transition: all 0.25s ease;
+            }
+            input:focus {
+              outline: none;
+              border-color: #FF6029;
+              background: rgba(255, 96, 41, 0.05);
+              box-shadow: 0 0 15px rgba(255, 96, 41, 0.25);
+            }
+            .btn-submit {
+              width: 100%;
+              margin-top: 24px;
+              padding: 16px;
+              border: 0;
+              border-radius: 14px;
+              background: linear-gradient(135deg, #FF6029 0%, #FF8A00 100%);
+              color: #fff;
+              font-weight: 800;
+              font-size: 16px;
+              cursor: pointer;
+              transition: transform 0.15s ease, box-shadow 0.2s ease;
+              box-shadow: 0 8px 24px rgba(255, 96, 41, 0.35);
+            }
+            .btn-submit:hover {
+              box-shadow: 0 10px 28px rgba(255, 96, 41, 0.5);
+              transform: translateY(-1px);
+            }
+            .btn-submit:active {
+              transform: scale(0.98);
+            }
+            .hint {
+              font-size: 12px;
+              color: rgba(255, 255, 255, 0.45);
+              text-align: center;
+              margin-top: 16px;
+              font-weight: 600;
+            }
+            .store-box {
+              margin-top: 28px;
+              padding: 16px;
+              border-radius: 18px;
+              background: rgba(255, 96, 41, 0.08);
+              border: 1px solid rgba(255, 96, 41, 0.25);
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 12px;
+            }
+            .store-text {
+              flex: 1;
+            }
+            .store-text .title {
+              font-size: 12.5px;
+              font-weight: 800;
+              color: #fff;
+              margin-bottom: 2px;
+            }
+            .store-text .desc {
+              font-size: 11px;
+              color: rgba(255, 255, 255, 0.6);
+            }
+            .store-btn {
+              padding: 8px 14px;
+              background: #FF6029;
+              color: #fff;
+              font-size: 12px;
+              font-weight: 800;
+              text-decoration: none;
+              border-radius: 10px;
+              white-space: nowrap;
+              transition: background 0.2s ease;
+            }
+            .store-btn:hover {
+              background: #FF7A00;
+            }
           </style>
         </head>
         <body>
-        <main>
+        <main class="card">
           <div class="logo">Arena<span>Live</span></div>
-          <h2>تسجيل الدخول للاستمتاع بالعالم</h2>
+          <div class="subtitle">$subtitle</div>
           <form method="post" action="/submit">
             <input type="hidden" name="token" value="${token.escapeHtml()}">
-            <label>اسم المستخدم</label>
-            <input name="username" autocomplete="username" required>
-            <label>كلمة المرور</label>
-            <input name="password" type="password" autocomplete="current-password" required>
-            <button type="submit">إرسال إلى التلفزيون</button>
-            <p class="hint">يتم إرسال بياناتك بشكل آمن عبر شبكتك المحلية.</p>
+            <div class="field-group">
+              <label>$usernameLabel</label>
+              <input name="username" autocomplete="username" placeholder="$usernameHint" required>
+            </div>
+            <div class="field-group">
+              <label>$passwordLabel</label>
+              <input name="password" type="password" autocomplete="current-password" placeholder="$passwordHint" required>
+            </div>
+            <button type="submit" class="btn-submit">$submitText</button>
+            <p class="hint">$securityHint</p>
           </form>
+
+          <div class="store-box">
+            <div class="store-text">
+              <div class="title">$noSubTitle</div>
+              <div class="desc">$noSubDesc</div>
+            </div>
+            <a href="https://Arena-lives.com" target="_blank" class="store-btn">Arena-lives.com</a>
+          </div>
         </main>
         </body>
         </html>
     """.trimIndent()
+    }
 
-    private fun successPage(): String = """
+    private fun successPage(): String {
+        val isAr = isArabicLocale()
+        val htmlLang = if (isAr) "ar" else "en"
+        val htmlDir = if (isAr) "rtl" else "ltr"
+        val pageTitle = if (isAr) "ArenaLive - تم الإرسال بنجاح" else "ArenaLive - Sent Successfully"
+        val heading = if (isAr) "تم الإرسال إلى التلفزيون!" else "Sent to TV!"
+        val bodyText = if (isAr) "تم استلام بياناتك بنجاح. يرجى متابعة شاشة التلفزيون للاستمتاع بالمشاهدة." else "Your credentials were received. Please check your TV screen to start watching."
+        val storeLink = if (isAr) "متجر ArenaLive: Arena-lives.com" else "ArenaLive Store: Arena-lives.com"
+        return """
         <!doctype html>
-        <html lang="ar">
+        <html lang="$htmlLang" dir="$htmlDir">
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>$pageTitle</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
           <style>
-            *{direction:rtl;box-sizing:border-box}
-            body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0D0F14;color:#f8fafc;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}
-            main{max-width:400px;width:100%;background:rgba(31,31,31,0.95);border:1px solid rgba(79,211,154,0.3);border-radius:28px;padding:40px;text-align:center;box-shadow:0 24px 80px rgba(0,0,0,0.5)}
-            h1{color:#4FD39A;margin:0 0 12px;font-size:28px}
-            p{color:rgba(255,255,255,0.6);line-height:1.8;margin-bottom:0;font-size:16px}
-            .logo{font-size:20px;font-weight:700;margin-bottom:32px;opacity:0.8}
-            .logo span{color:#FF6029}
+            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
+            body {
+              background: #090B0E radial-gradient(circle at 50% 0%, rgba(79, 211, 154, 0.15) 0%, transparent 60%);
+              color: #F8FAFC;
+              min-height: 100vh;
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+              align-items: center;
+              padding: 20px;
+            }
+            .card {
+              max-width: 420px;
+              width: 100%;
+              background: rgba(18, 20, 26, 0.94);
+              backdrop-filter: blur(20px);
+              border: 1px solid rgba(79, 211, 154, 0.35);
+              border-radius: 28px;
+              padding: 40px 30px;
+              text-align: center;
+              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 35px rgba(79, 211, 154, 0.15);
+            }
+            .icon-wrap {
+              width: 72px;
+              height: 72px;
+              margin: 0 auto 20px;
+              background: rgba(79, 211, 154, 0.15);
+              border-radius: 50%;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              font-size: 34px;
+              color: #4FD39A;
+              border: 2px solid rgba(79, 211, 154, 0.3);
+            }
+            h1 { color: #4FD39A; margin-bottom: 12px; font-size: 24px; font-weight: 800; }
+            p { color: rgba(255, 255, 255, 0.7); line-height: 1.7; font-size: 14.5px; font-weight: 600; }
+            .logo { font-size: 22px; font-weight: 900; margin-bottom: 24px; }
+            .logo span { color: #FF6029; }
+            .store-link {
+              display: inline-block;
+              margin-top: 26px;
+              padding: 10px 20px;
+              background: rgba(255, 96, 41, 0.12);
+              border: 1px solid rgba(255, 96, 41, 0.3);
+              color: #FF6029;
+              font-size: 13px;
+              font-weight: 700;
+              text-decoration: none;
+              border-radius: 12px;
+            }
           </style>
         </head>
         <body>
-        <main>
+        <main class="card">
           <div class="logo">Arena<span>Live</span></div>
-          <h1>تم الإرسال إلى التلفزيون!</h1>
-          <p>تم استلام بياناتك بنجاح. يرجى متابعة شاشة التلفزيون لاستكمال تسجيل الدخول.</p>
+          <div class="icon-wrap">✓</div>
+          <h1>$heading</h1>
+          <p>$bodyText</p>
+          <a href="https://Arena-lives.com" target="_blank" class="store-link">$storeLink</a>
         </main>
         </body>
         </html>
     """.trimIndent()
+    }
 
-    private fun errorPage(message: String): String = """
+    private fun errorPage(message: String): String {
+        val isAr = isArabicLocale()
+        val htmlLang = if (isAr) "ar" else "en"
+        val htmlDir = if (isAr) "rtl" else "ltr"
+        val pageTitle = if (isAr) "ArenaLive - تنبيه" else "ArenaLive - Notice"
+        val heading = if (isAr) "تعذر الاتصال" else "Connection Error"
+        val retryBtn = if (isAr) "الرجوع والمحاولة مجدداً" else "Go Back & Try Again"
+        return """
         <!doctype html>
-        <html>
+        <html lang="$htmlLang" dir="$htmlDir">
         <head>
+          <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>$pageTitle</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
           <style>
-            body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0D0F14;color:#f8fafc;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}
-            main{max-width:400px;width:100%;background:rgba(31,31,31,0.95);border:1px solid rgba(255,82,82,0.3);border-radius:28px;padding:40px;text-align:center;box-shadow:0 24px 80px rgba(0,0,0,0.5)}
-            h1{color:#FF5252;margin:0 0 12px;font-size:28px}
-            p{color:rgba(255,255,255,0.6);line-height:1.5}
-            button{margin-top:20px;padding:14px 24px;border:0;border-radius:12px;background:rgba(255,255,255,0.1);color:#fff;font-weight:600;cursor:pointer}
+            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
+            body {
+              background: #090B0E radial-gradient(circle at 50% 0%, rgba(255, 82, 82, 0.15) 0%, transparent 60%);
+              color: #F8FAFC;
+              min-height: 100vh;
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+              align-items: center;
+              padding: 20px;
+            }
+            .card {
+              max-width: 420px;
+              width: 100%;
+              background: rgba(18, 20, 26, 0.94);
+              backdrop-filter: blur(20px);
+              border: 1px solid rgba(255, 82, 82, 0.35);
+              border-radius: 28px;
+              padding: 40px 30px;
+              text-align: center;
+              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+            }
+            h1 { color: #FF5252; margin-bottom: 12px; font-size: 24px; font-weight: 800; }
+            p { color: rgba(255, 255, 255, 0.7); line-height: 1.6; font-size: 14.5px; }
+            button {
+              margin-top: 24px;
+              padding: 12px 28px;
+              border: 0;
+              border-radius: 12px;
+              background: rgba(255, 255, 255, 0.12);
+              color: #fff;
+              font-weight: 700;
+              font-size: 14px;
+              cursor: pointer;
+            }
+            .logo { font-size: 22px; font-weight: 900; margin-bottom: 24px; }
+            .logo span { color: #FF6029; }
           </style>
         </head>
         <body>
-        <main>
-          <h1>Connection Error</h1>
+        <main class="card">
+          <div class="logo">Arena<span>Live</span></div>
+          <h1>$heading</h1>
           <p>${message.escapeHtml()}</p>
-          <button onclick="window.history.back()">Go Back</button>
+          <button onclick="window.history.back()">$retryBtn</button>
         </main>
         </body>
         </html>
     """.trimIndent()
+    }
 
     private fun String.escapeHtml(): String =
         replace("&", "&amp;")

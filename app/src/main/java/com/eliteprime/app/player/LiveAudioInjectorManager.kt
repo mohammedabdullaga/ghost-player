@@ -22,6 +22,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.PlayerView
+import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.util.VpnSecurityGuard
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -222,7 +223,7 @@ class LiveAudioInjectorManager @Inject constructor(
                 val remaining = commentaryHoldEndElapsedMs - SystemClock.elapsedRealtime()
                 if (remaining <= 0L) break
                 val sec = String.format(java.util.Locale.US, "%.1f", remaining / 1000f)
-                _activeHoldStatus.value = "⏸ تثبيت التعليق والفيديو المصغر: ${sec}s"
+                _activeHoldStatus.value = context.getString(R.string.live_audio_hold_commentary, sec)
                 delay(minOf(remaining, 100L))
             }
             commentaryHoldEndElapsedMs = 0L
@@ -247,7 +248,7 @@ class LiveAudioInjectorManager @Inject constructor(
                 val remaining = primaryHoldEndElapsedMs - SystemClock.elapsedRealtime()
                 if (remaining <= 0L) break
                 val sec = String.format(java.util.Locale.US, "%.1f", remaining / 1000f)
-                _activeHoldStatus.value = "⏸ تثبيت بث المباراة الأصلي: ${sec}s"
+                _activeHoldStatus.value = context.getString(R.string.live_audio_hold_match, sec)
                 delay(minOf(remaining, 100L))
             }
             primaryHoldEndElapsedMs = 0L

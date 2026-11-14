@@ -23,9 +23,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -33,6 +33,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface as TvSurface
+import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
@@ -50,13 +51,14 @@ fun AudioSyncBottomSheet(
     modifier: Modifier = Modifier
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
+    val layoutDirection = LocalLayoutDirection.current
 
     if (isTv) {
         Dialog(
             onDismissRequest = onDismissRequest,
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = Color(0xFF111622),
@@ -79,7 +81,7 @@ fun AudioSyncBottomSheet(
             }
         }
     } else {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             ModalBottomSheet(
                 onDismissRequest = onDismissRequest,
                 containerColor = Color(0xFF111622),
@@ -169,7 +171,7 @@ private fun AudioSyncContent(
                 }
                 Column {
                     Text(
-                        text = "الصوتيات وتأخير التعليق",
+                        text = stringResource(R.string.audio_sync_sheet_title),
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -200,7 +202,7 @@ private fun AudioSyncContent(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "إغلاق (Close)",
+                            contentDescription = stringResource(R.string.generic_close),
                             tint = if (isCloseBtnFocused) Color.Black else Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.size(16.dp)
                         )
@@ -215,7 +217,7 @@ private fun AudioSyncContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "إغلاق (Close)",
+                        contentDescription = stringResource(R.string.generic_close),
                         tint = Color.White.copy(alpha = 0.8f),
                         modifier = Modifier.size(16.dp)
                     )
@@ -227,7 +229,7 @@ private fun AudioSyncContent(
 
         // List of Sources
         Text(
-            text = "مصادر الصوت والتعليق البديل:",
+            text = stringResource(R.string.audio_sync_sources),
             color = Color(0xFFA0A5B5),
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
@@ -256,7 +258,7 @@ private fun AudioSyncContent(
 
         // Delay Control Section
         Text(
-            text = "مزامنة وتأخير التعليق (Delay Control):",
+            text = stringResource(R.string.audio_sync_delay_control),
             color = Color(0xFFA0A5B5),
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
@@ -278,18 +280,20 @@ private fun AudioSyncContent(
             ) {
                 val formattedDelay = if (currentDelaySeconds > 0) "+$currentDelaySeconds" else "$currentDelaySeconds"
                 Text(
-                    text = "التأخير: $formattedDelay ث",
+                    text = stringResource(R.string.audio_sync_delay_sec, formattedDelay),
                     color = if (currentDelaySeconds != 0) Color(0xFF00E5FF) else Color.White,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Black,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = when {
-                        currentDelaySeconds > 0 -> "تأخير التعليق لمطابقة الفيديو"
-                        currentDelaySeconds < 0 -> "تقديم التعليق لمطابقة الفيديو"
-                        else -> "التعليق متزامن تماماً (0 ث)"
-                    },
+                    text = stringResource(
+                        when {
+                            currentDelaySeconds > 0 -> R.string.audio_sync_delay_positive
+                            currentDelaySeconds < 0 -> R.string.audio_sync_delay_negative
+                            else -> R.string.audio_sync_delay_zero
+                        }
+                    ),
                     color = Color(0xFFA0A5B5),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
@@ -343,10 +347,11 @@ private fun AudioSyncContent(
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "حفظ التأخير (Save)",
+                            text = stringResource(R.string.audio_sync_save),
                             color = Color.Black,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            maxLines = 1
                         )
                     }
                 }
@@ -371,10 +376,11 @@ private fun AudioSyncContent(
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "إغلاق (Close)",
+                            text = stringResource(R.string.generic_close),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            maxLines = 1
                         )
                     }
                 }
@@ -394,9 +400,10 @@ private fun AudioSyncContent(
                         .height(46.dp)
                 ) {
                     Text(
-                        text = "حفظ التأخير (Save)",
+                        text = stringResource(R.string.audio_sync_save),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        maxLines = 1
                     )
                 }
 
@@ -412,9 +419,10 @@ private fun AudioSyncContent(
                         .height(46.dp)
                 ) {
                     Text(
-                        text = "إغلاق (Close)",
+                        text = stringResource(R.string.generic_close),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        maxLines = 1
                     )
                 }
             }

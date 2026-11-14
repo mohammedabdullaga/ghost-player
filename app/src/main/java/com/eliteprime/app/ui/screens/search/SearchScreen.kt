@@ -113,7 +113,8 @@ fun SearchScreen(
                     onSearchAction = {
                         keyboardController?.hide()
                         viewModel.onSearchSubmitted()
-                    }
+                    },
+                    selectedFilter = selectedFilter
                 )
             } else {
                 MobileSearchHeader(
@@ -125,59 +126,58 @@ fun SearchScreen(
                     onSearchAction = {
                         keyboardController?.hide()
                         viewModel.onSearchSubmitted()
-                    }
+                    },
+                    selectedFilter = selectedFilter
                 )
             }
 
-            // 2. CATEGORY FILTER CHIPS
-            if (query.isNotBlank() || totalResultsCount > 0) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = horizontalPadding, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp)
-                ) {
-                    item {
-                        SearchFilterChip(
-                            label = "الكل",
-                            count = totalResultsCount,
-                            icon = Icons.Default.AllInclusive,
-                            isActive = selectedFilter == SearchResultFilter.ALL,
-                            accentColor = accentColor,
-                            onClick = { viewModel.setFilter(SearchResultFilter.ALL) }
-                        )
-                    }
-                    item {
-                        SearchFilterChip(
-                            label = stringResource(R.string.filter_movies),
-                            count = uiState.movies.size,
-                            icon = Icons.Default.Movie,
-                            isActive = selectedFilter == SearchResultFilter.MOVIES,
-                            accentColor = accentColor,
-                            onClick = { viewModel.setFilter(SearchResultFilter.MOVIES) }
-                        )
-                    }
-                    item {
-                        SearchFilterChip(
-                            label = stringResource(R.string.filter_series),
-                            count = uiState.series.size,
-                            icon = Icons.Default.VideoLibrary,
-                            isActive = selectedFilter == SearchResultFilter.SERIES,
-                            accentColor = accentColor,
-                            onClick = { viewModel.setFilter(SearchResultFilter.SERIES) }
-                        )
-                    }
-                    item {
-                        SearchFilterChip(
-                            label = stringResource(R.string.generic_live),
-                            count = uiState.channels.size,
-                            icon = Icons.Default.Tv,
-                            isActive = selectedFilter == SearchResultFilter.LIVE_TV,
-                            accentColor = accentColor,
-                            onClick = { viewModel.setFilter(SearchResultFilter.LIVE_TV) }
-                        )
-                    }
+            // 2. CATEGORY FILTER CHIPS (Always visible immediately upon entering search)
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp)
+            ) {
+                item {
+                    SearchFilterChip(
+                        label = stringResource(R.string.live_scope_all),
+                        count = totalResultsCount,
+                        icon = Icons.Default.AllInclusive,
+                        isActive = selectedFilter == SearchResultFilter.ALL,
+                        accentColor = accentColor,
+                        onClick = { viewModel.setFilter(SearchResultFilter.ALL) }
+                    )
+                }
+                item {
+                    SearchFilterChip(
+                        label = stringResource(R.string.filter_movies),
+                        count = uiState.movies.size,
+                        icon = Icons.Default.Movie,
+                        isActive = selectedFilter == SearchResultFilter.MOVIES,
+                        accentColor = accentColor,
+                        onClick = { viewModel.setFilter(SearchResultFilter.MOVIES) }
+                    )
+                }
+                item {
+                    SearchFilterChip(
+                        label = stringResource(R.string.filter_series),
+                        count = uiState.series.size,
+                        icon = Icons.Default.VideoLibrary,
+                        isActive = selectedFilter == SearchResultFilter.SERIES,
+                        accentColor = accentColor,
+                        onClick = { viewModel.setFilter(SearchResultFilter.SERIES) }
+                    )
+                }
+                item {
+                    SearchFilterChip(
+                        label = stringResource(R.string.generic_live),
+                        count = uiState.channels.size,
+                        icon = Icons.Default.Tv,
+                        isActive = selectedFilter == SearchResultFilter.LIVE_TV,
+                        accentColor = accentColor,
+                        onClick = { viewModel.setFilter(SearchResultFilter.LIVE_TV) }
+                    )
                 }
             }
 
@@ -190,8 +190,9 @@ fun SearchScreen(
                 when {
                     query.isBlank() -> {
                         ModernIdleState(
-                            onSuggestionClick = { suggestion ->
-                                viewModel.onQueryChange(suggestion)
+                            selectedFilter = selectedFilter,
+                            onSelectFilter = { filter ->
+                                viewModel.setFilter(filter)
                             }
                         )
                     }
@@ -264,9 +265,17 @@ private fun MobileSearchHeader(
     focusRequester: FocusRequester,
     accentColor: Color,
     onBack: () -> Unit,
-    onSearchAction: () -> Unit
+    onSearchAction: () -> Unit,
+    selectedFilter: SearchResultFilter = SearchResultFilter.ALL
 ) {
     var isFocused by remember { mutableStateOf(false) }
+
+    val searchPlaceholder = when (selectedFilter) {
+        SearchResultFilter.ALL -> stringResource(R.string.search_all_hint)
+        SearchResultFilter.MOVIES -> stringResource(R.string.search_movies_hint)
+        SearchResultFilter.SERIES -> stringResource(R.string.search_series_hint)
+        SearchResultFilter.LIVE_TV -> stringResource(R.string.search_live_hint)
+    }
 
     Row(
         modifier = Modifier
@@ -324,7 +333,7 @@ private fun MobileSearchHeader(
                 ) {
                     if (query.isEmpty()) {
                         Text(
-                            text = "ابحث عن فيلم، مسلسل، أو قناة...",
+                            text = searchPlaceholder,
                             color = SearchTheme.TextMuted,
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -361,7 +370,7 @@ private fun MobileSearchHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "مسح",
+                            contentDescription = stringResource(R.string.action_clear),
                             tint = Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.size(16.dp)
                         )
@@ -382,7 +391,8 @@ private fun TvSearchHeader(
     focusRequester: FocusRequester,
     accentColor: Color,
     onBack: () -> Unit,
-    onSearchAction: () -> Unit
+    onSearchAction: () -> Unit,
+    selectedFilter: SearchResultFilter = SearchResultFilter.ALL
 ) {
     Column(
         modifier = Modifier
@@ -431,7 +441,12 @@ private fun TvSearchHeader(
                     .focusRequester(focusRequester),
                 placeholder = {
                     Text(
-                        stringResource(R.string.search_placeholder),
+                        text = when (selectedFilter) {
+                            SearchResultFilter.ALL -> stringResource(R.string.search_placeholder)
+                            SearchResultFilter.MOVIES -> stringResource(R.string.search_movies_short_hint)
+                            SearchResultFilter.SERIES -> stringResource(R.string.search_series_short_hint)
+                            SearchResultFilter.LIVE_TV -> stringResource(R.string.search_live_short_hint)
+                        },
                         color = Color.White.copy(alpha = 0.5f)
                     )
                 },
@@ -552,7 +567,7 @@ private fun SearchAllResultsView(
         if (movies.isNotEmpty()) {
             item {
                 SectionHeaderWithAction(
-                    title = "الأفلام",
+                    title = stringResource(R.string.nav_movies),
                     count = movies.size,
                     accentColor = accentColor,
                     horizontalPadding = horizontalPadding,
@@ -579,7 +594,7 @@ private fun SearchAllResultsView(
         if (series.isNotEmpty()) {
             item {
                 SectionHeaderWithAction(
-                    title = "المسلسلات",
+                    title = stringResource(R.string.nav_series),
                     count = series.size,
                     accentColor = accentColor,
                     horizontalPadding = horizontalPadding,
@@ -606,7 +621,7 @@ private fun SearchAllResultsView(
         if (channels.isNotEmpty()) {
             item {
                 SectionHeaderWithAction(
-                    title = "القنوات المباشرة",
+                    title = stringResource(R.string.search_live_channels_title),
                     count = channels.size,
                     accentColor = accentColor,
                     horizontalPadding = horizontalPadding,
@@ -678,7 +693,7 @@ private fun SectionHeaderWithAction(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = "عرض الكل",
+                text = stringResource(R.string.action_show_all),
                 color = accentColor,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -774,11 +789,31 @@ private fun ChannelsListView(
 }
 
 // -------------------------------------------------------------
-// IDLE STATE (Suggestions & Prompts)
+// IDLE STATE (Content Type Filters & Prompts)
 // -------------------------------------------------------------
 @Composable
-private fun ModernIdleState(onSuggestionClick: (String) -> Unit) {
-    val suggestions = listOf("أكشن", "كوميديا", "دراما", "رعب", "وثائقي", "رمضان", "رياضة", "أطفال")
+private fun ModernIdleState(
+    selectedFilter: SearchResultFilter,
+    onSelectFilter: (SearchResultFilter) -> Unit
+) {
+    val (titleText, descText) = when (selectedFilter) {
+        SearchResultFilter.ALL -> Pair(
+            stringResource(R.string.search_idle_all_title),
+            stringResource(R.string.search_idle_all_desc)
+        )
+        SearchResultFilter.MOVIES -> Pair(
+            stringResource(R.string.search_idle_movies_title),
+            stringResource(R.string.search_idle_movies_desc)
+        )
+        SearchResultFilter.SERIES -> Pair(
+            stringResource(R.string.search_idle_series_title),
+            stringResource(R.string.search_idle_series_desc)
+        )
+        SearchResultFilter.LIVE_TV -> Pair(
+            stringResource(R.string.search_idle_live_title),
+            stringResource(R.string.search_idle_live_desc)
+        )
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -790,23 +825,28 @@ private fun ModernIdleState(onSuggestionClick: (String) -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(64.dp)
                     .background(Color(0xFF00E5FF).copy(alpha = 0.1f), CircleShape)
                     .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.25f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.Search,
+                    imageVector = when (selectedFilter) {
+                        SearchResultFilter.ALL -> Icons.Default.Search
+                        SearchResultFilter.MOVIES -> Icons.Default.Movie
+                        SearchResultFilter.SERIES -> Icons.Default.VideoLibrary
+                        SearchResultFilter.LIVE_TV -> Icons.Default.Tv
+                    },
                     contentDescription = null,
                     tint = Color(0xFF00E5FF),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "استكشف مكتبة المحتوى",
+                text = titleText,
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp
@@ -815,7 +855,7 @@ private fun ModernIdleState(onSuggestionClick: (String) -> Unit) {
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "ابحث بالاسم عن الأفلام، المسلسلات، أو القنوات التلفزيونية",
+                text = descText,
                 color = SearchTheme.TextMuted,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center
@@ -824,33 +864,124 @@ private fun ModernIdleState(onSuggestionClick: (String) -> Unit) {
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "اقتراحات شائعة",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
+                text = stringResource(R.string.tv_search_pick_type_title),
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp)
+            // 2x2 Grid of Content Type Selection Cards for Mobile
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(suggestions) { item ->
-                    Surface(
-                        onClick = { onSuggestionClick(item) },
-                        color = Color.White.copy(alpha = 0.06f),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
-                    ) {
-                        Text(
-                            text = item,
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MobileSearchTypeCard(
+                        title = stringResource(R.string.live_scope_all),
+                        subtitle = stringResource(R.string.search_type_all_short),
+                        icon = Icons.Default.Apps,
+                        isSelected = selectedFilter == SearchResultFilter.ALL,
+                        onClick = { onSelectFilter(SearchResultFilter.ALL) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    MobileSearchTypeCard(
+                        title = stringResource(R.string.nav_movies),
+                        subtitle = stringResource(R.string.search_type_movies_short),
+                        icon = Icons.Default.Movie,
+                        isSelected = selectedFilter == SearchResultFilter.MOVIES,
+                        onClick = { onSelectFilter(SearchResultFilter.MOVIES) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MobileSearchTypeCard(
+                        title = stringResource(R.string.nav_series),
+                        subtitle = stringResource(R.string.search_type_series_short),
+                        icon = Icons.Default.VideoLibrary,
+                        isSelected = selectedFilter == SearchResultFilter.SERIES,
+                        onClick = { onSelectFilter(SearchResultFilter.SERIES) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    MobileSearchTypeCard(
+                        title = stringResource(R.string.nav_live_tv),
+                        subtitle = stringResource(R.string.search_type_live_short),
+                        icon = Icons.Default.LiveTv,
+                        isSelected = selectedFilter == SearchResultFilter.LIVE_TV,
+                        onClick = { onSelectFilter(SearchResultFilter.LIVE_TV) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileSearchTypeCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(68.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) Color(0xFF142E35) else Color.White.copy(alpha = 0.05f),
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.10f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        if (isSelected) Color(0xFF00E5FF).copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isSelected) Color(0xFF00E5FF) else Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.Center) {
+                Text(
+                    text = title,
+                    color = if (isSelected) Color(0xFF00E5FF) else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -873,7 +1004,7 @@ private fun ModernLoadingState(accentColor: Color) {
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "جاري البحث...",
+                text = stringResource(R.string.search_searching),
                 color = SearchTheme.TextMuted,
                 fontSize = 13.sp
             )
@@ -911,7 +1042,7 @@ private fun ModernNoResultsState(query: String) {
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "لا توجد نتائج مطابقة",
+                text = stringResource(R.string.search_no_results),
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp
@@ -920,7 +1051,7 @@ private fun ModernNoResultsState(query: String) {
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "لم نتمكن من العثور على أي محتوى يطابق \"$query\". يرجى التحقق من كتابة الكلمات بدقة.",
+                text = stringResource(R.string.search_no_results_query, query),
                 color = SearchTheme.TextMuted,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center

@@ -92,12 +92,13 @@ object NetworkModule {
                 if (!ProxyConfig.isEnabled) return listOf(Proxy.NO_PROXY)
 
                 val host = uri?.host ?: ""
-                // Bypass local engine and common metadata providers
+                // Bypass local engine, metadata providers, and remote config endpoint
                 if (host == "127.0.0.1" || 
                     host == "localhost" || 
                     host.contains("tmdb.org", ignoreCase = true) || 
                     host.contains("themoviedb.org", ignoreCase = true) ||
-                    host.contains("api.arenaliveapp.top", ignoreCase = true)) {
+                    host.contains("api.arenaliveapp.top", ignoreCase = true) ||
+                    host.contains("dropremax.site", ignoreCase = true)) {
                     return listOf(Proxy.NO_PROXY)
                 }
 

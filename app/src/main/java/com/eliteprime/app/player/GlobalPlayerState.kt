@@ -1,7 +1,10 @@
 package com.eliteprime.app.player
 
+import android.content.Context
 import android.util.Log
 import androidx.compose.ui.geometry.Rect
+import com.eliteprime.app.util.isTelevisionDevice
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +16,9 @@ enum class PlayerViewMode {
 }
 
 @Singleton
-class GlobalPlayerState @Inject constructor() {
+class GlobalPlayerState @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) {
 
     private val _mode = MutableStateFlow(PlayerViewMode.HIDDEN)
     val mode: StateFlow<PlayerViewMode> = _mode.asStateFlow()
@@ -21,7 +26,14 @@ class GlobalPlayerState @Inject constructor() {
     private val _activeEngine = MutableStateFlow<PlayerEngine?>(null)
     val activeEngine: StateFlow<PlayerEngine?> = _activeEngine.asStateFlow()
 
-    private val _resizeMode = MutableStateFlow(PlayerSurfaceResizeMode.FIT)
+    // On mobile devices, default to FILL (stretch to full screen without edge cuts)
+    // On Android TV, default to FIT (original broadcast ratio)
+    private val defaultResizeMode = if (context.isTelevisionDevice()) {
+        PlayerSurfaceResizeMode.FIT
+    } else {
+        PlayerSurfaceResizeMode.FILL
+    }
+    private val _resizeMode = MutableStateFlow(defaultResizeMode)
     val resizeMode: StateFlow<PlayerSurfaceResizeMode> = _resizeMode.asStateFlow()
 
     // Target bounds for preview mode

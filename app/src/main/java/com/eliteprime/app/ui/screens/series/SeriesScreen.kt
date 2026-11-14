@@ -7,6 +7,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,8 @@ import androidx.compose.ui.layout.ContentScale
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.eliteprime.app.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,9 +49,13 @@ import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.screens.home.MobilePosterCardWithTag
+import com.eliteprime.app.ui.screens.home.MobileSeeMorePosterCard
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.TvSeriesScreen
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
+import com.eliteprime.app.ui.tv.screens.extractLanguageTag
+import com.eliteprime.app.ui.tv.screens.extractQualityTag
+import com.eliteprime.app.ui.tv.screens.QualityBadge
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -219,6 +226,9 @@ private fun MobileSeriesScreenContent(
         if (!isPortrait) {
             item {
                 val isSyncing by viewModel.isSyncing.collectAsState()
+                val syncStartedMsg = stringResource(R.string.sync_started_toast)
+                val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+                val syncFailedMsg = stringResource(R.string.sync_failed_toast)
                 MobileTopBar(
                     activeTab = MobileNavTab.SERIES,
                     isScrolled = !isTopScrolled.value,
@@ -235,11 +245,11 @@ private fun MobileSeriesScreenContent(
                     onNavigateToSearch = onNavigateToSearch,
                     onNavigateToSettings = onNavigateToSettings,
                     onSyncClick = {
-                        Toast.makeText(context, "بدء مزامنة القنوات والمحتوى...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
                         viewModel.syncCatalog { success ->
                             Toast.makeText(
                                 context,
-                                if (success) "تم تحديث القنوات والمحتوى بنجاح" else "فشل التحديث، يرجى المحاولة لاحقاً",
+                                if (success) syncSuccessMsg else syncFailedMsg,
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -350,13 +360,13 @@ private fun MobileSeriesScreenContent(
                                 modifier = Modifier.padding(top = 4.dp)
                             ) {
                                 MobilePrimaryButton(
-                                    text = "عرض المسلسل",
+                                    text = stringResource(R.string.action_watch_series),
                                     icon = Icons.Default.PlayArrow,
                                     onClick = { onSeriesClick(hero.series) }
                                 )
 
                                 MobileSecondaryButton(
-                                    text = "التفاصيل",
+                                    text = stringResource(R.string.action_details),
                                     icon = Icons.Default.Info,
                                     onClick = { onSeriesClick(hero.series) }
                                 )
@@ -462,13 +472,13 @@ private fun MobileSeriesScreenContent(
                                 modifier = Modifier.padding(top = 4.dp)
                             ) {
                                 MobilePrimaryButton(
-                                    text = "عرض المسلسل",
+                                    text = stringResource(R.string.action_watch_series),
                                     icon = Icons.Default.PlayArrow,
                                     onClick = { onSeriesClick(hero.series) }
                                 )
 
                                 MobileSecondaryButton(
-                                    text = "التفاصيل",
+                                    text = stringResource(R.string.action_details),
                                     icon = Icons.Default.Info,
                                     onClick = { onSeriesClick(hero.series) }
                                 )
@@ -479,10 +489,10 @@ private fun MobileSeriesScreenContent(
             }
         }
 
-        // 3. ROW 1 (IMMEDIATE FIRST SHELF BELOW HERO): "أضيف حديثاً (مسلسلات)"
+        // 3. ROW 1 (IMMEDIATE FIRST SHELF BELOW HERO): Recently Added Series
         if (recentlyAdded.isNotEmpty()) {
             item {
-                MobileSeriesSectionHeader(title = "أضيف حديثاً (مسلسلات)") {
+                MobileSeriesSectionHeader(title = stringResource(R.string.home_recently_added_series)) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
@@ -490,7 +500,7 @@ private fun MobileSeriesScreenContent(
                         itemsIndexed(recentlyAdded, key = { _, s -> s.id }) { _, series ->
                             val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(series.name),
+                                title = series.name,
                                 posterUrl = series.cover ?: series.backdropUrl,
                                 rating = rating,
                                 year = series.releaseDate?.take(4),
@@ -516,10 +526,10 @@ private fun MobileSeriesScreenContent(
             }
         }
 
-        // 6. "المسلسلات الأكثر تقييماً" WITH TITLE TAGS
+        // 6. Top Rated Series WITH TITLE TAGS
         if (topRated.isNotEmpty()) {
             item {
-                MobileSeriesSectionHeader(title = "المسلسلات الأكثر تقييماً") {
+                MobileSeriesSectionHeader(title = stringResource(R.string.home_top_rated_series)) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
@@ -527,7 +537,7 @@ private fun MobileSeriesScreenContent(
                         itemsIndexed(topRated, key = { _, s -> s.id }) { _, series ->
                             val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(series.name),
+                                title = series.name,
                                 posterUrl = series.cover ?: series.backdropUrl,
                                 rating = rating,
                                 year = series.releaseDate?.take(4),
@@ -541,10 +551,10 @@ private fun MobileSeriesScreenContent(
             }
         }
 
-        // 7. "متابعة المشاهدة"
+        // 7. Continue Watching
         if (continueWatching.isNotEmpty()) {
             item {
-                MobileSeriesSectionHeader(title = "متابعة المشاهدة") {
+                MobileSeriesSectionHeader(title = stringResource(R.string.home_continue_watching)) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
@@ -571,16 +581,27 @@ private fun MobileSeriesScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
-                        itemsIndexed(categoryRow.items, key = { _, s -> s.id }) { _, series ->
+                        val itemsToShow = categoryRow.items.take(30)
+                        itemsIndexed(itemsToShow, key = { _, s -> s.id }) { _, series ->
                             val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
                             MobilePosterCardWithTag(
-                                title = cleanStreamName(series.name),
+                                title = series.name,
                                 posterUrl = series.cover ?: series.backdropUrl,
                                 rating = rating,
                                 year = series.releaseDate?.take(4),
                                 onClick = { onSeriesClick(series) },
                                 isFavorite = series.isFavorite,
                                 onToggleFavorite = { viewModel.toggleFavorite(series) }
+                            )
+                        }
+                        item {
+                            MobileSeeMorePosterCard(
+                                title = stringResource(R.string.action_see_more),
+                                subtitle = categoryRow.categoryName,
+                                width = 112.dp,
+                                onClick = {
+                                    onCategoryClick(categoryRow.categoryId, categoryRow.categoryName)
+                                }
                             )
                         }
                     }
@@ -708,14 +729,14 @@ private fun MobileSeriesSectionHeader(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "عرض الكل",
+                        text = stringResource(R.string.action_show_all),
                         color = MobileSeriesTheme.AccentCyan,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "See all",
+                        contentDescription = stringResource(R.string.action_show_all),
                         tint = MobileSeriesTheme.AccentCyan,
                         modifier = Modifier.size(13.dp)
                     )
@@ -735,43 +756,20 @@ private fun MobileTop10SeriesCategoriesRow(
 ) {
     val top10Categories = remember(categories) { categories.take(10) }
 
-    MobileSeriesSectionHeader(title = "باقات المسلسلات") {
+    MobileSeriesSectionHeader(title = stringResource(R.string.home_series_categories)) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 20.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
-                val count = remember(category.categoryId) {
-                    viewModel.getCategoryCount(category.categoryId)
-                }
-                val labelWithCount = if (count > 0) "${category.categoryName} ($count)" else category.categoryName
-
-                Box(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable { onCategoryClick(category.categoryId, category.categoryName) }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = labelWithCount,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
+            // First item: Prominent Show All Action Button
             item {
                 Surface(
                     onClick = onShowAllClick,
-                    modifier = Modifier.height(34.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MobileSeriesTheme.PrimaryTeal.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, MobileSeriesTheme.PrimaryTeal)
+                    modifier = Modifier.height(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MobileSeriesTheme.PrimaryTeal.copy(alpha = 0.22f),
+                    border = BorderStroke(1.5.dp, MobileSeriesTheme.PrimaryTeal)
                 ) {
                     Row(
                         modifier = Modifier
@@ -780,18 +778,63 @@ private fun MobileTop10SeriesCategoriesRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "عرض الكل",
-                            color = MobileSeriesTheme.PrimaryTeal,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            imageVector = Icons.Default.GridView,
                             contentDescription = null,
                             tint = MobileSeriesTheme.PrimaryTeal,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
+                        Text(
+                            text = stringResource(R.string.action_show_all),
+                            color = MobileSeriesTheme.PrimaryTeal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
+                val count = remember(category.categoryId) {
+                    viewModel.getCategoryCount(category.categoryId)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF161F2E))
+                        .border(BorderStroke(1.dp, Color(0xFF2E3E56)), RoundedCornerShape(10.dp))
+                        .clickable { onCategoryClick(category.categoryId, category.categoryName) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = category.categoryName,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (count > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MobileSeriesTheme.PrimaryTeal.copy(alpha = 0.18f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "$count",
+                                    color = MobileSeriesTheme.PrimaryTeal,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -805,6 +848,8 @@ private fun MobileSeriesContinueCard(
     onClick: () -> Unit
 ) {
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val languageTag = remember(history.name) { extractLanguageTag(history.name) }
+    val qualityTag = remember(history.name) { extractQualityTag(history.name) }
 
     Box(
         modifier = Modifier
@@ -824,6 +869,14 @@ private fun MobileSeriesContinueCard(
             error = { ShimmerBox(Modifier.fillMaxSize()) }
         )
 
+        // 4K Ultra HD Badge / Quality Tag on top-start
+        QualityBadge(
+            qualityTag = qualityTag,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp)
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -834,15 +887,34 @@ private fun MobileSeriesContinueCard(
                 ),
             contentAlignment = Alignment.BottomStart
         ) {
-            Text(
-                text = cleanTitle,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(6.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (languageTag != null) {
+                    Surface(
+                        color = Color(0xFFFF6D00),
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = languageTag,
+                            color = Color.Black,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = cleanTitle,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
@@ -893,13 +965,13 @@ private fun MobileSeriesCategoriesPopupDialog(
                 ) {
                     Column {
                         Text(
-                            text = "جميع باقات المسلسلات",
+                            text = stringResource(R.string.home_all_series_categories),
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${categories.size} باقة متاحة",
+                            text = stringResource(R.string.home_categories_available, categories.size),
                             color = MobileSeriesTheme.TextMuted,
                             fontSize = 11.sp
                         )
@@ -968,7 +1040,7 @@ private fun MobileSeriesCategoriesPopupDialog(
 
                                 if (count > 0) {
                                     Text(
-                                        text = "$count مسلسل",
+                                        text = stringResource(R.string.home_series_count, count),
                                         color = MobileSeriesTheme.TextMuted,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold

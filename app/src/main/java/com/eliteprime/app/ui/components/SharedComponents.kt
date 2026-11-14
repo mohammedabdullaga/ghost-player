@@ -57,6 +57,7 @@ import coil3.request.crossfade
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.ui.tv.screens.extractLanguageTag
 import com.eliteprime.app.ui.tv.screens.extractQualityTag
+import com.eliteprime.app.ui.tv.screens.QualityBadge
 import coil3.size.Precision
 import coil3.size.Size
 import coil3.compose.SubcomposeAsyncImage
@@ -376,6 +377,8 @@ fun VodPosterCard(
     val isLite = DeviceRenderProfile.isLiteMode()
     var isFocused by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val favAddedMsg = stringResource(R.string.fav_added)
+    val favRemovedMsg = stringResource(R.string.fav_removed)
     var showMenu by remember { mutableStateOf(false) }
 
     if (isTv) {
@@ -384,7 +387,7 @@ fun VodPosterCard(
             onLongClick = {
                 if (onToggleFavorite != null) {
                     onToggleFavorite(movie)
-                    val msg = if (movie.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                    val msg = if (movie.isFavorite) favRemovedMsg else favAddedMsg
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     onLongClick()
@@ -438,7 +441,7 @@ fun VodPosterCard(
                     DropdownMenuItem(
                         text = {
                             Text(
-                                text = if (movie.isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                text = stringResource(if (movie.isFavorite) R.string.fav_remove else R.string.fav_add),
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
@@ -455,7 +458,7 @@ fun VodPosterCard(
                         onClick = {
                             showMenu = false
                             onToggleFavorite(movie)
-                            val msg = if (movie.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                            val msg = if (movie.isFavorite) favRemovedMsg else favAddedMsg
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     )
@@ -477,6 +480,8 @@ fun SeriesPosterCard(
     val isLite = DeviceRenderProfile.isLiteMode()
     var isFocused by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val favAddedMsg = stringResource(R.string.fav_added)
+    val favRemovedMsg = stringResource(R.string.fav_removed)
     var showMenu by remember { mutableStateOf(false) }
 
     if (isTv) {
@@ -485,7 +490,7 @@ fun SeriesPosterCard(
             onLongClick = {
                 if (onToggleFavorite != null) {
                     onToggleFavorite(series)
-                    val msg = if (series.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                    val msg = if (series.isFavorite) favRemovedMsg else favAddedMsg
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     onLongClick()
@@ -539,7 +544,7 @@ fun SeriesPosterCard(
                     DropdownMenuItem(
                         text = {
                             Text(
-                                text = if (series.isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                text = stringResource(if (series.isFavorite) R.string.fav_remove else R.string.fav_add),
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
@@ -556,7 +561,7 @@ fun SeriesPosterCard(
                         onClick = {
                             showMenu = false
                             onToggleFavorite(series)
-                            val msg = if (series.isFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة"
+                            val msg = if (series.isFavorite) favRemovedMsg else favAddedMsg
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     )
@@ -578,6 +583,10 @@ private fun VodPosterCardContent(
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val isLite = DeviceRenderProfile.isLiteMode()
+
+    val cleanTitle = remember(name) { cleanStreamName(name) }
+    val languageTag = remember(name) { extractLanguageTag(name) }
+    val qualityTag = remember(name) { extractQualityTag(name) }
 
     Column(
         modifier = Modifier
@@ -604,19 +613,27 @@ private fun VodPosterCardContent(
                     .size(if (isTv) Size(300, 450) else Size(150, 225))
                     .precision(Precision.INEXACT)
                     .build(),
-                contentDescription = name,
+                contentDescription = cleanTitle,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
                 error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
             )
 
-            // Favorite star badge inside poster top-start
+            // 4K Ultra HD Badge / Quality Tag on top-start
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 5.dp, top = 5.dp)
+            )
+
+            // Favorite star badge inside poster
             if (isFavorite) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp),
+                        .padding(start = if (qualityTag != null) (if (qualityTag == "4K") 38.dp else 46.dp) else 6.dp, top = 6.dp),
                     color = AppColors.ArenaOrange,
                     shape = RoundedCornerShape(4.dp)
                 ) {
@@ -662,25 +679,54 @@ private fun VodPosterCardContent(
             }
         }
         
-        // 2. Title Card Area — always visible, high-contrast footer with consistent height
+        // 2. Title Card Area — always visible, high-contrast footer with consistent height & static language tag
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (isTv) 46.dp else 42.dp)
-                .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26))
-                .padding(vertical = 5.dp, horizontal = 8.dp),
+                .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26)),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = name,
-                color = if (isFocused) Color(0xFF080B10) else Color.White,
-                fontSize = if (isTv) 13.sp else 12.sp,
-                fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                lineHeight = if (isTv) 15.5.sp else 14.5.sp,
-                overflow = TextOverflow.Ellipsis
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (languageTag != null) 34.dp else 6.dp,
+                        end = 6.dp,
+                        top = 2.dp,
+                        bottom = 2.dp
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = cleanTitle,
+                    color = if (isFocused) Color(0xFF080B10) else Color.White,
+                    fontSize = if (isTv) 13.sp else 11.5.sp,
+                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = if (isFocused) 1 else 2,
+                    lineHeight = if (isTv) 15.5.sp else 13.5.sp,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
+                )
+            }
+
+            // Static Language Tag anchored to bottom-start corner with inverted curvature
+            if (languageTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = languageTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -808,24 +854,13 @@ fun ContinueWatchingCard(
                 error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
             )
 
-            // 4K / Quality Orange Tag
-            if (qualityTag != null) {
-                Surface(
-                    color = Color(0xFFFF6D00),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = qualityTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    )
-                }
-            }
+            // 4K Ultra HD Badge / Quality Tag on top-start
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 6.dp, top = 6.dp)
+            )
 
             // Bottom Scrim
             Box(
@@ -846,17 +881,16 @@ fun ContinueWatchingCard(
                 ) {
                     if (languageTag != null) {
                         Surface(
-                            color = Color(0x3300E5FF),
+                            color = Color(0xFFFF6D00),
                             shape = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, Color(0xFF00E5FF)),
-                            modifier = Modifier.padding(end = 4.dp)
+                            modifier = Modifier.padding(end = 6.dp)
                         ) {
                             Text(
                                 text = languageTag,
-                                color = Color(0xFF00E5FF),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                color = Color.Black,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -906,7 +940,7 @@ fun ContinueWatchingCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "خيارات",
+                            contentDescription = stringResource(R.string.action_options),
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
                         )
@@ -920,7 +954,7 @@ fun ContinueWatchingCard(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = "إزالة من قائمة المتابعة",
+                                    text = stringResource(R.string.action_remove_continue),
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
@@ -987,14 +1021,12 @@ fun ContinueWatchingCard(
                         error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
                     )
 
-                    // Episode badge on top-start
+                    // Episode badge on top-start with inverted curve
                     if ((history.type == "series" || history.type == "series_episode") && history.seasonNumber != null) {
                         Surface(
                             color = Color(0xD90B0E14),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(6.dp)
+                            shape = RoundedCornerShape(topStart = 14.dp, bottomEnd = 8.dp),
+                            modifier = Modifier.align(Alignment.TopStart)
                         ) {
                             Text(
                                 text = "S${history.seasonNumber} E${history.episodeNumber}",
@@ -1006,24 +1038,13 @@ fun ContinueWatchingCard(
                         }
                     }
 
-                    // 4K / Quality Orange Tag on top-end
-                    if (qualityTag != null) {
-                        Surface(
-                            color = Color(0xFFFF6D00),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                        ) {
-                            Text(
-                                text = qualityTag,
-                                color = Color.Black,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                            )
-                        }
-                    }
+                    // 4K Ultra HD Badge / Quality Tag on top-end
+                    QualityBadge(
+                        qualityTag = qualityTag,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 6.dp, top = 6.dp)
+                    )
 
                     if (progress > 0f) {
                         LinearProgressIndicator(
@@ -1042,33 +1063,20 @@ fun ContinueWatchingCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
-                        .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                            .padding(
+                                start = if (languageTag != null) 36.dp else 6.dp,
+                                end = 6.dp,
+                                top = 3.dp,
+                                bottom = 3.dp
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (languageTag != null) {
-                            Surface(
-                                color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                                shape = RoundedCornerShape(4.dp),
-                                border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                                modifier = Modifier.padding(end = 4.dp)
-                            ) {
-                                Text(
-                                    text = languageTag,
-                                    color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
                         Text(
                             text = cleanTitle,
                             color = if (isFocused) Color(0xFF080A0F) else Color.White,
@@ -1076,8 +1084,26 @@ fun ContinueWatchingCard(
                             fontSize = 12.5.sp,
                             maxLines = 1,
                             textAlign = TextAlign.Center,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                         )
+                    }
+
+                    // Static Language Tag anchored to bottom-start corner with inverted curvature
+                    if (languageTag != null) {
+                        Surface(
+                            color = Color(0xFFFF6D00),
+                            shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
+                            modifier = Modifier.align(Alignment.BottomStart)
+                        ) {
+                            Text(
+                                text = languageTag,
+                                color = Color.Black,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -368,13 +368,13 @@ fun TvSeriesScreen(
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
                             NeonPrimaryTvButton(
-                                text = "عرض المسلسل",
+                                text = stringResource(R.string.action_watch_series),
                                 icon = Icons.Default.PlayArrow,
                                 onClick = { onSeriesClick(hero.series) }
                             )
 
                             NeonSecondaryTvButton(
-                                text = "المزيد من التفاصيل",
+                                text = stringResource(R.string.action_more_details),
                                 icon = Icons.Default.Info,
                                 onClick = { onSeriesClick(hero.series) }
                             )
@@ -383,7 +383,6 @@ fun TvSeriesScreen(
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
-            // ITEM 3: SERIES CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" POPUP BUTTON)
             if (seriesCategories.isNotEmpty()) {
                 item {
                     Top10SeriesCategoriesRow(
@@ -395,11 +394,10 @@ fun TvSeriesScreen(
                 }
             }
 
-            // ITEM 4: ROW 1 - "أضيف حديثاً (مسلسلات)"
             if (recentlyAdded.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "أضيف حديثاً (مسلسلات)"
+                        title = stringResource(R.string.home_recently_added_series)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -416,11 +414,10 @@ fun TvSeriesScreen(
                 }
             }
 
-            // ITEM 5: "متابعة المشاهدة" (CONTINUE WATCHING SERIES)
             if (continueWatching.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "متابعة المشاهدة"
+                        title = stringResource(R.string.home_continue_watching)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -437,11 +434,10 @@ fun TvSeriesScreen(
                 }
             }
 
-            // ITEM 5: ROW 2 - "المسلسلات الأكثر تقييماً"
             if (topRated.isNotEmpty()) {
                 item {
                     TvContentRowSection(
-                        title = "المسلسلات الأكثر تقييماً"
+                        title = stringResource(R.string.home_top_rated_series)
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -468,10 +464,20 @@ fun TvSeriesScreen(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
                         ) {
-                            itemsIndexed(categoryRow.items, key = { _, s -> s.id }) { _, series ->
+                            val itemsToShow = categoryRow.items.take(30)
+                            itemsIndexed(itemsToShow, key = { _, s -> s.id }) { _, series ->
                                 SeriesPosterCard(
                                     series = series,
                                     onClick = { onSeriesClick(series) }
+                                )
+                            }
+                            item {
+                                TvSeeMorePosterCard(
+                                    title = stringResource(R.string.action_see_more),
+                                    subtitle = categoryRow.categoryName,
+                                    onClick = {
+                                        onCategoryClick(categoryRow.categoryId, categoryRow.categoryName)
+                                    }
                                 )
                             }
                         }
@@ -539,13 +545,13 @@ private fun SeriesCategoriesPopupDialog(
                 ) {
                     Column {
                         Text(
-                            text = "جميع باقات المسلسلات",
+                            text = stringResource(R.string.home_all_series_categories),
                             color = Color.White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${categories.size} باقة متاحة",
+                            text = stringResource(R.string.home_categories_available, categories.size),
                             color = SeriesTheme.TextMuted,
                             fontSize = 12.sp
                         )
@@ -586,7 +592,9 @@ private fun SeriesCategoriesPopupDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(categories, key = { _, cat -> cat.id }) { index, category ->
-                        val count = categoryCounts[category.categoryId] ?: 0
+                        val count = categoryCounts[category.categoryId]
+                            ?: categoryCounts[category.categoryId.trim()]
+                            ?: viewModel.getCategoryCount(category.categoryId)
                         val modifier = if (index == 0) Modifier.focusRequester(initialRequester) else Modifier
 
                         SeriesCategoryLineItem(
@@ -664,7 +672,7 @@ private fun SeriesCategoryLineItem(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = "$seriesCount مسلسل",
+                        text = stringResource(R.string.home_series_count, seriesCount),
                         color = if (isFocused) Color.Black else SeriesTheme.TextMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -675,10 +683,6 @@ private fun SeriesCategoryLineItem(
         }
     }
 }
-
-// ============================================================================
-// SERIES CATEGORIES ROW (TOP 10 CHIPS + "عرض الكل" BUTTON)
-// ============================================================================
 
 @Composable
 private fun Top10SeriesCategoriesRow(
@@ -691,15 +695,21 @@ private fun Top10SeriesCategoriesRow(
     val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
 
     TvContentRowSection(
-        title = "باقات المسلسلات"
+        title = stringResource(R.string.home_series_categories)
     ) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 54.dp, end = 54.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            item {
+                ShowAllCategoriesButton(onClick = onShowAllClick)
+            }
+
             itemsIndexed(top10Categories, key = { _, cat -> cat.id }) { _, category ->
-                val count = categoryCounts[category.categoryId] ?: 0
+                val count = categoryCounts[category.categoryId]
+                    ?: categoryCounts[category.categoryId.trim()]
+                    ?: viewModel.getCategoryCount(category.categoryId)
 
                 NeonCategoryChip(
                     categoryName = category.categoryName,
@@ -709,11 +719,6 @@ private fun Top10SeriesCategoriesRow(
                         onCategoryClick(category.categoryId, category.categoryName)
                     }
                 )
-            }
-
-            // "عرض الكل ▶" (Show All) Action Button
-            item {
-                ShowAllCategoriesButton(onClick = onShowAllClick)
             }
         }
     }
@@ -740,12 +745,12 @@ private fun ShowAllCategoriesButton(onClick: () -> Unit) {
             },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isFocused) SeriesTheme.PrimaryTeal else Color.White.copy(alpha = 0.12f),
+            containerColor = if (isFocused) SeriesTheme.PrimaryTeal else Color(0x3300E5FF),
             focusedContainerColor = SeriesTheme.PrimaryTeal
         ),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-            border = Border(BorderStroke(1.dp, SeriesTheme.PrimaryTeal.copy(alpha = 0.6f)))
+            border = Border(BorderStroke(1.5.dp, SeriesTheme.PrimaryTeal))
         )
     ) {
         Row(
@@ -756,7 +761,7 @@ private fun ShowAllCategoriesButton(onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "عرض الكل",
+                text = stringResource(R.string.action_show_all),
                 color = if (isFocused) Color.Black else Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
@@ -967,23 +972,13 @@ private fun SeriesPosterCard(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
-            if (qualityTag != null) {
-                Surface(
-                    color = Color(0xFFFF6D00),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = qualityTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    )
-                }
-            }
+            // 4K Ultra HD Badge / Quality Tag on top-start
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 5.dp, top = 5.dp)
+            )
 
             if (series.rating > 0) {
                 Surface(
@@ -1008,33 +1003,20 @@ private fun SeriesPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .background(if (isFocused) SeriesTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(if (isFocused) SeriesTheme.PrimaryTeal else Color(0xFF151B26)),
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(
+                        start = if (languageTag != null) 34.dp else 6.dp,
+                        end = 6.dp,
+                        top = 3.dp,
+                        bottom = 3.dp
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                if (languageTag != null) {
-                    Surface(
-                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Text(
                     text = cleanTitle,
                     color = if (isFocused) Color(0xFF080B10) else Color.White,
@@ -1043,9 +1025,138 @@ private fun SeriesPosterCard(
                     lineHeight = 15.sp,
                     maxLines = if (isFocused) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                 )
             }
+
+            // Static Language Tag anchored to bottom-start corner with inverted curvature
+            if (languageTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = languageTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSeeMorePosterCard(
+    title: String? = null,
+    subtitle: String? = null,
+    onClick: () -> Unit
+) {
+    val displayTitle = title ?: stringResource(R.string.action_see_more)
+    val displaySubtitle = subtitle ?: stringResource(R.string.action_browse_all)
+    var isFocused by remember { mutableStateOf(false) }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(220),
+        label = "seeMorePosterScale"
+    )
+
+    Column(
+        modifier = Modifier
+            .width(146.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = SeriesTheme.PrimaryTeal,
+                            spotColor = SeriesTheme.PrimaryTeal
+                        )
+                        .border(
+                            width = 2.5.dp,
+                            color = SeriesTheme.PrimaryTeal,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = SeriesTheme.PrimaryTeal.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isFocused) Brush.verticalGradient(
+                    listOf(SeriesTheme.PrimaryTeal.copy(alpha = 0.25f), Color(0xFF131822))
+                ) else Brush.verticalGradient(
+                    listOf(Color(0xFF1A2230), Color(0xFF111620))
+                )
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = if (isFocused) SeriesTheme.PrimaryTeal else SeriesTheme.PrimaryTeal.copy(alpha = 0.18f),
+                    shape = CircleShape,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = displayTitle,
+                            tint = if (isFocused) Color.Black else SeriesTheme.PrimaryTeal,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = displayTitle,
+                    color = if (isFocused) SeriesTheme.PrimaryTeal else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .background(
+                    if (isFocused) SeriesTheme.PrimaryTeal else Color(0xFF151B26)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = displaySubtitle,
+                color = if (isFocused) Color(0xFF080B10) else SeriesTheme.TextMuted,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
         }
     }
 }
@@ -1123,23 +1234,13 @@ private fun ContinueWatchingCard(
                 error = { ShimmerBox(Modifier.fillMaxSize()) }
             )
 
-            if (qualityTag != null) {
-                Surface(
-                    color = Color(0xFFFF6D00),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = qualityTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                    )
-                }
-            }
+            // 4K Ultra HD Badge / Quality Tag on top-start
+            QualityBadge(
+                qualityTag = qualityTag,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 5.dp, top = 5.dp)
+            )
 
             if (history.seasonNumber != null && history.episodeNumber != null) {
                 Surface(
@@ -1192,33 +1293,20 @@ private fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .background(if (isFocused) SeriesTheme.PrimaryTeal else Color(0xFF151B26))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(if (isFocused) SeriesTheme.PrimaryTeal else Color(0xFF151B26)),
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(
+                        start = if (languageTag != null) 34.dp else 6.dp,
+                        end = 6.dp,
+                        top = 3.dp,
+                        bottom = 3.dp
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                if (languageTag != null) {
-                    Surface(
-                        color = if (isFocused) Color(0xFF080B10).copy(alpha = 0.20f) else Color(0x3300E5FF),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF)),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = if (isFocused) Color(0xFF080B10) else Color(0xFF00E5FF),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Text(
                     text = cleanTitle,
                     color = if (isFocused) Color(0xFF080B10) else Color.White,
@@ -1227,8 +1315,26 @@ private fun ContinueWatchingCard(
                     lineHeight = 15.sp,
                     maxLines = if (isFocused) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                 )
+            }
+
+            // Static Language Tag anchored to bottom-start corner with inverted curvature
+            if (languageTag != null) {
+                Surface(
+                    color = Color(0xFFFF6D00),
+                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = languageTag,
+                        color = Color.Black,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }
