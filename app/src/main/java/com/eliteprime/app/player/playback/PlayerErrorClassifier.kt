@@ -62,7 +62,15 @@ object PlayerErrorClassifier {
                 playbackException?.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
                 playbackException?.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
                 PlaybackErrorCategory.SOURCE_MALFORMED
-            chain.any { it is SocketTimeoutException || it is ConnectException || it is UnknownHostException || it is EOFException } ||
+            chain.any {
+                it is SocketTimeoutException ||
+                    it is ConnectException ||
+                    it is UnknownHostException ||
+                    it is EOFException ||
+                    it is java.net.ProtocolException ||
+                    it is java.net.SocketException ||
+                    it is HttpDataSource.HttpDataSourceException
+            } ||
                 playbackException?.errorCode in networkErrors ->
                 PlaybackErrorCategory.NETWORK
             else -> PlaybackErrorCategory.UNKNOWN

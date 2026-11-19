@@ -991,6 +991,7 @@ fun TvLiveTvScreen(
                                 isFavorite = previewChannel?.isFavorite == true,
                                 fsFocusRequester = fsButtonRequester,
                                 favFocusRequester = favButtonRequester,
+                                audioFocusRequester = audioSyncButtonRequester,
                                 reorderFocusRequester = reorderButtonRequester,
                                 onNavigateBackToChannels = {
                                     focusChannel(lastFocusedChannelIdRef.value ?: previewChannel?.id)
@@ -1000,6 +1001,9 @@ fun TvLiveTvScreen(
                                 },
                                 onToggleFavorite = {
                                     previewChannel?.let { viewModel.toggleFavorite(it) }
+                                },
+                                onOpenAudioStudio = {
+                                    showTimeshiftWelcomeStudio = true
                                 },
                                 onManageCategories = {
                                     viewModel.enterCategoryReorderMode()
@@ -1152,7 +1156,7 @@ fun TvLiveTvScreen(
                     onTogglePlayPause = {
                         if (isPlaying) viewModel.playerEngine.pause() else viewModel.playerEngine.play()
                     },
-                    onToggleMute = { viewModel.playerEngine.toggleMute() },
+                    onToggleMute = { viewModel.toggleMute() },
                     onSeekBackward = {},
                     onSeekForward = {},
                     onSeekToPosition = {},
@@ -2235,10 +2239,12 @@ private fun TvPreviewActionButtons(
     isFavorite: Boolean,
     fsFocusRequester: FocusRequester,
     favFocusRequester: FocusRequester,
+    audioFocusRequester: FocusRequester,
     reorderFocusRequester: FocusRequester,
     onNavigateBackToChannels: () -> Unit,
     onFullScreen: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onOpenAudioStudio: () -> Unit,
     onManageCategories: () -> Unit
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -2276,7 +2282,7 @@ private fun TvPreviewActionButtons(
                                 true
                             }
                             Key.DirectionDown -> {
-                                runCatching { reorderFocusRequester.requestFocus() }
+                                runCatching { audioFocusRequester.requestFocus() }
                                 true
                             }
                             else -> false
@@ -2370,60 +2376,130 @@ private fun TvPreviewActionButtons(
             }
         }
 
-        // Row 2: Reorder & Hide Categories Button below the preview
-        var isReorderFocused by remember { mutableStateOf(false) }
-        TvSurfaceCard(
-            onClick = onManageCategories,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .focusRequester(reorderFocusRequester)
-                .onFocusChanged { isReorderFocused = it.isFocused }
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
-                    when (event.key) {
-                        towardsChannels -> {
-                            onNavigateBackToChannels()
-                            true
-                        }
-                        Key.DirectionUp -> {
-                            runCatching { fsFocusRequester.requestFocus() }
-                            true
-                        }
-                        else -> false
-                    }
-                },
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color(0xFF141C29),
-                focusedContainerColor = Color.White
-            ),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.4f)))
-            )
+        // Row 2: Audio Studio (Orange Highlight) + Reorder & Hide Categories (Uniform Dark Teal)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+            var isAudioFocused by remember { mutableStateOf(false) }
+            TvSurfaceCard(
+                onClick = onOpenAudioStudio,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .focusRequester(audioFocusRequester)
+                    .onFocusChanged { isAudioFocused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val towardsReorder = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                        val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                        when (event.key) {
+                            towardsReorder -> {
+                                runCatching { reorderFocusRequester.requestFocus() }
+                                true
+                            }
+                            towardsChannels -> {
+                                onNavigateBackToChannels()
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                runCatching { fsFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = AppColors.ArenaOrange,
+                    focusedContainerColor = Color(0xFFFF7A45),
+                    pressedContainerColor = Color(0xFFE6501B)
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = Border(BorderStroke(2.5.dp, Color.White)),
+                    border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)))
+                )
             ) {
-                Icon(
-                    Icons.Default.SwapVert,
-                    null,
-                    tint = if (isReorderFocused) Color.Black else AppColors.ArenaOrange,
-                    modifier = Modifier.size(16.dp)
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Default.GraphicEq,
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        stringResource(R.string.player_audio_studio),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            var isReorderFocused by remember { mutableStateOf(false) }
+            TvSurfaceCard(
+                onClick = onManageCategories,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .focusRequester(reorderFocusRequester)
+                    .onFocusChanged { isReorderFocused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val towardsAudio = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                        val towardsOuterEdge = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                        when (event.key) {
+                            towardsAudio -> {
+                                runCatching { audioFocusRequester.requestFocus() }
+                                true
+                            }
+                            towardsOuterEdge -> true
+                            Key.DirectionUp -> {
+                                runCatching { favFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Color(0xFF141C29),
+                    focusedContainerColor = Color.White
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = Border(BorderStroke(2.dp, Color.White)),
+                    border = Border(BorderStroke(1.dp, Color(0x3300E5FF)))
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(R.string.cat_mgmt_title),
-                    color = if (isReorderFocused) Color.Black else Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Default.SwapVert,
+                        null,
+                        tint = if (isReorderFocused) Color.Black else Color(0xFF00E5FF),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        stringResource(R.string.cat_mgmt_title),
+                        color = if (isReorderFocused) Color.Black else Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

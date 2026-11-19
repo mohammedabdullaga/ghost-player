@@ -6,14 +6,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.SingletonImageLoader
 import com.eliteprime.app.BuildConfig
+import com.eliteprime.app.R
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.repository.CategoryContentType
+import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.update.AppUpdateManager
 import com.eliteprime.app.player.PlayerSubtitleStyle
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.DownloadStorageConfig
 import com.eliteprime.app.domain.repository.DownloadManager
+import com.eliteprime.app.ui.screens.live.LiveViewModel
 import com.eliteprime.app.util.speedtest.InternetSpeedTestResult
 import com.eliteprime.app.util.speedtest.InternetSpeedTestRunner
 import com.eliteprime.app.util.speedtest.InternetSpeedTestSnapshot
@@ -22,6 +26,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.objectbox.Box
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
+import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
@@ -51,6 +56,7 @@ data class SettingsUiState(
     val zapAutoRevert: Boolean = false,
     val preventStandby: Boolean = true,
     val isLiteModeEnabled: Boolean = false,
+    val hideNonArContent: Boolean = true,
     val liveBufferSize: Int = 0,
     val decoderMode: String = "AUTO",
     val playerEngineMode: String = "EXO",
@@ -74,6 +80,8 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
+    private val categoryBox = boxStore.boxFor(Category::class.java)
+    private val customGroupBox = boxStore.boxFor(CustomGroup::class.java)
     private val liveBox = boxStore.boxFor(LiveStream::class.java)
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val seriesBox = boxStore.boxFor(Series::class.java)
@@ -130,7 +138,8 @@ class SettingsViewModel @Inject constructor(
         _isCheckingForUpdates,
         _latestVersion,
         _updateStatus,
-        _lastUpdateCheckTimestamp
+        _lastUpdateCheckTimestamp,
+        preferenceRepository.hideNonArContent
     ) { params ->
         SettingsUiState(
             account = params[0] as? XtreamAccount,
@@ -157,11 +166,16 @@ class SettingsViewModel @Inject constructor(
             isCheckingForUpdates = params[21] as Boolean,
             latestVersion = params[22] as? String,
             updateStatus = params[23] as String,
-            lastUpdateCheckTimestamp = params[24] as Long
+            lastUpdateCheckTimestamp = params[24] as Long,
+            hideNonArContent = params[25] as Boolean
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
     val account = uiState.map { it.account }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setHideNonArContent(hide: Boolean) {
+        preferenceRepository.setHideNonArContent(hide)
+    }
 
     fun runSpeedTest() {
         viewModelScope.launch {
@@ -277,6 +291,135 @@ class SettingsViewModel @Inject constructor(
 
     private val _userMessage = MutableSharedFlow<String>()
     val userMessage = _userMessage.asSharedFlow()
+
+    // --- Category Reorder & Hide Control Panel State ---
+    private val _isCategoryManagerOpen = MutableStateFlow(false)
+    val isCategoryManagerOpen: StateFlow<Boolean> = _isCategoryManagerOpen.asStateFlow()
+
+    private val _activeCategoryTab = MutableStateFlow(CategoryContentType.LIVE)
+    val activeCategoryTab: StateFlow<CategoryContentType> = _activeCategoryTab.asStateFlow()
+
+    private val _managedCategoriesByType = MutableStateFlow<Map<CategoryContentType, List<Category>>>(emptyMap())
+    private val _selectedCategoryIdsByType = MutableStateFlow<Map<CategoryContentType, Set<Long>>>(emptyMap())
+
+    val activeManagedCategories: StateFlow<List<Category>> = combine(_activeCategoryTab, _managedCategoriesByType) { tab, map ->
+        map[tab].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeSelectedCategoryIds: StateFlow<Set<Long>> = combine(_activeCategoryTab, _selectedCategoryIdsByType) { tab, map ->
+        map[tab].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun openCategoryManager(initialTab: CategoryContentType = CategoryContentType.LIVE) {
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val liveProvider = categoryBox.query()
+                    .equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE)
+                    .order(Category_.order)
+                    .build().use { it.find() }
+                val customGroups = customGroupBox.query()
+                    .equal(CustomGroup_.groupType, "live", StringOrder.CASE_INSENSITIVE)
+                    .order(CustomGroup_.groupOrder)
+                    .build().use { it.find() }
+                val virtualLive = listOf(
+                    Category(id = LiveViewModel.CAT_ID_FAVORITES, categoryName = context.getString(R.string.nav_favorites), isVirtual = true),
+                    Category(id = LiveViewModel.CAT_ID_RECENT, categoryName = context.getString(R.string.nav_recent), isVirtual = true)
+                )
+                val customLive = customGroups.map { cg ->
+                    Category(id = cg.id + 1000000, categoryName = cg.name, isVirtual = true, order = cg.groupOrder)
+                }
+                val liveAll = (virtualLive + customLive + liveProvider).sortedBy { it.order }
+
+                val movieAll = categoryBox.query()
+                    .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
+                    .order(Category_.order)
+                    .build().use { it.find() }
+
+                val seriesAll = categoryBox.query()
+                    .equal(Category_.type, "series", StringOrder.CASE_INSENSITIVE)
+                    .order(Category_.order)
+                    .build().use { it.find() }
+
+                mapOf(
+                    CategoryContentType.LIVE to liveAll,
+                    CategoryContentType.MOVIE to movieAll,
+                    CategoryContentType.SERIES to seriesAll
+                )
+            }
+            _managedCategoriesByType.value = loaded
+            _selectedCategoryIdsByType.value = emptyMap()
+            _activeCategoryTab.value = initialTab
+            _isCategoryManagerOpen.value = true
+        }
+    }
+
+    fun selectCategoryTab(tab: CategoryContentType) {
+        _activeCategoryTab.value = tab
+    }
+
+    fun toggleCategorySelection(categoryId: Long) {
+        val tab = _activeCategoryTab.value
+        _selectedCategoryIdsByType.update { map ->
+            val current = map[tab].orEmpty()
+            val next = if (categoryId in current) current - categoryId else current + categoryId
+            map + (tab to next)
+        }
+    }
+
+    fun selectAllManagedCategories() {
+        val tab = _activeCategoryTab.value
+        val allIds = _managedCategoriesByType.value[tab].orEmpty()
+            .filter { !it.isVirtual }
+            .map { it.id }
+            .toSet()
+        _selectedCategoryIdsByType.update { it + (tab to allIds) }
+    }
+
+    fun clearManagedCategorySelection() {
+        val tab = _activeCategoryTab.value
+        _selectedCategoryIdsByType.update { it + (tab to emptySet()) }
+    }
+
+    private inline fun updateActiveCategoryList(transform: (List<Category>, Set<Long>) -> List<Category>) {
+        val tab = _activeCategoryTab.value
+        val selected = _selectedCategoryIdsByType.value[tab].orEmpty()
+        _managedCategoriesByType.update { map ->
+            val current = map[tab].orEmpty()
+            map + (tab to transform(current, selected))
+        }
+    }
+
+    fun moveManagedCategoriesUp() = updateActiveCategoryList(CategoryOrderHelper::moveSelectedUp)
+    fun moveManagedCategoriesDown() = updateActiveCategoryList(CategoryOrderHelper::moveSelectedDown)
+    fun moveManagedCategoriesToTop() = updateActiveCategoryList(CategoryOrderHelper::moveSelectedToTop)
+    fun moveManagedCategoriesToBottom() = updateActiveCategoryList(CategoryOrderHelper::moveSelectedToBottom)
+    fun toggleHideSelectedManagedCategories() = updateActiveCategoryList(CategoryOrderHelper::toggleHideSelected)
+
+    fun toggleSingleManagedCategoryHidden(category: Category) {
+        val tab = _activeCategoryTab.value
+        _managedCategoriesByType.update { map ->
+            val current = map[tab].orEmpty()
+            map + (tab to CategoryOrderHelper.toggleSingleHidden(current, category))
+        }
+    }
+
+    fun saveManagedCategories() {
+        val allLists = _managedCategoriesByType.value.values.toList()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                CategoryOrderHelper.saveCategoryLists(boxStore, allLists)
+            }
+            _isCategoryManagerOpen.value = false
+            _managedCategoriesByType.value = emptyMap()
+            _selectedCategoryIdsByType.value = emptyMap()
+        }
+    }
+
+    fun dismissCategoryManager() {
+        _isCategoryManagerOpen.value = false
+        _managedCategoriesByType.value = emptyMap()
+        _selectedCategoryIdsByType.value = emptyMap()
+    }
 
     fun clearCache() {
         viewModelScope.launch {

@@ -9,7 +9,8 @@ data class StreamInfo(
     val userAgent: String? = null,
     val headers: Map<String, String> = emptyMap(),
     val isLive: Boolean = false,
-    val fallbackUrls: List<String> = emptyList()
+    val fallbackUrls: List<String> = emptyList(),
+    val startPositionMs: Long = 0L
 )
 
 enum class StreamType {

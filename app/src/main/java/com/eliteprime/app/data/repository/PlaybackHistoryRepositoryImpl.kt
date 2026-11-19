@@ -91,30 +91,44 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
 
     override suspend fun getPlaybackHistory(streamId: Long, type: String, providerId: Long): PlaybackHistory? {
         val key = generateKey(streamId, type, providerId)
-        synchronized(pendingUpdates) {
-            pendingUpdates[key]?.let { return it }
-        }
-        
-        return runCatching {
+        val pending = synchronized(pendingUpdates) { pendingUpdates[key] }
+        val dbEntry = runCatching {
             historyBox.query()
                 .equal(PlaybackHistory_.streamId, streamId)
                 .build().use { q ->
                     q.find().firstOrNull { it.type == type && it.providerId == providerId }
                 }
         }.getOrNull()
+
+        if (pending != null) {
+            if (pending.id == 0L && dbEntry != null) {
+                pending.id = dbEntry.id
+            }
+            return pending
+        }
+        return dbEntry
     }
 
     override suspend fun recordPlayback(history: PlaybackHistory) = withContext(Dispatchers.IO) {
         val key = generateKey(history.streamId, history.type, history.providerId)
         val existing = getPlaybackHistory(history.streamId, history.type, history.providerId)
+        val dbEntry = runCatching {
+            historyBox.query()
+                .equal(PlaybackHistory_.streamId, history.streamId)
+                .build().use { q ->
+                    q.find().firstOrNull { it.type == history.type && it.providerId == history.providerId }
+                }
+        }.getOrNull()
         
         if (existing != null) {
-            history.id = existing.id
+            history.id = if (existing.id != 0L) existing.id else (dbEntry?.id ?: 0L)
             // Preserve metadata if missing in new record
             if (history.posterUrl == null) history.posterUrl = existing.posterUrl
             if (history.backdropUrl == null) history.backdropUrl = existing.backdropUrl
             if (history.lastPositionMs == 0L) history.lastPositionMs = existing.lastPositionMs
             if (history.durationMs == 0L) history.durationMs = existing.durationMs
+        } else if (dbEntry != null) {
+            history.id = dbEntry.id
         }
         
         historyBox.put(history)
@@ -148,6 +162,9 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
             )
         }
         
+        if (item.id != 0L) {
+            runCatching { historyBox.put(item) }
+        }
         syncProgressToContent(item)
         synchronized(pendingUpdates) {
             pendingUpdates[key] = item

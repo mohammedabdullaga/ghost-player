@@ -66,6 +66,7 @@ interface PlayerEngine {
     fun setVolume(volume: Float)
     fun setMuted(muted: Boolean)
     fun toggleMute()
+    fun setAudioTrackEnabled(enabled: Boolean) {}
     fun setPlaybackSpeed(speed: Float)
     fun selectAudioTrack(trackId: String)
     fun selectVideoTrack(trackId: String)

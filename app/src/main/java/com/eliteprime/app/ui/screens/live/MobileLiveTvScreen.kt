@@ -123,6 +123,8 @@ fun MobileLiveTvScreen(
     
     var showAddGroupDialog by remember { mutableStateOf(false) }
     var showCategoryManagementDialog by remember { mutableStateOf(false) }
+    var showTimeshiftWelcomeStudio by remember { mutableStateOf(false) }
+    var showAudioSyncDialog by remember { mutableStateOf(false) }
     var newGroupName by remember { mutableStateOf("") }
     var selectedChannelForOptions by remember { mutableStateOf<LiveStream?>(null) }
     var selectedCategoryForOptions by remember { mutableStateOf<Category?>(null) }
@@ -253,7 +255,7 @@ fun MobileLiveTvScreen(
                                         Icon(
                                             imageVector = Icons.Default.SwapVert,
                                             contentDescription = stringResource(R.string.cat_mgmt_title),
-                                            tint = AppColors.ArenaOrange,
+                                            tint = Color(0xFF00E5FF),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -508,7 +510,8 @@ fun MobileLiveTvScreen(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
                                                 .size(32.dp)
-                                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                                                .background(Color(0xFF131824).copy(alpha = 0.85f), CircleShape)
+                                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                                         ) {
                                             Icon(
                                                 imageVector = if (previewChannel!!.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
@@ -519,24 +522,59 @@ fun MobileLiveTvScreen(
                                         }
                                     }
 
-                                    // Bottom Fullscreen action button
-                                    IconButton(
-                                        onClick = {
-                                            viewModel.confirmChannel(previewChannel!!)
-                                            onPlayChannel(previewChannel!!, false)
-                                        },
+                                    // Bottom action buttons: Audio Studio (Orange Pill) + Fullscreen
+                                    Row(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
-                                            .padding(8.dp)
-                                            .size(34.dp)
-                                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                                            .padding(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Fullscreen,
-                                            contentDescription = "Fullscreen",
-                                            tint = Color(0xFF00E5FF),
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        Surface(
+                                            onClick = { showTimeshiftWelcomeStudio = true },
+                                            modifier = Modifier.height(34.dp),
+                                            color = AppColors.ArenaOrange,
+                                            shape = RoundedCornerShape(17.dp),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                                            shadowElevation = 6.dp
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.GraphicEq,
+                                                    contentDescription = stringResource(R.string.player_audio_studio),
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.player_audio_studio),
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.confirmChannel(previewChannel!!)
+                                                onPlayChannel(previewChannel!!, false)
+                                            },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .background(Color(0xFF131824).copy(alpha = 0.85f), CircleShape)
+                                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Fullscreen,
+                                                contentDescription = "Fullscreen",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
                                     }
                                 } else {
                                     Column(
@@ -845,6 +883,38 @@ fun MobileLiveTvScreen(
                 dismissButton = {
                     TextButton(onClick = { showAddGroupDialog = false }) { Text(stringResource(R.string.generic_cancel)) }
                 }
+            )
+        }
+
+        if (showTimeshiftWelcomeStudio) {
+            TimeshiftWelcomeStudioDialog(
+                onReady = {
+                    showTimeshiftWelcomeStudio = false
+                    showAudioSyncDialog = true
+                },
+                onDismiss = {
+                    showTimeshiftWelcomeStudio = false
+                }
+            )
+        }
+
+        if (showAudioSyncDialog) {
+            val commentarySources by viewModel.commentarySources.collectAsState()
+            val currentUrl by viewModel.currentAudioSourceUrl.collectAsState()
+            val audioDelayMs by viewModel.audioDelayMs.collectAsState()
+
+            MatchAudioSyncControllerDialog(
+                currentSelectedUrl = currentUrl,
+                sources = commentarySources,
+                currentDelayMs = audioDelayMs,
+                onSourceSelected = { viewModel.switchAudioSource(it) },
+                onDelayChanged = { viewModel.setAudioDelay(it) },
+                onAdjustAudioSync = { viewModel.adjustAudioSync(it) },
+                onResetAudioSync = { viewModel.resetAudioSync() },
+                onHoldPrimaryStream = { viewModel.holdPrimaryStream(it) },
+                liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
+                onApply = { showAudioSyncDialog = false },
+                onClose = { showAudioSyncDialog = false }
             )
         }
 

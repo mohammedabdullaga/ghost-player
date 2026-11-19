@@ -12,6 +12,7 @@ import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.DownloadStatus
 import com.eliteprime.app.domain.repository.DownloadManager
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
+import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -22,6 +23,8 @@ import io.objectbox.kotlin.flow
 import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -54,6 +57,8 @@ class DashboardViewModel @Inject constructor(
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    private var homeSwimlanesJob: Job? = null
+
     fun syncCatalog(onComplete: (Boolean) -> Unit = {}) {
         if (_isSyncing.value) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -81,6 +86,7 @@ class DashboardViewModel @Inject constructor(
 
         // Load dynamic home swimlanes (Recently Added & Xtream API Categories)
         loadHomeSwimlanes()
+        observeCategoryChanges()
 
         // Background Silent Sync check (every 12 hours) - Delayed to prevent launch frame drops
         viewModelScope.launch(Dispatchers.IO) {
@@ -110,6 +116,12 @@ class DashboardViewModel @Inject constructor(
         preferenceRepository.language
             .drop(1)
             .onEach { fetchTrending(forceRefresh = true) }
+            .launchIn(viewModelScope)
+
+        // Reload home swimlanes when Content Filter (hideNonArContent) changes
+        preferenceRepository.hideNonArContent
+            .drop(1)
+            .onEach { loadHomeSwimlanes() }
             .launchIn(viewModelScope)
     }
 
@@ -170,17 +182,42 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    private fun observeCategoryChanges() {
+        callbackFlow {
+            val subscription = boxStore.subscribe(Category::class.java)
+                .observer { trySend(Unit) }
+            awaitClose { subscription.cancel() }
+        }
+            .conflate()
+            .onEach { loadHomeSwimlanes() }
+            .launchIn(viewModelScope)
+    }
+
     fun loadHomeSwimlanes() {
-        viewModelScope.launch(Dispatchers.IO) {
+        homeSwimlanesJob?.cancel()
+        homeSwimlanesJob = viewModelScope.launch(Dispatchers.IO) {
             val categoryBox = boxStore.boxFor(Category::class.java)
+            val hideNonAr = preferenceRepository.hideNonArContent.value
 
             // 1. Recently Added Swimlane (Movies + Series)
             val recentMovies = runCatching {
-                movieBox.query().orderDesc(Movie_.id).build().find(0, 15)
+                movieBox.query().orderDesc(Movie_.id).build().use { q ->
+                    if (hideNonAr) {
+                        q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
+                    } else {
+                        q.find(0, 15)
+                    }
+                }
             }.getOrDefault(emptyList())
 
             val recentSeries = runCatching {
-                seriesBox.query().orderDesc(Series_.id).build().find(0, 15)
+                seriesBox.query().orderDesc(Series_.id).build().use { q ->
+                    if (hideNonAr) {
+                        q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
+                    } else {
+                        q.find(0, 15)
+                    }
+                }
             }.getOrDefault(emptyList())
 
             val combinedRecent = (recentMovies + recentSeries).sortedByDescending { item ->
@@ -195,8 +232,10 @@ class DashboardViewModel @Inject constructor(
             val allCategories = runCatching {
                 categoryBox.query()
                     .equal(Category_.isHidden, false)
-                    .build().find()
+                    .order(Category_.order)
+                    .build().use { it.find() }
             }.getOrDefault(emptyList())
+                .filter { shouldShowByContentFilter(it.categoryName, hideNonAr) }
 
             val rows = mutableListOf<HomeCategoryRow>()
 
@@ -208,7 +247,13 @@ class DashboardViewModel @Inject constructor(
                         val moviesInCat = runCatching {
                             val qb = movieBox.query()
                             qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                            qb.build().use { it.find(0, 30) }
+                            qb.build().use { q ->
+                                if (hideNonAr) {
+                                    q.find(0, 100).filter { shouldShowByContentFilter(it.name, true) }.take(30)
+                                } else {
+                                    q.find(0, 30)
+                                }
+                            }
                         }.getOrDefault(emptyList<Movie>())
 
                         // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!
@@ -227,7 +272,13 @@ class DashboardViewModel @Inject constructor(
                         val seriesInCat = runCatching {
                             val qb = seriesBox.query()
                             qb.equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                            qb.build().use { it.find(0, 30) }
+                            qb.build().use { q ->
+                                if (hideNonAr) {
+                                    q.find(0, 100).filter { shouldShowByContentFilter(it.name, true) }.take(30)
+                                } else {
+                                    q.find(0, 30)
+                                }
+                            }
                         }.getOrDefault(emptyList<Series>())
 
                         // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!

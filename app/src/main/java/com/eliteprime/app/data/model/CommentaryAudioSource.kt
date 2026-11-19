@@ -14,17 +14,9 @@ data class CommentaryAudioSource(
             isDefault = true
         )
 
-        fun crowdOnly(): CommentaryAudioSource = CommentaryAudioSource(
-            id = "crowd",
-            name = "CROWD ONLY",
-            streamUrl = "",
-            isDefault = false
-        )
-
         fun createTestSources(primaryStreamUrl: String? = null): List<CommentaryAudioSource> {
             return listOf(
                 defaultOriginal(),
-                crowdOnly(),
                 CommentaryAudioSource(
                     id = "208187",
                     name = "beIN SD 1 (Arabic)",

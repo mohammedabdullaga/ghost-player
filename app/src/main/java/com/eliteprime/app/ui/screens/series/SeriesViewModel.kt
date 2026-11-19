@@ -7,9 +7,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.player.GlobalPlayerState
+import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +22,8 @@ import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -38,7 +42,8 @@ class SeriesViewModel @Inject constructor(
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     val globalPlayerState: GlobalPlayerState,
     private val savedHandle: SavedStateHandle,
-    private val xtreamRepository: XtreamRepository
+    private val xtreamRepository: XtreamRepository,
+    private val preferenceRepository: PreferenceRepository
 ) : AndroidViewModel(application) {
 
     private val _isSyncing = MutableStateFlow(false)
@@ -105,9 +110,32 @@ class SeriesViewModel @Inject constructor(
     private val _continueWatchingSeries = MutableStateFlow<List<PlaybackHistory>>(emptyList())
     val continueWatchingSeries: StateFlow<List<PlaybackHistory>> = _continueWatchingSeries.asStateFlow()
 
+    private var shelvesJob: Job? = null
+
     init {
         loadSeriesShelves()
+        observeCategoryChanges()
         observeSeriesHistory()
+
+        preferenceRepository.hideNonArContent
+            .drop(1)
+            .onEach {
+                loadedCountIds.clear()
+                _categoryCounts.value = emptyMap()
+                loadSeriesShelves(forceRefresh = true)
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private fun observeCategoryChanges() {
+        callbackFlow {
+            val subscription = boxStore.subscribe(Category::class.java)
+                .observer { trySend(Unit) }
+            awaitClose { subscription.cancel() }
+        }
+            .conflate()
+            .onEach { loadSeriesShelves(forceRefresh = true) }
+            .launchIn(viewModelScope)
     }
 
     private fun observeSeriesHistory() {
@@ -129,21 +157,26 @@ class SeriesViewModel @Inject constructor(
     private val loadedCountIds = mutableSetOf<Long>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val categoriesFlow = categoryBox.query()
-        .equal(Category_.type, "series", StringOrder.CASE_INSENSITIVE)
-        .build()
-        .flow()
-        .map { providerCats ->
-            val virtualCats = listOf(
-                Category(id = CAT_ID_RECENTLY_ADDED, categoryName = getApplication<Application>().getString(R.string.nav_recently_added), isVirtual = true, order = -100),
-                Category(id = CAT_ID_CONTINUE, categoryName = getApplication<Application>().getString(R.string.home_continue_watching), isVirtual = true, order = -99),
-                Category(id = CAT_ID_FAVORITES, categoryName = getApplication<Application>().getString(R.string.nav_favorites), isVirtual = true, order = -98)
-            )
-            val filteredProvider = providerCats.filter { 
-                !it.isHidden && it.id > 0 && it.categoryName.lowercase() != "favorites" && it.categoryName.lowercase() != "recently added"
-            }
-            (virtualCats + filteredProvider).sortedBy { it.order }
+    private val categoriesFlow = combine(
+        categoryBox.query()
+            .equal(Category_.type, "series", StringOrder.CASE_INSENSITIVE)
+            .build()
+            .flow(),
+        preferenceRepository.hideNonArContent
+    ) { providerCats, hideNonAr ->
+        val virtualCats = listOf(
+            Category(id = CAT_ID_RECENTLY_ADDED, categoryName = getApplication<Application>().getString(R.string.nav_recently_added), isVirtual = true, order = -100),
+            Category(id = CAT_ID_CONTINUE, categoryName = getApplication<Application>().getString(R.string.home_continue_watching), isVirtual = true, order = -99),
+            Category(id = CAT_ID_FAVORITES, categoryName = getApplication<Application>().getString(R.string.nav_favorites), isVirtual = true, order = -98)
+        )
+        val filteredProvider = providerCats.filter {
+            !it.isHidden && it.id > 0 &&
+                it.categoryName.lowercase() != "favorites" &&
+                it.categoryName.lowercase() != "recently added" &&
+                shouldShowByContentFilter(it.categoryName, hideNonAr)
         }
+        (virtualCats + filteredProvider).sortedBy { it.order }
+    }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
@@ -161,34 +194,36 @@ class SeriesViewModel @Inject constructor(
         debouncedSearchQuery,
         categoriesFlow,
         _page,
-        playbackHistoryRepository.getRecentlyWatched(50)
-    ) { selectedId, query, allCategories, page, history ->
+        combine(playbackHistoryRepository.getRecentlyWatched(50), preferenceRepository.hideNonArContent) { h, f -> h to f }
+    ) { selectedId, query, allCategories, page, (history, hideNonAr) ->
         val currentId = selectedId ?: CAT_ID_RECENTLY_ADDED
         val currentSelected = allCategories.find { it.id == currentId } ?: allCategories.firstOrNull() ?: return@combine emptyList()
         val limit = (page + 1) * PAGE_SIZE
+        val fetchLimit = if (hideNonAr) (limit * 3).toLong() else limit.toLong()
 
-        if (query.isNotEmpty()) {
+        val rawList = if (query.isNotEmpty()) {
             runCatching {
                 seriesBox.query()
                     .contains(Series_.name, query, StringOrder.CASE_INSENSITIVE)
                     .order(Series_.order)
                     .build()
-                    .use { it.find(0, limit.toLong()) }
+                    .use { it.find(0, fetchLimit) }
             }.getOrDefault(emptyList())
         } else {
             runCatching {
                 when (currentId) {
                     CAT_ID_RECENTLY_ADDED -> {
+                        val recentFetchLimit = if (hideNonAr) RECENTLY_ADDED_LIMIT * 3 else RECENTLY_ADDED_LIMIT
                         seriesBox.query()
                             .order(Series_.lastModified, QueryBuilder.DESCENDING)
                             .order(Series_.id, QueryBuilder.DESCENDING)
                             .build()
-                            .use { it.find(0, RECENTLY_ADDED_LIMIT) }
+                            .use { it.find(0, recentFetchLimit) }
                     }
                     CAT_ID_FAVORITES -> seriesBox.query()
                         .equal(Series_.isFavorite, true)
                         .order(Series_.order)
-                        .build().use { it.find(0, limit.toLong()) }
+                        .build().use { it.find(0, fetchLimit) }
                     CAT_ID_CONTINUE -> {
                         val seriesIds = history.filter { it.type == "series" || it.type == "series_episode" }
                             .mapNotNull { it.seriesId }
@@ -201,10 +236,17 @@ class SeriesViewModel @Inject constructor(
                             .equal(Series_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
                             .order(Series_.order)
                             .build()
-                            .use { it.find(0, limit.toLong()) }
+                            .use { it.find(0, fetchLimit) }
                     }
                 }
             }.getOrDefault(emptyList())
+        }
+
+        if (hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_CONTINUE) {
+            val targetMax = if (query.isEmpty() && currentId == CAT_ID_RECENTLY_ADDED) RECENTLY_ADDED_LIMIT.toInt() else limit
+            rawList.filter { shouldShowByContentFilter(it.name, true) }.take(targetMax)
+        } else {
+            rawList
         }
     }.onStart { emit(emptyList()) }.flowOn(Dispatchers.IO)
 
@@ -341,6 +383,19 @@ class SeriesViewModel @Inject constructor(
         }
     }
 
+    fun removeFromHistory(history: PlaybackHistory) {
+        viewModelScope.launch {
+            playbackHistoryRepository.deleteHistory(
+                streamId = history.streamId,
+                type = history.type,
+                providerId = history.providerId
+            )
+            _continueWatchingSeries.value = _continueWatchingSeries.value.filterNot {
+                it.id == history.id || (it.streamId == history.streamId && it.type == history.type && it.providerId == history.providerId)
+            }
+        }
+    }
+
     private val _categoryCountsByRemoteId = MutableStateFlow<Map<String, Int>>(emptyMap())
     val categoryCountsByRemoteId: StateFlow<Map<String, Int>> = _categoryCountsByRemoteId.asStateFlow()
 
@@ -350,17 +405,31 @@ class SeriesViewModel @Inject constructor(
             return
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        shelvesJob?.cancel()
+        shelvesJob = viewModelScope.launch(Dispatchers.IO) {
             val startTime = System.currentTimeMillis()
+            val hideNonAr = preferenceRepository.hideNonArContent.value
 
             // 1. Instant query for recently added series
             val recent = runCatching {
-                seriesBox.query().orderDesc(Series_.id).build().use { it.find(0, 25) }
+                seriesBox.query().orderDesc(Series_.id).build().use { q ->
+                    if (hideNonAr) {
+                        q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                    } else {
+                        q.find(0, 25)
+                    }
+                }
             }.getOrDefault(emptyList())
 
             // 2. Instant query for top rated series
             val topRated = runCatching {
-                seriesBox.query().orderDesc(Series_.rating).build().use { it.find(0, 25) }
+                seriesBox.query().orderDesc(Series_.rating).build().use { q ->
+                    if (hideNonAr) {
+                        q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                    } else {
+                        q.find(0, 25)
+                    }
+                }
             }.getOrDefault(emptyList())
 
             _recentlyAddedSeries.value = recent
@@ -374,6 +443,7 @@ class SeriesViewModel @Inject constructor(
                     .order(Category_.order)
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
+                .filter { shouldShowByContentFilter(it.categoryName, hideNonAr) }
 
             // 4. INSTANT BULK CATEGORY COUNTS VIA ObjectBox findStrings() (< 10ms total!)
             val remoteCatIds = runCatching {
@@ -405,6 +475,7 @@ class SeriesViewModel @Inject constructor(
 
             // 5. Fast query for category rows (capped at 25 shelves to keep UI and DB snappy)
             val rows = mutableListOf<SeriesCategoryRow>()
+            val shelfFetchLimit = if (hideNonAr) 120L else 30L
             for (cat in targetCategories) {
                 val trimmed = cat.categoryId.trim()
                 val count = countsMap[trimmed] ?: countsMap[cat.categoryId] ?: 0
@@ -414,17 +485,21 @@ class SeriesViewModel @Inject constructor(
                         seriesBox.query()
                             .equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
                             .order(Series_.order)
-                            .build().use { it.find(0, 30) }
+                            .build().use { it.find(0, shelfFetchLimit) }
                     }.getOrDefault(emptyList())
 
-                    val actualList = if (seriesInCat.isEmpty() && trimmed != cat.categoryId) {
+                    val rawList = if (seriesInCat.isEmpty() && trimmed != cat.categoryId) {
                         runCatching {
                             seriesBox.query()
                                 .equal(Series_.remoteCategoryId, trimmed, StringOrder.CASE_INSENSITIVE)
                                 .order(Series_.order)
-                                .build().use { it.find(0, 30) }
+                                .build().use { it.find(0, shelfFetchLimit) }
                         }.getOrDefault(emptyList())
                     } else seriesInCat
+
+                    val actualList = if (hideNonAr) {
+                        rawList.filter { shouldShowByContentFilter(it.name, true) }.take(30)
+                    } else rawList
 
                     if (actualList.isNotEmpty()) {
                         rows.add(SeriesCategoryRow(cat.categoryId, cat.categoryName, count.coerceAtLeast(actualList.size), actualList))
@@ -439,6 +514,7 @@ class SeriesViewModel @Inject constructor(
 
     fun getSeriesForCategory(catId: String): List<Series> {
         val trimmed = catId.trim()
+        val hideNonAr = preferenceRepository.hideNonArContent.value
         val res = runCatching {
             seriesBox.query()
                 .equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
@@ -446,15 +522,18 @@ class SeriesViewModel @Inject constructor(
                 .build().use { it.find() }
         }.getOrDefault(emptyList())
 
-        if (res.isEmpty() && trimmed != catId) {
-            return runCatching {
+        val rawList = if (res.isEmpty() && trimmed != catId) {
+            runCatching {
                 seriesBox.query()
                     .equal(Series_.remoteCategoryId, trimmed, StringOrder.CASE_INSENSITIVE)
                     .order(Series_.order)
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
-        }
-        return res
+        } else res
+
+        return if (hideNonAr) {
+            rawList.filter { shouldShowByContentFilter(it.name, true) }
+        } else rawList
     }
 
     suspend fun loadSeriesForCategory(catId: String): List<Series> = kotlinx.coroutines.withContext(Dispatchers.IO) {

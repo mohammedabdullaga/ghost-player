@@ -8,6 +8,7 @@ import android.util.Log
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.remote.XtreamUrlFactory
+import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.StreamInfo
@@ -16,6 +17,7 @@ import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerViewMode
+import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
 import com.eliteprime.app.data.model.CommentaryAudioSource
@@ -91,6 +93,14 @@ class LiveViewModel @Inject constructor(
         liveAudioInjectorManager.holdPrimaryStream(holdMs, viewModelScope)
     }
 
+    fun toggleMute() {
+        playerEngine.toggleMute()
+        if (liveAudioInjectorManager.isInjecting.value) {
+            playerEngine.setVolume(0.0f)
+            liveAudioInjectorManager.setMuted(playerEngine.isMuted.value)
+        }
+    }
+
 
     private val categoryBox = boxStore.boxFor(Category::class.java)
     private val liveBox = boxStore.boxFor(LiveStream::class.java)
@@ -158,8 +168,9 @@ class LiveViewModel @Inject constructor(
         run {
             val q = customGroupBox.query().build()
             q.flow().onCompletion { runCatching { q.close() } }
-        }
-    ) { providerCats, customGroups ->
+        },
+        preferenceRepository.hideNonArContent
+    ) { providerCats, customGroups, hideNonAr ->
         val virtualCats = listOf(
             Category(id = CAT_ID_FAVORITES, categoryName = application.getString(R.string.nav_favorites), isVirtual = true),
             Category(id = CAT_ID_RECENT, categoryName = application.getString(R.string.nav_recent), isVirtual = true)
@@ -169,7 +180,10 @@ class LiveViewModel @Inject constructor(
             .map { cg ->
                 Category(id = cg.id + 1000000, categoryName = cg.name, isVirtual = true, order = cg.groupOrder)
             }
-        (virtualCats + customGroupCats + providerCats.filter { it.type == "live" && !it.isHidden }).sortedBy { it.order }
+        val filteredProviderCats = providerCats.filter {
+            it.type == "live" && !it.isHidden && shouldShowByContentFilter(it.categoryName, hideNonAr)
+        }
+        (virtualCats + customGroupCats + filteredProviderCats).sortedBy { it.order }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // Debounce only non-empty queries; empty (initial/default) emits immediately
@@ -184,6 +198,11 @@ class LiveViewModel @Inject constructor(
     private val _channelRefreshTrigger = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
 
     init {
+        preferenceRepository.hideNonArContent
+            .drop(1)
+            .onEach { _channelRefreshTrigger.tryEmit(Unit) }
+            .launchIn(viewModelScope)
+
         viewModelScope.launch(Dispatchers.IO) {
             categoriesFlow.collect { cats ->
                 if (cats.isEmpty()) return@collect
@@ -251,6 +270,7 @@ class LiveViewModel @Inject constructor(
         categoriesFlow,
         _channelRefreshTrigger
     ) { selectedId, query, scope, allCategories, _ ->
+        val hideNonAr = preferenceRepository.hideNonArContent.value
         val currentId = selectedId 
             ?: allCategories.find { it.id == CAT_ID_FAVORITES }?.id 
             ?: allCategories.firstOrNull()?.id
@@ -258,7 +278,7 @@ class LiveViewModel @Inject constructor(
 
         val currentSelected = allCategories.find { it.id == currentId } ?: allCategories.firstOrNull() ?: return@combine emptyList<LiveStream>()
         try {
-            if (query.isNotEmpty()) {
+            val rawChannels = if (query.isNotEmpty()) {
                 runCatching {
                     if (scope == LiveSearchScope.ALL_CHANNELS) {
                         liveBox.query()
@@ -355,6 +375,12 @@ class LiveViewModel @Inject constructor(
                         }
                     }
                 }.getOrDefault(emptyList())
+            }
+
+            if (hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_RECENT) {
+                rawChannels.filter { shouldShowByContentFilter(it.name, true) }
+            } else {
+                rawChannels
             }
         } finally {
             runCatching { boxStore.closeThreadResources() }
@@ -801,135 +827,51 @@ class LiveViewModel @Inject constructor(
     fun toggleHideSelectedCategories() {
         val selectedIds = _selectedReorderCategoryIds.value
         if (selectedIds.isEmpty()) return
-
-        val list = _reorderCategories.value.map { cat ->
-            if (cat.id in selectedIds && !cat.isVirtual && cat.id < 1000000) {
-                cat.copy(isHidden = !cat.isHidden)
-            } else cat
-        }
-        _reorderCategories.value = list
+        _reorderCategories.value = CategoryOrderHelper.toggleHideSelected(_reorderCategories.value, selectedIds)
     }
 
     fun toggleCategoryHidden(category: Category) {
-        if (category.isVirtual || category.id >= 1000000) return
-        val list = _reorderCategories.value.toMutableList()
-        val index = list.indexOfFirst { it.id == category.id }
-        if (index >= 0) {
-            val item = list[index]
-            list[index] = item.copy(isHidden = !item.isHidden)
-            _reorderCategories.value = list
-        }
+        _reorderCategories.value = CategoryOrderHelper.toggleSingleHidden(_reorderCategories.value, category)
     }
 
     fun moveSelectedCategoriesUp() {
         val selectedIds = _selectedReorderCategoryIds.value
-        if (selectedIds.isEmpty()) return
-
-        val list = _reorderCategories.value.toMutableList()
-        // Sort selected indices to move them in order
-        val selectedIndices = list.indices.filter { list[it].id in selectedIds }.sorted()
-        
-        selectedIndices.forEach { index ->
-            if (index > 2) { // Skip Favorites (0) and Recent (1)
-                Collections.swap(list, index, index - 1)
-            }
-        }
-        _reorderCategories.value = list
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedUp(_reorderCategories.value, selectedIds)
     }
 
     fun moveSelectedCategoriesDown() {
         val selectedIds = _selectedReorderCategoryIds.value
-        if (selectedIds.isEmpty()) return
-
-        val list = _reorderCategories.value.toMutableList()
-        val selectedIndices = list.indices.filter { list[it].id in selectedIds }.sortedDescending()
-
-        selectedIndices.forEach { index ->
-            if (index >= 2 && index < list.size - 1) {
-                Collections.swap(list, index, index + 1)
-            }
-        }
-        _reorderCategories.value = list
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedDown(_reorderCategories.value, selectedIds)
     }
 
     fun moveSelectedCategoriesToTop() {
         val selectedIds = _selectedReorderCategoryIds.value
-        if (selectedIds.isEmpty()) return
-
-        val list = _reorderCategories.value.toMutableList()
-        val selectedItems = list.filter { it.id in selectedIds }
-        list.removeAll { it.id in selectedIds }
-        
-        // Insert after virtual categories (Favorites/Recent)
-        list.addAll(2, selectedItems)
-        _reorderCategories.value = list
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedToTop(_reorderCategories.value, selectedIds)
     }
 
     fun moveSelectedCategoriesToBottom() {
         val selectedIds = _selectedReorderCategoryIds.value
-        if (selectedIds.isEmpty()) return
-
-        val list = _reorderCategories.value.toMutableList()
-        val selectedItems = list.filter { it.id in selectedIds }
-        list.removeAll { it.id in selectedIds }
-        list.addAll(selectedItems)
-        _reorderCategories.value = list
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedToBottom(_reorderCategories.value, selectedIds)
     }
 
     fun moveCategoryUp(category: Category) {
-        val list = _reorderCategories.value.toMutableList()
-        val index = list.indexOfFirst { it.id == category.id }
-        if (index > 2) { // Skip Favorites, Recent (Indices 0, 1)
-            Collections.swap(list, index, index - 1)
-            _reorderCategories.value = list
-        }
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedUp(_reorderCategories.value, setOf(category.id))
     }
 
     fun moveCategoryDown(category: Category) {
-        val list = _reorderCategories.value.toMutableList()
-        val index = list.indexOfFirst { it.id == category.id }
-        if (index >= 2 && index < list.size - 1) {
-            Collections.swap(list, index, index + 1)
-            _reorderCategories.value = list
-        }
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedDown(_reorderCategories.value, setOf(category.id))
     }
 
     fun moveCategoryToTop(category: Category) {
-        val list = _reorderCategories.value.toMutableList()
-        val index = list.indexOfFirst { it.id == category.id }
-        if (index > 2) {
-            val item = list.removeAt(index)
-            list.add(2, item)
-            _reorderCategories.value = list
-        }
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedToTop(_reorderCategories.value, setOf(category.id))
     }
 
     fun moveCategoryToBottom(category: Category) {
-        val list = _reorderCategories.value.toMutableList()
-        val index = list.indexOfFirst { it.id == category.id }
-        if (index >= 2 && index < list.size - 1) {
-            val item = list.removeAt(index)
-            list.add(item)
-            _reorderCategories.value = list
-        }
+        _reorderCategories.value = CategoryOrderHelper.moveSelectedToBottom(_reorderCategories.value, setOf(category.id))
     }
 
     fun saveCategoryOrder() {
-        val list = _reorderCategories.value
-        boxStore.runInTx {
-            list.forEachIndexed { index, cat ->
-                if (cat.id >= 1000000) {
-                    val cg = customGroupBox.get(cat.id - 1000000)
-                    if (cg != null) {
-                        cg.groupOrder = index
-                        customGroupBox.put(cg)
-                    }
-                } else if (!cat.isVirtual) {
-                    cat.order = index
-                    categoryBox.put(cat)
-                }
-            }
-        }
+        CategoryOrderHelper.saveCategoryLists(boxStore, listOf(_reorderCategories.value))
         _reorderCategories.value = emptyList()
         _isReorderMode.value = false
         _selectedReorderCategoryIds.value = emptySet()

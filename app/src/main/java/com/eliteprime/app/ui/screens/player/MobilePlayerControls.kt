@@ -106,7 +106,7 @@ fun MobilePlayerControls(
             delay(250)
             try {
                 if (contentType == PlayerContentType.LIVE_TV) {
-                    liveChannelSwitchFocusRequester.requestFocus()
+                    audioSyncFocusRequester.requestFocus()
                 } else {
                     playPauseFocusRequester.requestFocus()
                 }
@@ -297,9 +297,7 @@ fun MobilePlayerControls(
                                     contentDescription = stringResource(R.string.player_diagnostics),
                                     onClick = onToggleDiagnostics,
                                     onInteraction = onInteraction,
-                                    modifier = Modifier
-                                        .focusRequester(audioSyncFocusRequester)
-                                        .focusProperties { down = bottomTargetFocusRequester }
+                                    modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                 )
                                 if (audioTrackCount > 0) {
                                     PlayerTopIconButton(
@@ -307,18 +305,23 @@ fun MobilePlayerControls(
                                         contentDescription = stringResource(R.string.player_audio),
                                         onClick = onOpenAudioTracks,
                                         onInteraction = onInteraction,
-                                        isActive = true,
                                         modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                     )
                                 }
-                                // Timeshift button hidden per user request (logic preserved)
+                                PlayerAudioStudioButton(
+                                    onClick = onOpenAudioSync,
+                                    onInteraction = onInteraction,
+                                    label = if (contentType == PlayerContentType.LIVE_TV) stringResource(R.string.player_audio_studio) else stringResource(R.string.player_audio_sync),
+                                    modifier = Modifier
+                                        .focusRequester(audioSyncFocusRequester)
+                                        .focusProperties { down = bottomTargetFocusRequester }
+                                )
                                 if (subtitleTrackCount > 0) {
                                     PlayerTopIconButton(
                                         icon = Icons.Default.Subtitles,
                                         contentDescription = stringResource(R.string.player_subs),
                                         onClick = onOpenSubtitleTracks,
                                         onInteraction = onInteraction,
-                                        isActive = true,
                                         modifier = Modifier.focusProperties { down = bottomTargetFocusRequester }
                                     )
                                 }
@@ -756,42 +759,128 @@ private fun PlayerAspectRatioChip(
         var isFocused by remember { mutableStateOf(false) }
         TvSurface(
             onClick = onClick,
-            modifier = modifier.onFocusChanged { 
-                isFocused = it.isFocused 
-                if (it.isFocused) onInteraction()
-            },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+            modifier = modifier
+                .height(40.dp)
+                .onFocusChanged { 
+                    isFocused = it.isFocused 
+                    if (it.isFocused) onInteraction()
+                },
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.White.copy(alpha = 0.1f),
+                containerColor = Color(0xFF131824).copy(alpha = 0.85f),
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
+            border = ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))),
+                focusedBorder = Border(BorderStroke(2.dp, Color.White))
+            )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(Icons.Default.AspectRatio, contentDescription = null, tint = if (isFocused) Color.Black else Color.White, modifier = Modifier.size(16.dp))
-                Text(localizedLabel, color = if (isFocused) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(localizedLabel, color = if (isFocused) Color.Black else Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
         }
     } else {
         Surface(
             onClick = onClick,
-            modifier = modifier,
+            modifier = modifier.height(40.dp),
             color = Color(0xFF131824).copy(alpha = 0.85f),
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f))
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
-                Text(localizedLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Text(localizedLabel, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerAudioStudioButton(
+    onClick: () -> Unit,
+    onInteraction: () -> Unit,
+    label: String = stringResource(R.string.player_audio_studio),
+    modifier: Modifier = Modifier
+) {
+    val isTv = LocalContext.current.isTelevisionDevice()
+
+    if (isTv) {
+        var isFocused by remember { mutableStateOf(false) }
+        TvSurface(
+            onClick = onClick,
+            modifier = modifier
+                .height(40.dp)
+                .onFocusChanged {
+                    isFocused = it.isFocused
+                    if (it.isFocused) onInteraction()
+                },
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = Color(0xFFFF6029),
+                focusedContainerColor = Color(0xFFFF7A45),
+                pressedContainerColor = Color(0xFFE6501B)
+            ),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+            border = ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))),
+                focusedBorder = Border(BorderStroke(2.5.dp, Color.White))
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.GraphicEq,
+                    contentDescription = label,
+                    tint = Color.White,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = label,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    } else {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.height(40.dp),
+            color = Color(0xFFFF6029),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+            shadowElevation = 6.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.GraphicEq,
+                    contentDescription = label,
+                    tint = Color.White,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = label,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -1031,24 +1120,27 @@ private fun PlayerTopIconButton(
         var isFocused by remember { mutableStateOf(false) }
         TvSurface(
             onClick = onClick,
-            modifier = modifier.size(42.dp).onFocusChanged { 
+            modifier = modifier.size(40.dp).onFocusChanged { 
                 isFocused = it.isFocused 
                 if (it.isFocused) onInteraction()
             },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isActive) activeColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.1f),
+                containerColor = if (isActive) activeColor.copy(alpha = 0.25f) else Color(0xFF131824).copy(alpha = 0.85f),
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
+            border = ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, if (isActive) activeColor.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f))),
+                focusedBorder = Border(BorderStroke(2.dp, Color.White))
+            )
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
                     icon,
                     contentDescription = contentDescription,
                     tint = if (isFocused) Color.Black else if (isActive) activeColor else Color.White,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -1056,14 +1148,14 @@ private fun PlayerTopIconButton(
         IconButton(
             onClick = onClick,
             modifier = modifier
-                .size(42.dp)
+                .size(40.dp)
                 .background(
                     if (isActive) activeColor.copy(alpha = 0.22f) else Color(0xFF131824).copy(alpha = 0.85f),
                     CircleShape
                 )
                 .border(
                     1.dp,
-                    if (isActive) activeColor.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.14f),
+                    if (isActive) activeColor.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f),
                     CircleShape
                 )
         ) {
@@ -1071,7 +1163,7 @@ private fun PlayerTopIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (isActive) activeColor else Color.White,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
     }

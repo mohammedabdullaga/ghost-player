@@ -306,7 +306,13 @@ fun PlayerScreen(
                 onSeekToPosition = { viewModel.seekTo(it) },
                 onOpenSubtitleTracks = { showSubtitleDialog = true },
                 onOpenAudioTracks = { showAudioDialog = true },
-                onOpenAudioSync = { showTimeshiftWelcomeStudio = true },
+                onOpenAudioSync = {
+                    if (viewModel.type == "live") {
+                        showTimeshiftWelcomeStudio = true
+                    } else {
+                        showAudioSyncDialog = true
+                    }
+                },
                 onToggleAspectRatio = { viewModel.toggleAspectRatio() },
                 onEnterPiP = { viewModel.enterPip(activity) },
                 onToggleVisibility = { viewModel.toggleControls() },
@@ -529,11 +535,16 @@ fun PlayerScreen(
                     icon = Icons.Default.Audiotrack,
                     tracks = audioTracks,
                     onTrackSelected = { viewModel.selectAudioTrack(it.id) },
-                    onDismissRequest = { showAudioDialog = false }
+                    onDismissRequest = { showAudioDialog = false },
+                    showSyncController = viewModel.type != "live",
+                    syncTabLabel = stringResource(R.string.player_audio_sync),
+                    currentDelayMs = audioDelayMs,
+                    onAdjustDelay = { viewModel.adjustAudioDelay(it) },
+                    onResetDelay = { viewModel.resetAudioDelay() }
                 )
             }
 
-            if (showTimeshiftWelcomeStudio) {
+            if (showTimeshiftWelcomeStudio && viewModel.type == "live") {
                 TimeshiftWelcomeStudioDialog(
                     onReady = {
                         showTimeshiftWelcomeStudio = false
@@ -575,6 +586,11 @@ fun PlayerScreen(
                         currentDelayMs = audioDelayMs,
                         onAdjustDelay = { viewModel.adjustAudioDelay(it) },
                         onResetDelay = { viewModel.resetAudioDelay() },
+                        onHoldVideoOnly = { viewModel.holdVodVideoOnly(it) },
+                        currentSubtitleDelayMs = subtitleDelayMs,
+                        onAdjustSubtitleDelay = { viewModel.adjustSubtitleDelay(it) },
+                        onResetSubtitleDelay = { viewModel.resetSubtitleDelay() },
+                        hasSubtitles = subtitleTracks.isNotEmpty(),
                         onDismissRequest = { showAudioSyncDialog = false }
                     )
                 }

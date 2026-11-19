@@ -242,10 +242,37 @@ fun MobilePortraitLiveScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Timeshift / Audio Commentary button hidden per user request (logic preserved)
+                // Audio Commentary Sync Studio Button (Orange Pill)
+                Surface(
+                    onClick = { showTimeshiftWelcomeStudio = true },
+                    modifier = Modifier.height(34.dp),
+                    color = AppColors.ArenaOrange,
+                    shape = RoundedCornerShape(17.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    shadowElevation = 6.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = stringResource(R.string.player_audio_studio),
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.player_audio_studio),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
                 // Fullscreen Overlay Icon
                 IconButton(
                     onClick = {
@@ -258,10 +285,11 @@ fun MobilePortraitLiveScreen(
                         }
                     },
                     modifier = Modifier
-                        .size(36.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                        .size(34.dp)
+                        .background(Color(0xFF131824).copy(alpha = 0.85f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                 ) {
-                    Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Fullscreen, "Fullscreen", tint = Color.White, modifier = Modifier.size(19.dp))
                 }
             }
         }

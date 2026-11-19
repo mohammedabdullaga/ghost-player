@@ -176,14 +176,13 @@ class PlayerViewModel @Inject constructor(
             loadActiveProvider()
             
             val resumePoint = getResumePoint()
-            if (resumePoint != null && resumePoint > 10000) {
+            if (resumePoint != null && resumePoint > 10000L) {
                 _resumePrompt.value = ResumePromptState(
                     show = true,
                     positionMs = resumePoint,
                     title = _displayTitle.value
                 )
                 startAutoResumeTimer()
-                resolveAndPlay(activeStreamId, initialTitle, resumeAt = resumePoint)
             } else {
                 resolveAndPlay(activeStreamId, initialTitle)
             }
@@ -209,14 +208,42 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun getResumePoint(): Long? {
-        if (type == "live") return null
+    private suspend fun getResumePoint(): Long? = withContext(Dispatchers.IO) {
+        if (type == "live") return@withContext null
         var count = 0
         while (activeProviderId == 0L && count < 20) {
             delay(50)
             count++
         }
-        return playbackHistoryRepository.getPlaybackHistory(activeStreamId, type, activeProviderId)?.lastPositionMs
+        val history = playbackHistoryRepository.getPlaybackHistory(activeStreamId, type, activeProviderId)
+        var pos = history?.lastPositionMs ?: 0L
+        var dur = history?.durationMs ?: 0L
+
+        if (pos <= 0L) {
+            when (type) {
+                "movie" -> {
+                    val movie = runCatching { boxStore.boxFor(Movie::class.java).get(activeStreamId) }.getOrNull()
+                    if (movie != null) {
+                        pos = movie.watchProgress
+                        dur = movie.totalDuration
+                    }
+                }
+                "series" -> {
+                    val ep = runCatching { boxStore.boxFor(Episode::class.java).get(activeStreamId) }.getOrNull()
+                    if (ep != null) {
+                        pos = ep.watchProgress
+                        dur = ep.totalDuration
+                    }
+                }
+            }
+        }
+
+        // If playback previously reached within 15 seconds (or >= 97%) of the end, start fresh from 0
+        if (dur > 30_000L && (pos >= dur - 15_000L || pos >= (dur * 97L) / 100L)) {
+            return@withContext null
+        }
+
+        pos.takeIf { it > 10_000L }
     }
 
     private fun startAutoResumeTimer() {
@@ -234,12 +261,21 @@ class PlayerViewModel @Inject constructor(
         autoResumeJob?.cancel()
         val position = _resumePrompt.value.positionMs
         _resumePrompt.value = ResumePromptState(show = false)
-        if (resume) {
-            playerEngine.seekTo(position)
-            playerEngine.play()
+        if (resume && position > 1000L) {
+            resolveAndPlay(activeStreamId, _displayTitle.value, resumeAt = position)
         } else {
-            playerEngine.seekTo(0)
-            playerEngine.play()
+            if (!resume && activeProviderId != 0L) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    playbackHistoryRepository.updateResumePosition(
+                        streamId = activeStreamId,
+                        type = type,
+                        providerId = activeProviderId,
+                        positionMs = 0L,
+                        durationMs = duration.value
+                    )
+                }
+            }
+            resolveAndPlay(activeStreamId, _displayTitle.value, resumeAt = null)
         }
     }
 
@@ -731,18 +767,18 @@ class PlayerViewModel @Inject constructor(
                         liveAudioInjectorManager.initSources(url)
                     }
 
+                    _audioDelayMs.value = 0L
+                    _subtitleDelayMs.value = 0L
+
                     playerEngine.prepare(StreamInfo(
                         streamId = targetStreamId, 
                         name = targetTitle, 
                         url = url, 
                         streamType = streamType,
                         isLive = (type == "live"),
-                        fallbackUrls = fallbackUrls
+                        fallbackUrls = fallbackUrls,
+                        startPositionMs = resumeAt?.coerceAtLeast(0L) ?: 0L
                     ))
-                    
-                    if (resumeAt != null) {
-                        playerEngine.seekTo(resumeAt)
-                    }
                     playerEngine.play()
                 }
 
@@ -867,6 +903,7 @@ class PlayerViewModel @Inject constructor(
     fun toggleMute() {
         playerEngine.toggleMute()
         if (liveAudioInjectorManager.isInjecting.value) {
+            playerEngine.setVolume(0.0f)
             liveAudioInjectorManager.setMuted(isMuted.value)
         }
     }
@@ -880,9 +917,17 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun adjustAudioDelay(deltaMs: Long) {
-        val newDelay = (_audioDelayMs.value + deltaMs).coerceIn(-5000L, 5000L)
+        val newDelay = (_audioDelayMs.value + deltaMs).coerceIn(-15000L, 15000L)
         _audioDelayMs.value = newDelay
         playerEngine.setAudioDelay(newDelay)
+    }
+
+    fun holdVodVideoOnly(holdMs: Long) {
+        if (holdMs <= 0L) {
+            resetAudioDelay()
+        } else {
+            adjustAudioDelay(holdMs)
+        }
     }
 
     fun resetAudioDelay() {
@@ -927,6 +972,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun resumeOnForeground() {
+        if (_resumePrompt.value.show) {
+            Log.d("PlayerVM", "resumeOnForeground ignored while resumePrompt is showing")
+            return
+        }
         val currentPos = currentPosition.value
         val state = playbackState.value
         Log.d("PlayerVM", "resumeOnForeground called: pos=$currentPos, state=$state, type=$type")

@@ -96,27 +96,83 @@ private val REGEX_MULTI_TAG = Regex("(?i)^(\\s*(\\|[A-Z0-9_-]+\\||[A-Z0-9_-]+-AR
 private val REGEX_YEAR_PAREN = Regex("\\(\\d{4}\\)")
 private val REGEX_SUFFIX_TAG = Regex("(?i)\\s*\\|\\s*(4K|FHD|HD|SD|HEVC|VIP|AR)\\s*$")
 
+private val REGEX_LANG_AR = Regex(".*(\\b|[-_\\|:\\[\\(])(AR|ARABIC|ARA)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_EN = Regex(".*(\\b|[-_\\|:\\[\\(])(EN|ENGLISH|ENG)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_TR = Regex(".*(\\b|[-_\\|:\\[\\(])(TR|TURKISH|TURK)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_FR = Regex(".*(\\b|[-_\\|:\\[\\(])(FR|FRENCH)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_DE = Regex(".*(\\b|[-_\\|:\\[\\(])(DE|GERMAN)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_ES = Regex(".*(\\b|[-_\\|:\\[\\(])(ES|SPANISH)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_IT = Regex(".*(\\b|[-_\\|:\\[\\(])(IT|ITALIAN)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_RU = Regex(".*(\\b|[-_\\|:\\[\\(])(RU|RUSSIAN)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_NL = Regex(".*(\\b|[-_\\|:\\[\\(])(NL|DUTCH)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_PT = Regex(".*(\\b|[-_\\|:\\[\\(])(PT|PORTUGUESE)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_IN = Regex(".*(\\b|[-_\\|:\\[\\(])(HINDI|INDIAN)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_KU = Regex(".*(\\b|[-_\\|:\\[\\(])(KU|KURDISH|KURD)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_FA = Regex(".*(\\b|[-_\\|:\\[\\(])(FA|FARSI|PERSIAN|IR)(\\b|[-_\\|:\\]\\)]).*")
+private val REGEX_LANG_OTHER_PREFIX = Regex("^\\s*(?:(?:4K|UHD|FHD|HD|SD|VIP|HEVC|RAW)\\s*[-_\\|:]\\s*)?(?:\\||\\[|\\()?(IN|GR|RO|PL|AL|BG|SE|DK|NO|FI|HU|CZ|SK|UA|PK|AF|BR|LATINO|EX-YU)(?:\\||\\]|\\)|\\s*[-_\\|:]\\s+).*")
+
 // Helper to extract language tag (AR, EN, TR, FR, etc.) from raw IPTV stream titles
 fun extractLanguageTag(rawName: String): String? {
     if (rawName.isBlank()) return null
     val upper = rawName.uppercase()
     return when {
-        upper.matches(Regex(".*(\\b|[-_\\|:])(AR|ARABIC|ARA)(\\b|[-_\\|:]).*")) ||
+        REGEX_LANG_AR.matches(upper) ||
         upper.startsWith("AR-") || upper.startsWith("AR ") || upper.startsWith("AR_") || upper.startsWith("AR:") ||
         upper.contains("-AR-") || upper.contains("|AR|") || upper.contains("[AR]") -> "AR"
 
-        upper.matches(Regex(".*(\\b|[-_\\|:])(EN|ENGLISH|ENG)(\\b|[-_\\|:]).*")) ||
+        REGEX_LANG_EN.matches(upper) ||
         upper.startsWith("EN-") || upper.startsWith("EN ") || upper.startsWith("EN_") || upper.startsWith("EN:") ||
         upper.contains("-EN-") || upper.contains("|EN|") || upper.contains("[EN]") -> "EN"
 
-        upper.matches(Regex(".*(\\b|[-_\\|:])(TR|TURKISH|TURK)(\\b|[-_\\|:]).*")) ||
+        REGEX_LANG_TR.matches(upper) ||
         upper.startsWith("TR-") || upper.startsWith("TR ") || upper.contains("-TR-") || upper.contains("|TR|") || upper.contains("[TR]") -> "TR"
 
-        upper.matches(Regex(".*(\\b|[-_\\|:])(FR|FRENCH)(\\b|[-_\\|:]).*")) ||
+        REGEX_LANG_FR.matches(upper) ||
         upper.startsWith("FR-") || upper.startsWith("FR ") || upper.contains("-FR-") || upper.contains("|FR|") || upper.contains("[FR]") -> "FR"
 
-        else -> null
+        REGEX_LANG_DE.matches(upper) ||
+        upper.startsWith("DE-") || upper.startsWith("DE ") || upper.contains("-DE-") || upper.contains("|DE|") || upper.contains("[DE]") -> "DE"
+
+        REGEX_LANG_ES.matches(upper) ||
+        upper.startsWith("ES-") || upper.startsWith("ES ") || upper.contains("-ES-") || upper.contains("|ES|") || upper.contains("[ES]") -> "ES"
+
+        REGEX_LANG_IT.matches(upper) ||
+        upper.startsWith("IT-") || upper.startsWith("IT ") || upper.contains("-IT-") || upper.contains("|IT|") || upper.contains("[IT]") -> "IT"
+
+        REGEX_LANG_RU.matches(upper) ||
+        upper.startsWith("RU-") || upper.startsWith("RU ") || upper.contains("-RU-") || upper.contains("|RU|") || upper.contains("[RU]") -> "RU"
+
+        REGEX_LANG_NL.matches(upper) ||
+        upper.startsWith("NL-") || upper.startsWith("NL ") || upper.contains("-NL-") || upper.contains("|NL|") || upper.contains("[NL]") -> "NL"
+
+        REGEX_LANG_PT.matches(upper) ||
+        upper.startsWith("PT-") || upper.startsWith("PT ") || upper.contains("-PT-") || upper.contains("|PT|") || upper.contains("[PT]") -> "PT"
+
+        REGEX_LANG_IN.matches(upper) ||
+        upper.startsWith("IN-") || upper.startsWith("IN ") || upper.contains("-IN-") || upper.contains("|IN|") || upper.contains("[IN]") -> "IN"
+
+        REGEX_LANG_KU.matches(upper) ||
+        upper.startsWith("KU-") || upper.startsWith("KU ") || upper.contains("-KU-") || upper.contains("|KU|") || upper.contains("[KU]") -> "KU"
+
+        REGEX_LANG_FA.matches(upper) ||
+        upper.startsWith("FA-") || upper.startsWith("FA ") || upper.contains("-FA-") || upper.contains("|FA|") || upper.contains("[FA]") -> "FA"
+
+        else -> REGEX_LANG_OTHER_PREFIX.matchEntire(upper)?.groupValues?.getOrNull(1)
     }
+}
+
+/**
+ * Returns true if the item/category should be shown given the [hideNonArContent] setting.
+ * - When [hideNonArContent] is false: all content is shown.
+ * - When [hideNonArContent] is true:
+ *   - Content WITHOUT a language prefix/tag (tag == null) is untouched (always shown).
+ *   - Content with "AR" tag is shown.
+ *   - Content with a non-AR language tag (EN, FR, TR, DE, etc.) is hidden.
+ */
+fun shouldShowByContentFilter(rawName: String, hideNonArContent: Boolean): Boolean {
+    if (!hideNonArContent) return true
+    val tag = extractLanguageTag(rawName)
+    return tag == null || tag == "AR"
 }
 
 // Helper to extract quality tag (4K, FHD, HD, etc.) from raw IPTV stream titles
@@ -631,7 +687,7 @@ fun TvHomeScreen(
 
             // ITEM 5+: DYNAMIC XTREAM CATEGORIES
             // Render each category only if it has streams (capped at 30 with See More button).
-            itemsIndexed(uiState.categoryRows) { _, categoryRow ->
+            itemsIndexed(uiState.categoryRows, key = { _, cat -> "${cat.type}_${cat.categoryId}" }) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
                     TvContentRowSection(
                         title = categoryRow.categoryName
@@ -1104,6 +1160,8 @@ private fun ContinueWatchingCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     var longPressJob: Job? by remember { mutableStateOf(null) }
+    var isCenterDown by remember { mutableStateOf(false) }
+    var longPressTriggered by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
@@ -1149,26 +1207,56 @@ private fun ContinueWatchingCard(
             .background(Color(0xFF131822))
             .onFocusChanged {
                 isFocused = it.isFocused
+                if (!it.isFocused) {
+                    longPressJob?.cancel()
+                    longPressJob = null
+                    isCenterDown = false
+                    longPressTriggered = false
+                }
             }
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter) {
+            .onPreviewKeyEvent { keyEvent ->
+                val isOkKey = keyEvent.key == Key.DirectionCenter ||
+                    keyEvent.key == Key.Enter ||
+                    keyEvent.key == Key.NumPadEnter
+                if (isOkKey) {
                     when (keyEvent.type) {
                         KeyEventType.KeyDown -> {
-                            if (longPressJob == null) {
+                            if (!isCenterDown) {
+                                isCenterDown = true
+                                longPressTriggered = false
+                                longPressJob?.cancel()
                                 longPressJob = scope.launch {
-                                    delay(800)
+                                    delay(550)
+                                    longPressTriggered = true
                                     onLongClick()
-                                    longPressJob = null
                                 }
+                            } else if (!longPressTriggered && keyEvent.nativeKeyEvent.isLongPress) {
+                                longPressTriggered = true
+                                longPressJob?.cancel()
+                                longPressJob = null
+                                onLongClick()
                             }
+                            true
                         }
                         KeyEventType.KeyUp -> {
                             longPressJob?.cancel()
                             longPressJob = null
+                            val shouldClick = isCenterDown && !longPressTriggered
+                            isCenterDown = false
+                            longPressTriggered = false
+                            if (shouldClick) {
+                                onClick()
+                            }
+                            true
                         }
+                        else -> false
                     }
+                } else if (keyEvent.key == Key.Menu && keyEvent.type == KeyEventType.KeyDown) {
+                    onLongClick()
+                    true
+                } else {
+                    false
                 }
-                false
             }
             .clickable { onClick() }
     ) {

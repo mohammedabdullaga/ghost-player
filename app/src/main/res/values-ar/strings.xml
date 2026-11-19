@@ -82,8 +82,19 @@
     <string name="player_aspect_fill">ملء الشاشة (تمديد)</string>
     <string name="player_aspect_zoom">تكبير (اقتصاص)</string>
     <string name="player_audio_sync">مزامنة الصوت</string>
+    <string name="player_audio_studio">استوديو التعليق</string>
+    <string name="player_vod_audio_sync_title">مزامنة الصوت والترجمة</string>
+    <string name="player_audio_delayed">الصوت متأخر</string>
+    <string name="player_audio_advanced">الصوت متقدم</string>
+    <string name="player_audio_synced">الصوت والفيديو متزامنان</string>
     <string name="player_audio_sync_reset">إعادة ضبط</string>
     <string name="player_audio_sync_ms">%1$+d مللي ثانية</string>
+    <string name="player_hold_video_only">إيقاف الفيديو مؤقتاً (مع استمرار الصوت)</string>
+    <string name="player_hold_video_1s">تثبيت 1ث</string>
+    <string name="player_hold_video_2s">تثبيت 2ث</string>
+    <string name="player_hold_video_3s">تثبيت 3ث</string>
+    <string name="player_hold_video_5s">تثبيت 5ث</string>
+    <string name="player_hold_video_clear">مسح</string>
     <string name="player_live_now">يعرض الآن</string>
     <string name="player_resume_title">استئناف التشغيل</string>
     <string name="player_resume_at_format">استئناف عند %1$s</string>
@@ -433,6 +444,12 @@
     <string name="cat_mgmt_hidden">مخفي</string>
     <string name="cat_mgmt_visible">ظاهر</string>
     <string name="cat_mgmt_pinned">مثبت</string>
+    <string name="settings_manage_categories">ترتيب وإخفاء التصنيفات</string>
+    <string name="settings_manage_categories_desc">تخصيص ترتيب وظهور تصنيفات البث المباشر والأفلام والمسلسلات</string>
+    <string name="cat_mgmt_content_categories">تصنيفات المحتوى</string>
+    <string name="cat_mgmt_empty">لا توجد تصنيفات متاحة حالياً</string>
+    <string name="cat_mgmt_tv_hint">اضغط موافق للتحديد • استخدم لوحة الأوامر للترتيب أو الإخفاء</string>
+    <string name="cat_mgmt_hidden_count">%1$d مخفي</string>
 
     <!-- Details / Home / Movies / Series / VOD -->
     <string name="action_play_now">تشغيل الآن</string>
@@ -629,4 +646,11 @@
     <string name="search_type_series_short">المسلسلات فقط</string>
     <string name="search_type_live_short">القنوات فقط</string>
     <string name="search_searching">جاري البحث...</string>
+
+    <!-- Content Filter (Non-AR Filter) -->
+    <string name="settings_content_filter">فلتر المحتوى</string>
+    <string name="settings_hide_non_ar_title">إخفاء المحتوى غير العربي</string>
+    <string name="settings_hide_non_ar_desc">إخفاء الأفلام والمسلسلات والقنوات ذات التصنيف الأجنبي (EN, FR, TR...). المحتوى بدون بادئة لغة يظهر دائماً.</string>
+    <string name="settings_content_filter_hide_non_ar">إخفاء غير العربي</string>
+    <string name="settings_content_filter_show_all">إظهار كل المحتوى</string>
 </resources>

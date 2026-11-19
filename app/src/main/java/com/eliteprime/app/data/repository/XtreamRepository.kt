@@ -284,10 +284,37 @@ class XtreamRepository @Inject constructor(
                 val seriesCats = seriesCatsDeferred.await()
 
                 boxStore.runInTx {
+                    val existingAll = categoryBox.all
+                    val existingByKey = existingAll.associateBy { "${it.type.lowercase()}_${it.categoryId}" }
+                    val maxOrderByType = existingAll.groupBy { it.type.lowercase() }
+                        .mapValues { (_, list) -> list.maxOfOrNull { it.order } ?: -1 }
+
+                    fun mapPreservingPrefs(
+                        remoteList: List<com.eliteprime.app.data.remote.XtreamCategoryResponse>,
+                        type: String
+                    ): List<Category> {
+                        val baseNewOrder = (maxOrderByType[type] ?: -1) + 1
+                        var newCounter = 0
+                        return remoteList.map { remote ->
+                            val prev = existingByKey["${type}_${remote.categoryId}"]
+                            val resolvedOrder = prev?.order ?: (baseNewOrder + newCounter++)
+                            Category(
+                                categoryId = remote.categoryId,
+                                categoryName = remote.categoryName,
+                                parentId = remote.parentId,
+                                type = type,
+                                isPinned = prev?.isPinned ?: false,
+                                isHidden = prev?.isHidden ?: false,
+                                isLocked = prev?.isLocked ?: false,
+                                order = resolvedOrder
+                            )
+                        }
+                    }
+
                     categoryBox.removeAll()
-                    categoryBox.put(liveCats.mapIndexed { index, it -> Category(categoryId = it.categoryId, categoryName = it.categoryName, parentId = it.parentId, type = "live", order = index) })
-                    categoryBox.put(movieCats.mapIndexed { index, it -> Category(categoryId = it.categoryId, categoryName = it.categoryName, parentId = it.parentId, type = "movie", order = index) })
-                    categoryBox.put(seriesCats.mapIndexed { index, it -> Category(categoryId = it.categoryId, categoryName = it.categoryName, parentId = it.parentId, type = "series", order = index) })
+                    categoryBox.put(mapPreservingPrefs(liveCats, "live"))
+                    categoryBox.put(mapPreservingPrefs(movieCats, "movie"))
+                    categoryBox.put(mapPreservingPrefs(seriesCats, "series"))
                 }
             }
         } catch (e: Exception) {
@@ -712,6 +739,17 @@ class XtreamRepository @Inject constructor(
                 }
 
                 info.rating?.toDoubleOrNull()?.let { if (it > 0) movie.rating = it }
+
+                response.movieData?.get("container_extension")?.toString()?.takeIf { it.isNotBlank() }?.let { ext ->
+                    if (movie.containerExtension.isNullOrBlank()) {
+                        movie.containerExtension = ext
+                    }
+                }
+                response.movieData?.get("direct_source")?.toString()?.takeIf { it.isNotBlank() }?.let { ds ->
+                    if (movie.directSource.isNullOrBlank()) {
+                        movie.directSource = ds
+                    }
+                }
                 
                 // Re-read existing movie from ObjectBox to preserve user flags (e.g. isFavorite, progress)
                 movieBox.get(movie.id)?.let { existing ->
@@ -719,6 +757,12 @@ class XtreamRepository @Inject constructor(
                     movie.lastWatchedAt = existing.lastWatchedAt
                     movie.watchProgress = existing.watchProgress
                     movie.totalDuration = existing.totalDuration
+                    if (movie.containerExtension.isNullOrBlank() && !existing.containerExtension.isNullOrBlank()) {
+                        movie.containerExtension = existing.containerExtension
+                    }
+                    if (movie.directSource.isNullOrBlank() && !existing.directSource.isNullOrBlank()) {
+                        movie.directSource = existing.directSource
+                    }
                 }
                 movieBox.put(movie)
             }

@@ -82,8 +82,19 @@
     <string name="player_aspect_fill">Fill (Stretch)</string>
     <string name="player_aspect_zoom">Zoom (Crop)</string>
     <string name="player_audio_sync">Audio Sync</string>
+    <string name="player_audio_studio">Audio Studio</string>
+    <string name="player_vod_audio_sync_title">Audio &amp; Subtitle Sync</string>
+    <string name="player_audio_delayed">Audio is delayed</string>
+    <string name="player_audio_advanced">Audio is forwarded</string>
+    <string name="player_audio_synced">Audio and Video in sync</string>
     <string name="player_audio_sync_reset">Reset</string>
     <string name="player_audio_sync_ms">%1$+d ms</string>
+    <string name="player_hold_video_only">HOLD VIDEO (AUDIO KEEPS PLAYING)</string>
+    <string name="player_hold_video_1s">Hold 1s</string>
+    <string name="player_hold_video_2s">Hold 2s</string>
+    <string name="player_hold_video_3s">Hold 3s</string>
+    <string name="player_hold_video_5s">Hold 5s</string>
+    <string name="player_hold_video_clear">Clear</string>
     <string name="player_live_now">Now Playing</string>
     <string name="player_resume_title">Resume Playback</string>
     <string name="player_resume_at_format">Resume at %1$s</string>
@@ -433,6 +444,12 @@
     <string name="cat_mgmt_hidden">Hidden</string>
     <string name="cat_mgmt_visible">Visible</string>
     <string name="cat_mgmt_pinned">Pinned</string>
+    <string name="settings_manage_categories">Reorder &amp; Hide Categories</string>
+    <string name="settings_manage_categories_desc">Customize order and visibility for Live TV, Movies &amp; Series</string>
+    <string name="cat_mgmt_content_categories">CONTENT CATEGORIES</string>
+    <string name="cat_mgmt_empty">No categories available yet</string>
+    <string name="cat_mgmt_tv_hint">OK to select • Use Controls panel to reorder or hide</string>
+    <string name="cat_mgmt_hidden_count">%1$d hidden</string>
 
     <!-- Details / Home / Movies / Series / VOD -->
     <string name="action_play_now">Play Now</string>
@@ -629,4 +646,11 @@
     <string name="search_type_series_short">Series only</string>
     <string name="search_type_live_short">Channels only</string>
     <string name="search_searching">Searching...</string>
+
+    <!-- Content Filter (Non-AR Filter) -->
+    <string name="settings_content_filter">CONTENT FILTER</string>
+    <string name="settings_hide_non_ar_title">Hide Non-AR Content</string>
+    <string name="settings_hide_non_ar_desc">Hide movies, series &amp; channels with non-Arabic tags (EN, FR, TR, etc.). Content without language tags remains visible.</string>
+    <string name="settings_content_filter_hide_non_ar">Hide Non-AR</string>
+    <string name="settings_content_filter_show_all">Show All Content</string>
 </resources>

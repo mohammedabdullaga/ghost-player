@@ -497,7 +497,7 @@ fun MobilePortraitHomeScreen(
             }
 
             // 5+. DYNAMIC XTREAM CATEGORIES
-            itemsIndexed(uiState.categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+            itemsIndexed(uiState.categoryRows, key = { _, cat -> "${cat.type}_${cat.categoryId}" }) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
                     PortraitSectionHeader(title = categoryRow.categoryName) {
                         LazyRow(

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,7 +47,25 @@ fun TvHistoryGridScreen(
         }
     }
 
+    var historyToRemove by remember { mutableStateOf<PlaybackHistory?>(null) }
+
     BackHandler { onBack() }
+
+    if (historyToRemove != null) {
+        val target = historyToRemove!!
+        com.eliteprime.app.ui.components.TvConfirmDialog(
+            title = stringResource(R.string.history_remove_title),
+            message = stringResource(R.string.history_remove_msg, target.name),
+            confirmText = stringResource(R.string.generic_remove),
+            confirmColor = Color(0xFFEF5350),
+            icon = androidx.compose.material.icons.Icons.Default.Delete,
+            onConfirm = {
+                viewModel.removeFromHistory(target)
+                historyToRemove = null
+            },
+            onDismiss = { historyToRemove = null }
+        )
+    }
 
     AppBackground(isTransparent = !isLite) {
         Column(modifier = Modifier.fillMaxSize().padding(56.dp)) {
@@ -85,7 +105,8 @@ fun TvHistoryGridScreen(
                                             val seriesId = history.seriesId ?: history.streamId
                                             onNavigateToSeriesDetails(seriesId)
                                         }
-                                    }
+                                    },
+                                    onLongClick = { historyToRemove = history }
                                 )
                             }
                         }

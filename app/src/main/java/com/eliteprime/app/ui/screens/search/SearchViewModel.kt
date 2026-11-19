@@ -3,6 +3,8 @@ package com.eliteprime.app.ui.screens.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.Property
@@ -13,13 +15,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
-    private val boxStore: BoxStore
+    private val boxStore: BoxStore,
+    private val preferenceRepository: PreferenceRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -29,6 +35,18 @@ class SearchViewModel @Inject constructor(
     val query: StateFlow<String> = _query.asStateFlow()
 
     private var searchJob: Job? = null
+
+    init {
+        preferenceRepository.hideNonArContent
+            .drop(1)
+            .onEach {
+                val current = _query.value
+                if (current.trim().length >= 2) {
+                    executeSearch(current.trim(), debounce = false)
+                }
+            }
+            .launchIn(viewModelScope)
+    }
 
     fun onQueryChange(query: String) {
         // Guard: if the query hasn't changed, do nothing (prevents re-execution on recomposition)
@@ -41,9 +59,13 @@ class SearchViewModel @Inject constructor(
             return
         }
 
+        executeSearch(trimmed, debounce = true)
+    }
+
+    private fun executeSearch(trimmed: String, debounce: Boolean) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            delay(300) // Debounce search
+            if (debounce) delay(300) // Debounce search
             _uiState.value = _uiState.value.copy(isLoading = true)
             
             // Perform search in background
@@ -72,6 +94,7 @@ class SearchViewModel @Inject constructor(
     ): List<T> {
         val box = boxStore.boxFor(entityClass)
         val queryLower = query.lowercase()
+        val hideNonAr = preferenceRepository.hideNonArContent.value
 
         // 1. Fetch potential matches from DB (broad contains) - Capped to 500 items
         val allMatches = runCatching {
@@ -81,30 +104,34 @@ class SearchViewModel @Inject constructor(
         }.getOrDefault(emptyList())
 
         // 2. Refine, filter and sort in memory using Sequence to avoid duplicate copies
-        return allMatches.asSequence().map { entity ->
-            val originalName = getEntityName(entity)
-            
-            // Clean the title: Ignore anything before the (-) symbol
-            val searchableName = originalName.getSearchablePart()
-            val searchableLower = searchableName.lowercase()
-            
-            var score = 0
-            if (searchableLower.startsWith(queryLower)) {
-                score = 100 // Highest priority: Keyword is the first one in the cleaned title
-            } else if (searchableLower.contains(queryLower)) {
-                score = 50 // High priority: Keyword is in the title but not at start
-            } else if (originalName.lowercase().contains(queryLower)) {
-                score = 10 // Low priority: Keyword was only in the prefix part
+        return allMatches.asSequence()
+            .filter { entity ->
+                shouldShowByContentFilter(getEntityName(entity), hideNonAr)
             }
-            
-            entity to score
-        }
-        .filter { it.second > 0 }
-        .sortedWith(compareByDescending<Pair<T, Int>> { it.second }
-            .thenBy { getEntityName(it.first).getSearchablePart().length } // Prefer shorter matches
-            .thenBy { getEntityName(it.first) })
-        .map { it.first }
-        .toList()
+            .map { entity ->
+                val originalName = getEntityName(entity)
+                
+                // Clean the title: Ignore anything before the (-) symbol
+                val searchableName = originalName.getSearchablePart()
+                val searchableLower = searchableName.lowercase()
+                
+                var score = 0
+                if (searchableLower.startsWith(queryLower)) {
+                    score = 100 // Highest priority: Keyword is the first one in the cleaned title
+                } else if (searchableLower.contains(queryLower)) {
+                    score = 50 // High priority: Keyword is in the title but not at start
+                } else if (originalName.lowercase().contains(queryLower)) {
+                    score = 10 // Low priority: Keyword was only in the prefix part
+                }
+                
+                entity to score
+            }
+            .filter { it.second > 0 }
+            .sortedWith(compareByDescending<Pair<T, Int>> { it.second }
+                .thenBy { getEntityName(it.first).getSearchablePart().length } // Prefer shorter matches
+                .thenBy { getEntityName(it.first) })
+            .map { it.first }
+            .toList()
     }
 
     private fun String.getSearchablePart(): String {

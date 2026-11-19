@@ -9,8 +9,9 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
-private const val FAST_TRANSIENT_RETRY_DELAY_MS = 500L
-private const val LIVE_TRANSIENT_RETRY_ATTEMPTS = 10
+private const val FAST_TRANSIENT_RETRY_DELAY_MS = 300L
+private const val LIVE_TRANSIENT_RETRY_ATTEMPTS = 12
+private const val VOD_PROGRESSIVE_RETRY_ATTEMPTS = 16
 private const val LIVE_HLS_MALFORMED_RETRY_ATTEMPTS_AFTER_START = 12
 
 @UnstableApi
@@ -37,9 +38,9 @@ class PlayerRetryPolicy(
         return when {
             streamContext.isLive && dataType == C.DATA_TYPE_MANIFEST -> LIVE_TRANSIENT_RETRY_ATTEMPTS
             streamContext.isLive && dataType == C.DATA_TYPE_MEDIA -> LIVE_TRANSIENT_RETRY_ATTEMPTS
-            dataType == C.DATA_TYPE_MANIFEST -> 3
-            dataType == C.DATA_TYPE_MEDIA -> if (streamContext.resolvedStreamType == ResolvedStreamType.PROGRESSIVE) 5 else 5
-            else -> 2
+            dataType == C.DATA_TYPE_MANIFEST -> 5
+            dataType == C.DATA_TYPE_MEDIA -> VOD_PROGRESSIVE_RETRY_ATTEMPTS
+            else -> 4
         }
     }
 
@@ -50,13 +51,18 @@ class PlayerRetryPolicy(
         if (!shouldRetry(error, attempt)) {
             return C.TIME_UNSET
         }
+
+        // Fast retry when an idle VOD/Progressive connection is dropped mid-stream (ProtocolException / EOF)
+        if (!streamContext.isLive && (error.hasCause<java.net.ProtocolException>() || error.hasCause<java.io.EOFException>())) {
+            return FAST_TRANSIENT_RETRY_DELAY_MS
+        }
         
         return when (attempt) {
-            1 -> 500L
-            2 -> 1_500L
-            3 -> 3_000L
-            else -> 5_000L
-        }.coerceAtMost(5_000L)
+            1 -> 300L
+            2 -> 800L
+            3 -> 1_500L
+            else -> 2_500L
+        }.coerceAtMost(3_000L)
     }
 
     private fun shouldRetry(error: Throwable, attempt: Int): Boolean {
@@ -83,18 +89,21 @@ class PlayerRetryPolicy(
 
             PlaybackErrorCategory.LIVE_WINDOW -> 1
             PlaybackErrorCategory.HTTP_SERVER -> {
-                if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 4
+                if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 6
             }
             PlaybackErrorCategory.PROVIDER_LIMIT,
             PlaybackErrorCategory.EMPTY_RESPONSE -> 0
             PlaybackErrorCategory.NETWORK -> when {
                 error.hasCause<UnknownHostException>() -> if (streamContext.isLive) 3 else 2
+                error.hasCause<java.net.ProtocolException>() ||
+                error.hasCause<java.io.EOFException>() ||
                 error.hasCause<SocketTimeoutException>() || 
                 error.hasCause<ConnectException>() ||
-                error.hasCause<java.net.SocketException>() ->
-                    if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 5
-                !playbackStarted -> if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 4
-                else -> if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 4
+                error.hasCause<java.net.SocketException>() ||
+                error.hasCause<HttpDataSource.HttpDataSourceException>() ->
+                    if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else VOD_PROGRESSIVE_RETRY_ATTEMPTS
+                !playbackStarted -> if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else 6
+                else -> if (streamContext.isLive) LIVE_TRANSIENT_RETRY_ATTEMPTS else VOD_PROGRESSIVE_RETRY_ATTEMPTS
             }
 
             PlaybackErrorCategory.SOURCE_MALFORMED -> when {
@@ -105,8 +114,8 @@ class PlayerRetryPolicy(
             }
             PlaybackErrorCategory.UNKNOWN -> when {
                 streamContext.isLive && playbackStarted -> LIVE_TRANSIENT_RETRY_ATTEMPTS
-                playbackStarted -> 0
-                else -> 1
+                !streamContext.isLive && playbackStarted -> VOD_PROGRESSIVE_RETRY_ATTEMPTS
+                else -> 2
             }
         }
     }

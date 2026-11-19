@@ -79,6 +79,8 @@ class LiveAudioInjectorManager @Inject constructor(
     private var primaryHoldJob: Job? = null
     private var primaryHoldEndElapsedMs: Long = 0L
 
+    private val commentaryRamDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 30)
+
     init {
         initSources(null)
     }
@@ -114,6 +116,8 @@ class LiveAudioInjectorManager @Inject constructor(
 
     fun switchAudioSource(url: String) {
         cancelAllHoldJobs()
+        commentaryRamDelayProcessor.setDelayMs(0L)
+        playerEngine.setAudioDelay(0L)
         _audioDelayMs.value = 0L
 
         if (url.isBlank()) {
@@ -125,12 +129,14 @@ class LiveAudioInjectorManager @Inject constructor(
             ?: CommentaryAudioSource(id = "custom", name = "beIN Audio Channel", streamUrl = url)
 
         _selectedSource.value = foundSource
-        playerEngine.setVolume(0.0f)
+        playerEngine.setMuted(false)
+        playerEngine.setAudioTrackEnabled(false)
         _isInjecting.value = true
 
         val player = secondaryExoPlayer
         if (player != null) {
             Log.i(TAG, "Hot-swapping secondary commentary stream (audio + preview video) to: $url")
+            player.volume = if (playerEngine.isMuted.value) 0.0f else 1.0f
             val mediaSource = createMediaSource(url)
             player.setMediaSource(mediaSource)
             player.prepare()
@@ -146,26 +152,58 @@ class LiveAudioInjectorManager @Inject constructor(
     }
 
     /**
-     * Relative Live Syncing with Cumulative Coalesced Hold & Back-Buffer Seeking:
-     * - deltaMs < 0 (Clicking -): Delays the COMMENTARY STREAM (both its audio and preview video!)
-     *   by [abs(deltaMs)] milliseconds. Rapid clicks accumulate into a single coalesced hold timer
-     *   so early coroutines never prematurely resume the stream.
-     * - deltaMs > 0 (Clicking +): If the commentary stream has enough forward RAM buffer already
-     *   accumulated from a previous hold, seeks the commentary stream forward immediately; otherwise
-     *   holds the ORIGINAL VIDEO STREAM for [deltaMs] milliseconds so commentary catches up.
+     * Relative Live Syncing with RAM Buffer & Cumulative Coalesced Hold:
+     * - When Original Audio is active (!_isInjecting.value):
+     *   Delegates directly to [playerEngine.setAudioDelay], which uses the 30-second PCM RAM ring-buffer
+     *   for negative offsets (Delay `-`) and instant RAM pointer skip when advancing back (`+`),
+     *   or holds the video clock for positive offsets (`+` beyond 0s) while audio continues playing!
+     * - When External Commentary Stream is active (_isInjecting.value):
+     *   - deltaMs < 0 (Clicking `-`): Delays the COMMENTARY STREAM (both its audio and preview video)
+     *     by [abs(deltaMs)] milliseconds while keeping the network loader buffering in RAM.
+     *   - deltaMs > 0 (Clicking `+`):
+     *     1. If a commentary hold timer is still counting down, reduces/cancels that hold timer first.
+     *     2. If the commentary stream has buffered data ahead in RAM (from an earlier `-` delay),
+     *        immediately seeks the commentary stream forward in RAM by up to the available buffer
+     *        (with zero artificial safety margin block) so the audio & preview jump ahead instantly!
+     *     3. For any remaining positive advance beyond the commentary's live edge, holds the primary
+     *        video stream so commentary stays ahead.
      */
     fun adjustAudioSync(deltaMs: Long, scope: CoroutineScope = managerScope) {
         if (deltaMs == 0L) return
-        val newTotalDelay = _audioDelayMs.value + deltaMs
+        val newTotalDelay = (_audioDelayMs.value + deltaMs).coerceIn(-30_000L, 30_000L)
         _audioDelayMs.value = newTotalDelay
+
+        val player = secondaryExoPlayer
+        if (!_isInjecting.value || player == null) {
+            // Original Audio Channel: use the in-memory PCM RAM ring buffer & video clock hold on PlayerEngine!
+            playerEngine.setAudioDelay(newTotalDelay)
+            return
+        }
 
         if (deltaMs < 0L) {
             val holdMs = kotlin.math.abs(deltaMs)
+            // 1. If primary video stream is currently being held (from an earlier +), reduce primary hold first!
+            val now = SystemClock.elapsedRealtime()
+            if (primaryHoldJob?.isActive == true && primaryHoldEndElapsedMs > now) {
+                val remainingPrimary = primaryHoldEndElapsedMs - now
+                if (holdMs < remainingPrimary) {
+                    primaryHoldEndElapsedMs -= holdMs
+                    return
+                } else {
+                    val leftoverDelay = holdMs - remainingPrimary
+                    primaryHoldJob?.cancel()
+                    primaryHoldEndElapsedMs = 0L
+                    _activeHoldStatus.value = null
+                    playerEngine.play()
+                    if (leftoverDelay <= 0L) return
+                    holdCommentaryStreamInternal(leftoverDelay)
+                    return
+                }
+            }
             holdCommentaryStreamInternal(holdMs)
         } else {
             val advanceMs = deltaMs
-            val player = secondaryExoPlayer
-            // If commentary is currently being held, reduce the remaining commentary hold first
+            // 1. If commentary is currently paused in an active hold countdown, reduce the remaining hold first
             val now = SystemClock.elapsedRealtime()
             if (commentaryHoldJob?.isActive == true && commentaryHoldEndElapsedMs > now) {
                 val remaining = commentaryHoldEndElapsedMs - now
@@ -177,7 +215,7 @@ class LiveAudioInjectorManager @Inject constructor(
                     commentaryHoldJob?.cancel()
                     commentaryHoldEndElapsedMs = 0L
                     _activeHoldStatus.value = null
-                    player?.play()
+                    player.play()
                     if (leftoverAdvance <= 0L) return
                     applyPositiveSync(leftoverAdvance)
                     return
@@ -190,20 +228,43 @@ class LiveAudioInjectorManager @Inject constructor(
     private fun applyPositiveSync(advanceMs: Long) {
         val player = secondaryExoPlayer
         if (player != null) {
-            val bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
-            // If commentary player already has enough buffered video+audio in RAM (e.g. after being held),
-            // we can jump forward inside the commentary buffer by up to the available safe margin,
-            // and hold the primary video stream for any remainder.
-            val safeSeekableMs = (bufferedAheadMs - 1500L).coerceAtLeast(0L)
-            if (safeSeekableMs >= advanceMs) {
-                val targetPos = player.currentPosition + advanceMs
-                Log.i(TAG, "Sync [+]: Advancing commentary video+audio in RAM buffer by ${advanceMs}ms to $targetPos")
-                player.seekTo(targetPos)
-                player.play()
+            // 1. First recover any delayed audio stored in the commentary PCM RAM ring-buffer
+            val currentPcmDelay = commentaryRamDelayProcessor.getDelayMs()
+            val pcmRecoverableMs = minOf(currentPcmDelay, advanceMs)
+            if (pcmRecoverableMs > 0L) {
+                val updatedPcmDelay = currentPcmDelay - pcmRecoverableMs
+                commentaryRamDelayProcessor.setDelayMs(updatedPcmDelay)
+                Log.i(TAG, "Sync [+]: Instantly advanced commentary in PCM RAM buffer by ${pcmRecoverableMs}ms (remaining RAM delay: ${updatedPcmDelay}ms)")
+            }
+            val remainingAfterPcm = advanceMs - pcmRecoverableMs
+            if (remainingAfterPcm <= 0L) {
                 return
             }
+
+            // 2. Next, jump forward inside the commentary ExoPlayer's 30-second RAM media buffer!
+            // Because DefaultLoadControl has minBufferMs = 30_000, ExoPlayer continuously buffers the live HTTP
+            // commentary stream into RAM while paused during a "-" hold, so bufferedAheadMs holds the entire
+            // delayed video+audio in RAM and we can seek forward immediately!
+            val bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+            val availableRamJumpMs = (bufferedAheadMs - 100L).coerceAtLeast(0L)
+            if (availableRamJumpMs > 0L) {
+                val seekAdvanceMs = minOf(availableRamJumpMs, remainingAfterPcm)
+                val targetPos = player.currentPosition + seekAdvanceMs
+                Log.i(TAG, "Sync [+]: Advancing commentary video+audio in RAM buffer by ${seekAdvanceMs}ms (bufferedAhead=${bufferedAheadMs}ms) to $targetPos")
+                player.seekTo(targetPos)
+                player.play()
+                val leftoverForPrimaryHold = remainingAfterPcm - seekAdvanceMs
+                if (leftoverForPrimaryHold > 50L) {
+                    holdPrimaryStreamInternal(leftoverForPrimaryHold)
+                }
+                return
+            }
+
+            // 3. Only if commentary is already at the live buffer tip, hold the primary video stream
+            holdPrimaryStreamInternal(remainingAfterPcm)
+            return
         }
-        // Hold original video stream for advanceMs
+        // Fallback: Hold original video stream
         holdPrimaryStreamInternal(advanceMs)
     }
 
@@ -268,6 +329,8 @@ class LiveAudioInjectorManager @Inject constructor(
      */
     fun resetSync() {
         cancelAllHoldJobs()
+        commentaryRamDelayProcessor.setDelayMs(0L)
+        playerEngine.setAudioDelay(0L)
         _audioDelayMs.value = 0L
         playerEngine.play()
         secondaryExoPlayer?.let { player ->
@@ -282,11 +345,35 @@ class LiveAudioInjectorManager @Inject constructor(
     /**
      * Pauses/holds the primary live video stream for [holdMs] milliseconds (OBS Studio style timeshift),
      * allowing delayed live audio commentary feeds to catch up perfectly.
+     * Pass [holdMs] <= 0L to clear/cancel any active video hold immediately.
      */
     fun holdPrimaryStream(holdMs: Long, scope: CoroutineScope = managerScope) {
-        if (holdMs <= 0L) return
+        if (holdMs <= 0L) {
+            clearPrimaryHold()
+            return
+        }
         _audioDelayMs.value += holdMs
         holdPrimaryStreamInternal(holdMs)
+    }
+
+    /**
+     * Immediately clears any active video hold and resumes live playback.
+     */
+    fun clearPrimaryHold() {
+        val now = SystemClock.elapsedRealtime()
+        if (primaryHoldJob?.isActive == true && primaryHoldEndElapsedMs > now) {
+            val remaining = primaryHoldEndElapsedMs - now
+            _audioDelayMs.value -= remaining
+        }
+        primaryHoldJob?.cancel()
+        primaryHoldJob = null
+        primaryHoldEndElapsedMs = 0L
+
+        if (commentaryHoldJob?.isActive != true) {
+            _activeHoldStatus.value = null
+        }
+        playerEngine.play()
+        Log.i(TAG, "Cleared active primary video hold and resumed stream.")
     }
 
     private fun cancelAllHoldJobs() {
@@ -303,9 +390,12 @@ class LiveAudioInjectorManager @Inject constructor(
 
     fun resetAudioToOriginal() {
         cancelAllHoldJobs()
+        commentaryRamDelayProcessor.setDelayMs(0L)
         stopSecondaryPlayer()
-        playerEngine.setVolume(1.0f)
+        playerEngine.setAudioDelay(0L)
         playerEngine.setMuted(false)
+        playerEngine.setAudioTrackEnabled(true)
+        playerEngine.setVolume(1.0f)
         _selectedSource.value = CommentaryAudioSource.defaultOriginal()
         _audioDelayMs.value = 0L
         _isInjecting.value = false
@@ -332,6 +422,7 @@ class LiveAudioInjectorManager @Inject constructor(
                 ): AudioSink? {
                     return DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(false)
+                        .setAudioProcessors(arrayOf(commentaryRamDelayProcessor))
                         .build()
                 }
             }
@@ -347,13 +438,18 @@ class LiveAudioInjectorManager @Inject constructor(
                     .build()
             }
 
-            // 30-second forward RAM buffer + 15-second back-buffer for instant in-memory syncing
+            // Continuous 30-second RAM buffer (minBufferMs = 30_000, maxBufferMs = 30_000):
+            // Crucial! In Media3 DefaultLoadControl, when a player is paused (during a `-` delay hold),
+            // it ONLY continues downloading the live stream into RAM up to `minBufferMs`!
+            // Setting `minBufferMs = 30_000` guarantees ExoPlayer continuously buffers up to 30 seconds
+            // of commentary video+audio into RAM while paused, so clicking `+` to advance back can
+            // seek forward inside the RAM buffer immediately!
             val loadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    3_000,   // Min buffer: 3s
-                    30_000,  // Max buffer: 30s for generous timeshift holding
-                    1_500,   // Playback start buffer: 1.5s for fast channel start
-                    2_000    // Re-buffer duration: 2s
+                    30_000,  // Min buffer: 30s so ExoPlayer continues buffering into RAM while paused!
+                    30_000,  // Max buffer: 30s for generous in-memory timeshift holding
+                    1_000,   // Playback start buffer: 1.0s for fast channel start
+                    1_500    // Re-buffer duration: 1.5s
                 )
                 .setBackBuffer(15_000, true)
                 .setPrioritizeTimeOverSizeThresholds(true)
@@ -371,7 +467,7 @@ class LiveAudioInjectorManager @Inject constructor(
                 .apply {
                     setAudioAttributes(audioAttributes, false)
                     videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                    volume = 1.0f
+                    volume = if (playerEngine.isMuted.value) 0.0f else 1.0f
                     val mediaSource = createMediaSource(url)
                     setMediaSource(mediaSource)
                     prepare()
@@ -434,7 +530,8 @@ class LiveAudioInjectorManager @Inject constructor(
         _selectedSource.value = CommentaryAudioSource.defaultOriginal()
         _audioDelayMs.value = 0L
         _isInjecting.value = false
-        playerEngine.setVolume(1.0f)
         playerEngine.setMuted(false)
+        playerEngine.setAudioTrackEnabled(true)
+        playerEngine.setVolume(1.0f)
     }
 }

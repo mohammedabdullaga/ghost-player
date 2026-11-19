@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.LayoutInflater
 import android.os.Build
 import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
@@ -24,12 +25,15 @@ import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -99,6 +103,9 @@ class Media3PlayerEngine @Inject constructor(
     private var hasRenderedFirstFrame: Boolean = false
     private var playbackStarted: Boolean = false
     private var videoStallRecoveryAttempt: Int = 0
+    private val ramAudioDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 30)
+    @Volatile private var audioDelayOffsetUs: Long = 0L
+    @Volatile private var subtitleDelayOffsetUs: Long = 0L
     
     private var framesRenderedSinceLastStats = AtomicInteger(0)
     private var lastStatsTimestamp = 0L
@@ -161,8 +168,80 @@ class Media3PlayerEngine @Inject constructor(
     private val _prepareStatus = MutableStateFlow<StreamInfo?>(null)
     override val prepareStatus = _prepareStatus.asStateFlow()
 
+    private data class CachedRedirectTarget(
+        val resolvedUrl: String,
+        val timestampMs: Long
+    )
+    private val redirectTargetCache = java.util.concurrent.ConcurrentHashMap<String, CachedRedirectTarget>()
+    private val REDIRECT_CACHE_TTL_MS = 10 * 60 * 1000L // 10 minutes TTL for pinned VOD 302 edge URLs
+
     init {
         startWatchdog()
+    }
+
+    private fun buildPerStreamOkHttpClient(timeoutProfile: PlayerTimeoutProfile): OkHttpClient {
+        return okHttpClient.newBuilder()
+            .connectTimeout(timeoutProfile.connectTimeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutProfile.readTimeoutMs, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeoutProfile.writeTimeoutMs, TimeUnit.MILLISECONDS)
+            .addInterceptor { chain ->
+                val originalRequest = chain.request()
+                val originalUrl = originalRequest.url.toString()
+
+                // Pin resolved 302 redirect target URLs for progressive VOD files (.mkv/.mp4/.avi)
+                // so subsequent Range requests reuse the same edge CDN server & warm keep-alive socket
+                // instead of triggering a new 302 redirect to a different edge node every time.
+                val isProgressiveVod = !activeStreamType.isLive &&
+                    !originalUrl.contains(".m3u8", ignoreCase = true) &&
+                    !originalUrl.contains(".ts", ignoreCase = true)
+
+                val cached = if (isProgressiveVod) {
+                    redirectTargetCache[originalUrl]?.takeIf {
+                        System.currentTimeMillis() - it.timestampMs < REDIRECT_CACHE_TTL_MS &&
+                            it.resolvedUrl != originalUrl
+                    }
+                } else null
+
+                if (cached != null) {
+                    val pinnedRequest = originalRequest.newBuilder()
+                        .url(cached.resolvedUrl)
+                        .build()
+                    try {
+                        val pinnedResponse = chain.proceed(pinnedRequest)
+                        if (pinnedResponse.isSuccessful || pinnedResponse.code == 206) {
+                            return@addInterceptor pinnedResponse
+                        }
+                        // Edge token expired or rejected (e.g. 401/403/404/410/5xx) -> evict and fall back to original URL
+                        pinnedResponse.close()
+                        redirectTargetCache.remove(originalUrl)
+                    } catch (e: java.io.IOException) {
+                        redirectTargetCache.remove(originalUrl)
+                    }
+                }
+
+                val response = chain.proceed(originalRequest)
+                if (isProgressiveVod && (response.isSuccessful || response.code == 206)) {
+                    val finalUrl = response.request.url.toString()
+                    if (finalUrl != originalUrl) {
+                        redirectTargetCache[originalUrl] = CachedRedirectTarget(
+                            resolvedUrl = finalUrl,
+                            timestampMs = System.currentTimeMillis()
+                        )
+                    }
+                }
+                response
+            }
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val url = request.url.toString()
+                val response = chain.proceed(request)
+                val code = response.code
+                if (!response.isSuccessful && !response.isRedirect) {
+                    Log.e(TAG, "Primary Stream HTTP ERROR [$code] ${response.message} for $url")
+                }
+                response
+            }
+            .build()
     }
 
     private fun initializePlayer(bufferPolicy: PlaybackBufferPolicy) {
@@ -176,23 +255,7 @@ class Media3PlayerEngine @Inject constructor(
             .build()
         this.bandwidthMeter = meter
 
-        val perStreamClient = okHttpClient.newBuilder()
-            .connectTimeout(timeoutProfile.connectTimeoutMs, TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutProfile.readTimeoutMs, TimeUnit.MILLISECONDS)
-            .writeTimeout(timeoutProfile.writeTimeoutMs, TimeUnit.MILLISECONDS)
-            .addNetworkInterceptor { chain ->
-                val request = chain.request()
-                val url = request.url.toString()
-                val response = chain.proceed(request)
-                val code = response.code
-                if (!response.isSuccessful) {
-                    Log.e(TAG, "Primary Stream HTTP ERROR [$code] ${response.message} for $url")
-                } else {
-                    Log.d(TAG, "Primary Stream HTTP [$code] for $url (Content-Type: ${response.header("Content-Type")})")
-                }
-                response
-            }
-            .build()
+        val perStreamClient = buildPerStreamOkHttpClient(timeoutProfile)
 
         val httpDataSourceFactory = OkHttpDataSource.Factory(perStreamClient)
             .setTransferListener(meter)
@@ -263,12 +326,47 @@ class Media3PlayerEngine @Inject constructor(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink? {
-                return try {
+                val baseSink = try {
                     DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(true)
+                        .setAudioProcessors(arrayOf(ramAudioDelayProcessor))
                         .build()
                 } catch (e: Exception) {
                     super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                } ?: return null
+
+                return object : ForwardingAudioSink(baseSink) {
+                    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+                        val pos = super.getCurrentPositionUs(sourceEnded)
+                        return if (pos == CURRENT_POSITION_NOT_SET) {
+                            pos
+                        } else {
+                            // Negative audio delay (- button) is buffered directly in RAM by ramAudioDelayProcessor
+                            // so the media clock continues smoothly without video freeze/drop, and advancing back (+)
+                            // immediately skips the buffered RAM audio!
+                            // Positive audio delay (+ button / video hold > 0) holds back the video clock while audio keeps playing.
+                            val clockHoldUs = audioDelayOffsetUs.coerceAtLeast(0L)
+                            (pos - clockHoldUs).coerceAtLeast(0L)
+                        }
+                    }
+                }
+            }
+
+            override fun buildTextRenderers(
+                context: Context,
+                output: TextOutput,
+                outputLooper: Looper,
+                extensionRendererMode: Int,
+                out: ArrayList<Renderer>
+            ) {
+                val textRenderers = ArrayList<Renderer>()
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, textRenderers)
+                for (renderer in textRenderers) {
+                    out.add(object : ForwardingRenderer(renderer) {
+                        override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+                            super.render((positionUs - subtitleDelayOffsetUs).coerceAtLeast(0L), elapsedRealtimeUs)
+                        }
+                    })
                 }
             }
         }.setMediaCodecSelector(codecSelector)
@@ -360,23 +458,7 @@ class Media3PlayerEngine @Inject constructor(
             .build()
             .also { bandwidthMeter = it }
 
-        val perStreamClient = okHttpClient.newBuilder()
-            .connectTimeout(timeoutProfile.connectTimeoutMs, TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutProfile.readTimeoutMs, TimeUnit.MILLISECONDS)
-            .writeTimeout(timeoutProfile.writeTimeoutMs, TimeUnit.MILLISECONDS)
-            .addNetworkInterceptor { chain ->
-                val request = chain.request()
-                val url = request.url.toString()
-                val response = chain.proceed(request)
-                val code = response.code
-                if (!response.isSuccessful) {
-                    Log.e(TAG, "Primary Stream HTTP ERROR [$code] ${response.message} for $url")
-                } else {
-                    Log.d(TAG, "Primary Stream HTTP [$code] for $url (Content-Type: ${response.header("Content-Type")})")
-                }
-                response
-            }
-            .build()
+        val perStreamClient = buildPerStreamOkHttpClient(timeoutProfile)
 
         val httpDataSourceFactory = OkHttpDataSource.Factory(perStreamClient)
             .setTransferListener(meter)
@@ -408,6 +490,9 @@ class Media3PlayerEngine @Inject constructor(
         networkReconnectJob?.cancel()
         networkReconnectAttempt = 0
         _retryStatus.value = null
+        ramAudioDelayProcessor.setDelayMs(0L)
+        audioDelayOffsetUs = 0L
+        subtitleDelayOffsetUs = 0L
         prepareStartTime = System.currentTimeMillis()
         activeStreamInfo = streamInfo
         _videoFormat.value = VideoFormat(0, 0, 0f, 0)
@@ -416,6 +501,7 @@ class Media3PlayerEngine @Inject constructor(
         
         val isLite = preferenceRepository.isLiteModeEnabled.value
         val bufferPolicy = PlaybackBufferPolicies.forPlayback(activeStreamType, _videoFormat.value, streamInfo, isLite)
+        val initialPosMs = if (!activeStreamType.isLive && streamInfo.startPositionMs > 1000L) streamInfo.startPositionMs else 0L
         // STABILITY FIX: Never destroy & recreate ExoPlayer when switching between Live and VOD buffer policies!
         // Tearing down ExoPlayer while PlayerView's SurfaceView is already mounted causes hardware MediaCodec
         // native window race conditions and permanent black screens on Android TV.
@@ -427,15 +513,26 @@ class Media3PlayerEngine @Inject constructor(
             hasRenderedFirstFrame = false
             playbackStarted = false
             videoStallRecoveryAttempt = 0
-            stallDetector.reset(0)
+            stallDetector.reset(initialPosMs)
         }
 
         ensureRenderViewBound()
+        currentTrackSelector?.let { selector ->
+            selector.parameters = selector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .build()
+        }
+        exoPlayer?.volume = if (_isMuted.value) 0.0f else 1.0f
         _prepareStatus.value = streamInfo
-        Log.i(TAG, "Prepare: ${streamInfo.url} | Resolved: $activeStreamType | Policy: ${bufferPolicy.label}")
+        Log.i(TAG, "Prepare: ${streamInfo.url} | Resolved: $activeStreamType | Policy: ${bufferPolicy.label} | StartPos: $initialPosMs")
 
         val mediaSource = mediaSourceFactory?.create(streamInfo, activeStreamType, plan.retryPolicy) ?: return
-        exoPlayer?.setMediaSource(mediaSource)
+        if (initialPosMs > 0L) {
+            _currentPosition.value = initialPosMs
+            exoPlayer?.setMediaSource(mediaSource, initialPosMs)
+        } else {
+            exoPlayer?.setMediaSource(mediaSource)
+        }
         exoPlayer?.prepare()
     }
 
@@ -470,6 +567,13 @@ class Media3PlayerEngine @Inject constructor(
     }
     override fun toggleMute() {
         setMuted(!_isMuted.value)
+    }
+    override fun setAudioTrackEnabled(enabled: Boolean) {
+        val selector = currentTrackSelector ?: return
+        selector.parameters = selector.buildUponParameters()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !enabled)
+            .build()
+        exoPlayer?.volume = if (enabled && !_isMuted.value) 1.0f else 0.0f
     }
     override fun setPlaybackSpeed(speed: Float) {
         _playbackSpeed.value = speed
@@ -510,17 +614,30 @@ class Media3PlayerEngine @Inject constructor(
     }
 
     override fun setAudioDelay(delayMs: Long) {
-        // Media3 audio stream offset adjustment requires custom renderers 
-        // to apply delays dynamically at the sink level.
+        if (delayMs < 0L) {
+            // Delaying audio (-): hold decoded PCM audio in the RAM ring buffer by |delayMs|.
+            // When the user later clicks (+) to advance audio back toward 0ms, ramAudioDelayProcessor
+            // immediately skips the buffered RAM audio samples forward with zero video stutter!
+            val ramHoldMs = kotlin.math.abs(delayMs)
+            ramAudioDelayProcessor.setDelayMs(ramHoldMs)
+            audioDelayOffsetUs = 0L
+            Log.d(TAG, "setAudioDelay (RAM Buffer Delay): ${delayMs}ms (ramHold=${ramHoldMs}ms, buffered=${ramAudioDelayProcessor.getBufferedDurationMs()}ms)")
+        } else {
+            // Advancing audio beyond 0ms (+) or Video Hold without audio:
+            // First drain/skip any remaining delayed audio in the RAM buffer, then apply positive video-clock hold.
+            ramAudioDelayProcessor.setDelayMs(0L)
+            audioDelayOffsetUs = delayMs * 1000L
+            Log.d(TAG, "setAudioDelay (Advance / Video Hold): +${delayMs}ms (${audioDelayOffsetUs}us)")
+        }
     }
 
     override fun setSubtitleDelay(delayMs: Long) {
-        // Media3 subtitle stream offset adjustment is not natively supported 
-        // in standard TextRenderer for dynamic runtime changes.
+        subtitleDelayOffsetUs = delayMs * 1000L
+        Log.d(TAG, "setSubtitleDelay: ${delayMs}ms (${subtitleDelayOffsetUs}us)")
     }
 
     override fun renewStreamUrl(streamInfo: StreamInfo) {
-        val lastPos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value).coerceAtLeast(0L)
+        val lastPos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value.takeIf { it > 0 } ?: streamInfo.startPositionMs).coerceAtLeast(0L)
         activeStreamInfo = streamInfo
         _prepareStatus.value = streamInfo
         Log.i(TAG, "renewStreamUrl: ${streamInfo.url} | isLive=${streamInfo.isLive} | resumePos=$lastPos")
@@ -531,11 +648,12 @@ class Media3PlayerEngine @Inject constructor(
 
         ensureRenderViewBound()
         stallDetector.reset(lastPos)
-        exoPlayer?.setMediaSource(mediaSource)
-        exoPlayer?.prepare()
         if (!activeStreamType.isLive && lastPos > 1000L) {
-            exoPlayer?.seekTo(lastPos)
+            exoPlayer?.setMediaSource(mediaSource, lastPos)
+        } else {
+            exoPlayer?.setMediaSource(mediaSource)
         }
+        exoPlayer?.prepare()
         exoPlayer?.play()
     }
 

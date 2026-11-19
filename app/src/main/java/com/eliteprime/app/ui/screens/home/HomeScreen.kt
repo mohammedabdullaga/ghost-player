@@ -624,7 +624,7 @@ private fun MobileHomeScreenContent(
         }
 
         // 7+. DYNAMIC XTREAM CATEGORIES
-        itemsIndexed(uiState.categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+        itemsIndexed(uiState.categoryRows, key = { _, cat -> "${cat.type}_${cat.categoryId}" }) { _, categoryRow ->
             if (categoryRow.items.isNotEmpty()) {
                 MobileSectionHeader(title = categoryRow.categoryName) {
                     LazyRow(

@@ -155,6 +155,7 @@ fun TvMovieScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     var showExitDialog by remember { mutableStateOf(false) }
+    var historyToRemove by remember { mutableStateOf<PlaybackHistory?>(null) }
 
     BackHandler {
         showExitDialog = true
@@ -164,6 +165,22 @@ fun TvMovieScreen(
         TvExitDialog(
             onConfirm = { activity?.finish() },
             onDismiss = { showExitDialog = false }
+        )
+    }
+
+    if (historyToRemove != null) {
+        val target = historyToRemove!!
+        TvConfirmDialog(
+            title = stringResource(R.string.history_remove_title),
+            message = stringResource(R.string.history_remove_msg, cleanStreamName(target.name)),
+            confirmText = stringResource(R.string.generic_remove),
+            confirmColor = Color(0xFFEF5350),
+            icon = Icons.Default.Delete,
+            onConfirm = {
+                viewModel.removeFromHistory(target)
+                historyToRemove = null
+            },
+            onDismiss = { historyToRemove = null }
         )
     }
 
@@ -442,7 +459,8 @@ fun TvMovieScreen(
                             itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
                                 MovieContinueWatchingCard(
                                     history = history,
-                                    onClick = { onResumeHistoryItem(history) }
+                                    onClick = { onResumeHistoryItem(history) },
+                                    onLongClick = { historyToRemove = history }
                                 )
                             }
                         }
@@ -1373,6 +1391,10 @@ private fun MovieContinueWatchingCard(
     onLongClick: () -> Unit = {}
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    var longPressJob: Job? by remember { mutableStateOf(null) }
+    var isCenterDown by remember { mutableStateOf(false) }
+    var longPressTriggered by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
     val qualityTag = remember(history.name) { extractQualityTag(history.name) }
@@ -1422,6 +1444,56 @@ private fun MovieContinueWatchingCard(
             .background(Color(0xFF131822))
             .onFocusChanged {
                 isFocused = it.isFocused
+                if (!it.isFocused) {
+                    longPressJob?.cancel()
+                    longPressJob = null
+                    isCenterDown = false
+                    longPressTriggered = false
+                }
+            }
+            .onPreviewKeyEvent { keyEvent ->
+                val isOkKey = keyEvent.key == Key.DirectionCenter ||
+                    keyEvent.key == Key.Enter ||
+                    keyEvent.key == Key.NumPadEnter
+                if (isOkKey) {
+                    when (keyEvent.type) {
+                        KeyEventType.KeyDown -> {
+                            if (!isCenterDown) {
+                                isCenterDown = true
+                                longPressTriggered = false
+                                longPressJob?.cancel()
+                                longPressJob = scope.launch {
+                                    delay(550)
+                                    longPressTriggered = true
+                                    onLongClick()
+                                }
+                            } else if (!longPressTriggered && keyEvent.nativeKeyEvent.isLongPress) {
+                                longPressTriggered = true
+                                longPressJob?.cancel()
+                                longPressJob = null
+                                onLongClick()
+                            }
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            longPressJob?.cancel()
+                            longPressJob = null
+                            val shouldClick = isCenterDown && !longPressTriggered
+                            isCenterDown = false
+                            longPressTriggered = false
+                            if (shouldClick) {
+                                onClick()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                } else if (keyEvent.key == Key.Menu && keyEvent.type == KeyEventType.KeyDown) {
+                    onLongClick()
+                    true
+                } else {
+                    false
+                }
             }
             .clickable { onClick() }
     ) {

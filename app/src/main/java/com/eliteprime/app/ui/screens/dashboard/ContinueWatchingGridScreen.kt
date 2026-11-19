@@ -880,8 +880,18 @@ private fun ContinueWatchingGridCard(
     val isSeries = history.type == "series" || history.type == "series_episode"
 
     if (isTv) {
+        var suppressClick by remember { mutableStateOf(false) }
         TvSurface(
-            onClick = onClick,
+            onClick = {
+                if (!suppressClick) {
+                    onClick()
+                }
+                suppressClick = false
+            },
+            onLongClick = {
+                suppressClick = true
+                onRemove()
+            },
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp)),

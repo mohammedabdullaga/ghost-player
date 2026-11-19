@@ -1171,13 +1171,13 @@ fun TvConfirmDialog(
 ) {
     val focusRequester = remember { FocusRequester() }
 
-    // Prevent accidental instant-confirm from the key-up of the long-press that opened this dialog
+    // Prevent accidental instant-confirm from the key-up or key-repeat of the long-press that opened this dialog
     var canInteract by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        delay(300)
+        delay(80)
         try { focusRequester.requestFocus() } catch (e: Exception) {}
-        delay(300) // Extra grace period so the key-up from the triggering long-press doesn't land on the button
+        delay(350) // Grace period so the key-up from the triggering long-press doesn't trigger confirm
         canInteract = true
     }
 

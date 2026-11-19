@@ -142,6 +142,7 @@ class MasterPlayerEngine @Inject constructor(
     override fun setVolume(volume: Float) = _activePlayer.value.setVolume(volume)
     override fun setMuted(muted: Boolean) = _activePlayer.value.setMuted(muted)
     override fun toggleMute() = _activePlayer.value.toggleMute()
+    override fun setAudioTrackEnabled(enabled: Boolean) = _activePlayer.value.setAudioTrackEnabled(enabled)
     override fun setPlaybackSpeed(speed: Float) = _activePlayer.value.setPlaybackSpeed(speed)
     override fun selectAudioTrack(trackId: String) = _activePlayer.value.selectAudioTrack(trackId)
     override fun selectVideoTrack(trackId: String) = _activePlayer.value.selectVideoTrack(trackId)

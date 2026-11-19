@@ -93,6 +93,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isCategoryManagerOpen by viewModel.isCategoryManagerOpen.collectAsStateWithLifecycle()
+    val activeCategoryTab by viewModel.activeCategoryTab.collectAsStateWithLifecycle()
+    val managedCategories by viewModel.activeManagedCategories.collectAsStateWithLifecycle()
+    val selectedManagedIds by viewModel.activeSelectedCategoryIds.collectAsStateWithLifecycle()
     val savedTab by viewModel.selectedSettingTab.collectAsState()
     var selectedCategory by remember {
         val initial = try { SettingCategory.valueOf(savedTab) } catch (_: Exception) { SettingCategory.ACCOUNT }
@@ -374,6 +378,26 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (isCategoryManagerOpen) {
+        CategoryManagementDialog(
+            categories = managedCategories,
+            selectedIds = selectedManagedIds,
+            onToggleSelect = { viewModel.toggleCategorySelection(it) },
+            onSelectAll = { viewModel.selectAllManagedCategories() },
+            onClearSelect = { viewModel.clearManagedCategorySelection() },
+            onMoveUp = { viewModel.moveManagedCategoriesUp() },
+            onMoveDown = { viewModel.moveManagedCategoriesDown() },
+            onMoveToTop = { viewModel.moveManagedCategoriesToTop() },
+            onMoveToBottom = { viewModel.moveManagedCategoriesToBottom() },
+            onToggleHide = { viewModel.toggleHideSelectedManagedCategories() },
+            onToggleSingleHide = { viewModel.toggleSingleManagedCategoryHidden(it) },
+            onSave = { viewModel.saveManagedCategories() },
+            onDismiss = { viewModel.dismissCategoryManager() },
+            activeContentTab = activeCategoryTab,
+            onSelectContentTab = { viewModel.selectCategoryTab(it) }
+        )
+    }
 }
 
 @Composable
@@ -421,8 +445,11 @@ private fun SettingsCategoryContent(
             GeneralSettingsContent(
                 currentLanguage = uiState.language,
                 onLanguageChange = { viewModel.setLanguage(it) },
+                hideNonArContent = uiState.hideNonArContent,
+                onHideNonArContentChange = { viewModel.setHideNonArContent(it) },
                 storageConfig = uiState.storageConfig,
                 onFolderSelected = { viewModel.updateStorageConfig(it) },
+                onManageCategories = { viewModel.openCategoryManager() },
                 isTv = isTv
             )
         }
@@ -639,8 +666,11 @@ private fun NetworkSettingsContent(
 private fun GeneralSettingsContent(
     currentLanguage: String,
     onLanguageChange: (String) -> Unit,
+    hideNonArContent: Boolean,
+    onHideNonArContentChange: (Boolean) -> Unit,
     storageConfig: DownloadStorageConfig,
     onFolderSelected: (Uri) -> Unit,
+    onManageCategories: () -> Unit,
     isTv: Boolean
 ) {
     val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -679,6 +709,89 @@ private fun GeneralSettingsContent(
                         isTv = isTv,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
+                Text(
+                    text = stringResource(R.string.settings_content_filter).uppercase(),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
+                ) {
+                    LanguageChip(
+                        label = stringResource(R.string.settings_content_filter_hide_non_ar),
+                        isActive = hideNonArContent,
+                        onClick = { onHideNonArContentChange(true) },
+                        isTv = isTv,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LanguageChip(
+                        label = stringResource(R.string.settings_content_filter_show_all),
+                        isActive = !hideNonArContent,
+                        onClick = { onHideNonArContentChange(false) },
+                        isTv = isTv,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_hide_non_ar_desc),
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
+                Text(
+                    text = stringResource(R.string.cat_mgmt_content_categories),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+
+                Surface(
+                    onClick = onManageCategories,
+                    color = Color.White.copy(alpha = 0.05f),
+                    shape = RoundedCornerShape(STRadius.md),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(STSpacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(40.dp).background(AppColors.ArenaOrange.copy(alpha = 0.1f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.SwapVert, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_manage_categories),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_manage_categories_desc),
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontSize = 11.sp
+                            )
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = Color.White.copy(alpha = 0.3f), modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }

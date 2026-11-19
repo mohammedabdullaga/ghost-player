@@ -349,7 +349,6 @@ fun MatchAudioSyncControllerOverlay(
                                 CompactAudioChip(
                                     text = when {
                                         source.isDefault -> "Original"
-                                        source.id == "crowd" -> "CROWD"
                                         source.id == "208187" -> "beIN 1"
                                         source.id == "208189" -> "beIN 2"
                                         source.id == "208190" -> "beIN 3"
@@ -423,13 +422,18 @@ fun MatchAudioSyncControllerOverlay(
                                 "Pause 1s" to { onHoldPrimaryStream(1000L) },
                                 "Pause 2s" to { onHoldPrimaryStream(2000L) },
                                 "Pause 3s" to { onHoldPrimaryStream(3000L) },
-                                "Pause 5s" to { onHoldPrimaryStream(5000L) }
+                                "Pause 5s" to { onHoldPrimaryStream(5000L) },
+                                "Clear" to {
+                                    onHoldPrimaryStream(0L)
+                                    onResetAudioSync()
+                                }
                             )
 
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 holdActions.forEach { (label, action) ->
                                     SmallStepButton(
                                         label = label,
+                                        isHighlight = label == "Clear",
                                         onClick = action
                                     )
                                 }
@@ -592,6 +596,7 @@ private fun CompactAudioChip(
 @Composable
 private fun SmallStepButton(
     label: String,
+    isHighlight: Boolean = false,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -601,8 +606,19 @@ private fun SmallStepButton(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(6.dp),
-        color = if (isFocused) Color.White else Color(0xFF1F293D),
-        border = BorderStroke(1.dp, if (isFocused) Color.Yellow else Color(0x3300E5FF)),
+        color = when {
+            isFocused -> Color.White
+            isHighlight -> Color(0x33FF6D00)
+            else -> Color(0xFF1F293D)
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                isFocused -> Color.Yellow
+                isHighlight -> Color(0xFFFF6D00)
+                else -> Color(0x3300E5FF)
+            }
+        ),
         modifier = modifier
             .height(28.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -616,7 +632,11 @@ private fun SmallStepButton(
         ) {
             Text(
                 text = label,
-                color = if (isFocused) Color.Black else Color.White,
+                color = when {
+                    isFocused -> Color.Black
+                    isHighlight -> Color(0xFFFF9100)
+                    else -> Color.White
+                },
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )

@@ -163,7 +163,7 @@ object NetworkModule {
                 chain.proceed(builder.build())
             }
             .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.HEADERS
+                level = HttpLoggingInterceptor.Level.BASIC
             })
             .addInterceptor(RateLimitInterceptor(60))
             .build()

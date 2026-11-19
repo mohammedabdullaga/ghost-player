@@ -57,6 +57,14 @@ class PreferenceRepository @Inject constructor(
     private val _preferredOrientation = MutableStateFlow(prefs.getString("preferred_orientation", "PORTRAIT") ?: "PORTRAIT")
     val preferredOrientation: StateFlow<String> = _preferredOrientation
 
+    private val _hideNonArContent = MutableStateFlow(prefs.getBoolean("hide_non_ar_content", true))
+    val hideNonArContent: StateFlow<Boolean> = _hideNonArContent
+
+    fun setHideNonArContent(hide: Boolean) {
+        prefs.edit().putBoolean("hide_non_ar_content", hide).apply()
+        _hideNonArContent.value = hide
+    }
+
     fun setPreferredOrientation(orientation: String) {
         prefs.edit().putString("preferred_orientation", orientation).apply()
         _preferredOrientation.value = orientation

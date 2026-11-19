@@ -238,7 +238,9 @@ class VlcPlayerEngine @Inject constructor(
 
     private fun loadPendingUrl() {
         val url = pendingUrl ?: return
-        Log.i(TAG, "Executing load for: $url")
+        val startPosMs = currentStreamInfo?.startPositionMs ?: 0L
+        val isLive = currentStreamInfo?.isLive == true
+        Log.i(TAG, "Executing load for: $url (startPosMs=$startPosMs)")
         
         val media = Media(libVLC, Uri.parse(url))
         // Direct zero-copy MediaCodec hardware decoding on SurfaceView
@@ -247,6 +249,11 @@ class VlcPlayerEngine @Inject constructor(
         media.addOption(":clock-synchro=0")
         media.addOption(":network-caching=3000")
         media.addOption(":live-caching=3000")
+        if (!isLive && startPosMs > 1000L) {
+            val startSec = startPosMs / 1000.0
+            media.addOption(":start-time=$startSec")
+            _currentPosition.value = startPosMs
+        }
         mediaPlayer?.media = media
         media.release()
 
@@ -376,6 +383,9 @@ class VlcPlayerEngine @Inject constructor(
         mediaPlayer?.volume = if (muted) 0 else 100 
     }
     override fun toggleMute() { setMuted(!_isMuted.value) }
+    override fun setAudioTrackEnabled(enabled: Boolean) {
+        mediaPlayer?.volume = if (enabled && !_isMuted.value) 100 else 0
+    }
     override fun setPlaybackSpeed(speed: Float) { 
         _playbackSpeed.value = speed
         mediaPlayer?.rate = speed 
@@ -392,8 +402,9 @@ class VlcPlayerEngine @Inject constructor(
     }
     override fun setSubtitleStyle(style: PlayerSubtitleStyle) { /* VLC uses its own styling system */ }
     override fun setAudioDelay(delayMs: Long) {
-        // VLC audio delay is in microseconds
-        mediaPlayer?.setAudioDelay(delayMs * 1000L)
+        // Unified convention: negative delayMs (- button) delays audio; positive delayMs (+ button / video hold) forwards audio / holds video.
+        // LibVLC's setAudioDelay takes positive microseconds to delay audio and negative microseconds to advance audio, so negate delayMs.
+        mediaPlayer?.setAudioDelay(-delayMs * 1000L)
     }
     override fun setSubtitleDelay(delayMs: Long) {
         // VLC subtitle delay is in microseconds

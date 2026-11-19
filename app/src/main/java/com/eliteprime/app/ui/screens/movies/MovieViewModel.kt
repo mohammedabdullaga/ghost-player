@@ -7,9 +7,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.player.GlobalPlayerState
+import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +22,8 @@ import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -38,7 +42,8 @@ class MovieViewModel @Inject constructor(
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     val globalPlayerState: GlobalPlayerState,
     private val savedHandle: SavedStateHandle,
-    private val xtreamRepository: XtreamRepository
+    private val xtreamRepository: XtreamRepository,
+    private val preferenceRepository: PreferenceRepository
 ) : AndroidViewModel(application) {
 
     private val _isSyncing = MutableStateFlow(false)
@@ -102,9 +107,32 @@ class MovieViewModel @Inject constructor(
     private val _continueWatchingMovies = MutableStateFlow<List<PlaybackHistory>>(emptyList())
     val continueWatchingMovies: StateFlow<List<PlaybackHistory>> = _continueWatchingMovies.asStateFlow()
 
+    private var shelvesJob: Job? = null
+
     init {
         loadMovieShelves()
+        observeCategoryChanges()
         observeMovieHistory()
+
+        preferenceRepository.hideNonArContent
+            .drop(1)
+            .onEach {
+                loadedCountIds.clear()
+                _categoryCounts.value = emptyMap()
+                loadMovieShelves(forceRefresh = true)
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private fun observeCategoryChanges() {
+        callbackFlow {
+            val subscription = boxStore.subscribe(Category::class.java)
+                .observer { trySend(Unit) }
+            awaitClose { subscription.cancel() }
+        }
+            .conflate()
+            .onEach { loadMovieShelves(forceRefresh = true) }
+            .launchIn(viewModelScope)
     }
 
     private fun observeMovieHistory() {
@@ -126,21 +154,26 @@ class MovieViewModel @Inject constructor(
     private val loadedCountIds = mutableSetOf<Long>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val categoriesFlow = categoryBox.query()
-        .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
-        .build()
-        .flow()
-        .map { providerCats ->
-            val virtualCats = listOf(
-                Category(id = CAT_ID_RECENTLY_ADDED, categoryName = getApplication<Application>().getString(R.string.nav_recently_added), isVirtual = true, order = -100),
-                Category(id = CAT_ID_CONTINUE, categoryName = getApplication<Application>().getString(R.string.home_continue_watching), isVirtual = true, order = -99),
-                Category(id = CAT_ID_FAVORITES, categoryName = getApplication<Application>().getString(R.string.nav_favorites), isVirtual = true, order = -98)
-            )
-            val filteredProvider = providerCats.filter { 
-                !it.isHidden && it.id > 0 && it.categoryName.lowercase() != "favorites" && it.categoryName.lowercase() != "recently added"
-            }
-            (virtualCats + filteredProvider).sortedBy { it.order }
+    private val categoriesFlow = combine(
+        categoryBox.query()
+            .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
+            .build()
+            .flow(),
+        preferenceRepository.hideNonArContent
+    ) { providerCats, hideNonAr ->
+        val virtualCats = listOf(
+            Category(id = CAT_ID_RECENTLY_ADDED, categoryName = getApplication<Application>().getString(R.string.nav_recently_added), isVirtual = true, order = -100),
+            Category(id = CAT_ID_CONTINUE, categoryName = getApplication<Application>().getString(R.string.home_continue_watching), isVirtual = true, order = -99),
+            Category(id = CAT_ID_FAVORITES, categoryName = getApplication<Application>().getString(R.string.nav_favorites), isVirtual = true, order = -98)
+        )
+        val filteredProvider = providerCats.filter {
+            !it.isHidden && it.id > 0 &&
+                it.categoryName.lowercase() != "favorites" &&
+                it.categoryName.lowercase() != "recently added" &&
+                shouldShowByContentFilter(it.categoryName, hideNonAr)
         }
+        (virtualCats + filteredProvider).sortedBy { it.order }
+    }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
@@ -158,34 +191,36 @@ class MovieViewModel @Inject constructor(
         debouncedSearchQuery,
         categoriesFlow,
         _page,
-        playbackHistoryRepository.getRecentlyWatched(50)
-    ) { selectedId, query, allCategories, page, history ->
+        combine(playbackHistoryRepository.getRecentlyWatched(50), preferenceRepository.hideNonArContent) { h, f -> h to f }
+    ) { selectedId, query, allCategories, page, (history, hideNonAr) ->
         val currentId = selectedId ?: CAT_ID_RECENTLY_ADDED
         val currentSelected = allCategories.find { it.id == currentId } ?: allCategories.firstOrNull() ?: return@combine emptyList()
         val limit = (page + 1) * PAGE_SIZE
+        val fetchLimit = if (hideNonAr) (limit * 3).toLong() else limit.toLong()
 
-        if (query.isNotEmpty()) {
+        val rawList = if (query.isNotEmpty()) {
             runCatching {
                 movieBox.query()
                     .contains(Movie_.name, query, StringOrder.CASE_INSENSITIVE)
                     .order(Movie_.order)
                     .build()
-                    .use { it.find(0, limit.toLong()) }
+                    .use { it.find(0, fetchLimit) }
             }.getOrDefault(emptyList())
         } else {
             runCatching {
                 when (currentId) {
                     CAT_ID_RECENTLY_ADDED -> {
+                        val recentFetchLimit = if (hideNonAr) RECENTLY_ADDED_LIMIT * 3 else RECENTLY_ADDED_LIMIT
                         movieBox.query()
                             .order(Movie_.added, QueryBuilder.DESCENDING)
                             .order(Movie_.id, QueryBuilder.DESCENDING)
                             .build()
-                            .use { it.find(0, RECENTLY_ADDED_LIMIT) }
+                            .use { it.find(0, recentFetchLimit) }
                     }
                     CAT_ID_FAVORITES -> movieBox.query()
                         .equal(Movie_.isFavorite, true)
                         .order(Movie_.order)
-                        .build().use { it.find(0, limit.toLong()) }
+                        .build().use { it.find(0, fetchLimit) }
                     CAT_ID_CONTINUE -> {
                         val movieIds = history.filter { it.type == "movie" }
                             .map { it.streamId }
@@ -198,10 +233,17 @@ class MovieViewModel @Inject constructor(
                             .equal(Movie_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
                             .order(Movie_.order)
                             .build()
-                            .use { it.find(0, limit.toLong()) }
+                            .use { it.find(0, fetchLimit) }
                     }
                 }
             }.getOrDefault(emptyList())
+        }
+
+        if (hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_CONTINUE) {
+            val targetMax = if (query.isEmpty() && currentId == CAT_ID_RECENTLY_ADDED) RECENTLY_ADDED_LIMIT.toInt() else limit
+            rawList.filter { shouldShowByContentFilter(it.name, true) }.take(targetMax)
+        } else {
+            rawList
         }
     }.onStart { emit(emptyList()) }.flowOn(Dispatchers.IO)
 
@@ -310,17 +352,31 @@ class MovieViewModel @Inject constructor(
             return
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        shelvesJob?.cancel()
+        shelvesJob = viewModelScope.launch(Dispatchers.IO) {
             val startTime = System.currentTimeMillis()
+            val hideNonAr = preferenceRepository.hideNonArContent.value
 
             // 1. Instant query for recently added movies
             val recent = runCatching {
-                movieBox.query().orderDesc(Movie_.id).build().use { it.find(0, 25) }
+                movieBox.query().orderDesc(Movie_.id).build().use { q ->
+                    if (hideNonAr) {
+                        q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                    } else {
+                        q.find(0, 25)
+                    }
+                }
             }.getOrDefault(emptyList())
 
             // 2. Instant query for top rated movies
             val topRated = runCatching {
-                movieBox.query().orderDesc(Movie_.rating).build().use { it.find(0, 25) }
+                movieBox.query().orderDesc(Movie_.rating).build().use { q ->
+                    if (hideNonAr) {
+                        q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                    } else {
+                        q.find(0, 25)
+                    }
+                }
             }.getOrDefault(emptyList())
 
             _recentlyAddedMovies.value = recent
@@ -334,6 +390,7 @@ class MovieViewModel @Inject constructor(
                     .order(Category_.order)
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
+                .filter { shouldShowByContentFilter(it.categoryName, hideNonAr) }
 
             // 4. INSTANT BULK CATEGORY COUNTS VIA ObjectBox findStrings() (< 10ms total!)
             val remoteCatIds = runCatching {
@@ -362,6 +419,7 @@ class MovieViewModel @Inject constructor(
 
             // 5. Fast query for category rows (capped at 25 shelves to keep UI and DB snappy)
             val rows = mutableListOf<MovieCategoryRow>()
+            val shelfFetchLimit = if (hideNonAr) 120L else 30L
             for (cat in targetCategories) {
                 val trimmed = cat.categoryId.trim()
                 val count = countsMap[trimmed] ?: countsMap[cat.categoryId] ?: 0
@@ -371,17 +429,21 @@ class MovieViewModel @Inject constructor(
                         movieBox.query()
                             .equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
                             .order(Movie_.order)
-                            .build().use { it.find(0, 30) }
+                            .build().use { it.find(0, shelfFetchLimit) }
                     }.getOrDefault(emptyList())
 
-                    val actualList = if (moviesInCat.isEmpty() && trimmed != cat.categoryId) {
+                    val rawList = if (moviesInCat.isEmpty() && trimmed != cat.categoryId) {
                         runCatching {
                             movieBox.query()
                                 .equal(Movie_.remoteCategoryId, trimmed, StringOrder.CASE_INSENSITIVE)
                                 .order(Movie_.order)
-                                .build().use { it.find(0, 30) }
+                                .build().use { it.find(0, shelfFetchLimit) }
                         }.getOrDefault(emptyList())
                     } else moviesInCat
+
+                    val actualList = if (hideNonAr) {
+                        rawList.filter { shouldShowByContentFilter(it.name, true) }.take(30)
+                    } else rawList
 
                     if (actualList.isNotEmpty()) {
                         rows.add(MovieCategoryRow(cat.categoryId, cat.categoryName, count.coerceAtLeast(actualList.size), actualList))
@@ -409,6 +471,7 @@ class MovieViewModel @Inject constructor(
 
     fun getMoviesForCategory(catId: String): List<Movie> {
         val trimmed = catId.trim()
+        val hideNonAr = preferenceRepository.hideNonArContent.value
         val res = runCatching {
             movieBox.query()
                 .equal(Movie_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
@@ -416,15 +479,18 @@ class MovieViewModel @Inject constructor(
                 .build().use { it.find() }
         }.getOrDefault(emptyList())
 
-        if (res.isEmpty() && trimmed != catId) {
-            return runCatching {
+        val rawList = if (res.isEmpty() && trimmed != catId) {
+            runCatching {
                 movieBox.query()
                     .equal(Movie_.remoteCategoryId, trimmed, StringOrder.CASE_INSENSITIVE)
                     .order(Movie_.order)
                     .build().use { it.find() }
             }.getOrDefault(emptyList())
-        }
-        return res
+        } else res
+
+        return if (hideNonAr) {
+            rawList.filter { shouldShowByContentFilter(it.name, true) }
+        } else rawList
     }
 
     suspend fun loadMoviesForCategory(catId: String): List<Movie> = kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -463,6 +529,19 @@ class MovieViewModel @Inject constructor(
                     type = "movie",
                     providerId = account.id
                 )
+            }
+        }
+    }
+
+    fun removeFromHistory(history: PlaybackHistory) {
+        viewModelScope.launch {
+            playbackHistoryRepository.deleteHistory(
+                streamId = history.streamId,
+                type = history.type,
+                providerId = history.providerId
+            )
+            _continueWatchingMovies.value = _continueWatchingMovies.value.filterNot {
+                it.id == history.id || (it.streamId == history.streamId && it.type == history.type && it.providerId == history.providerId)
             }
         }
     }

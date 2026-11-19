@@ -50,6 +50,7 @@ fun PlayerTrackSelectionDialog(
     onTrackSelected: (PlayerTrack) -> Unit,
     onDismissRequest: () -> Unit,
     showSyncController: Boolean = false,
+    syncTabLabel: String? = null,
     currentDelayMs: Long = 0,
     onAdjustDelay: (Long) -> Unit = {},
     onResetDelay: () -> Unit = {}
@@ -57,9 +58,10 @@ fun PlayerTrackSelectionDialog(
     val isTv = LocalContext.current.isTelevisionDevice()
     val initialFocusRequester = remember { FocusRequester() }
     val syncFocusRequester = remember { FocusRequester() }
+    val resolvedSyncLabel = syncTabLabel ?: stringResource(R.string.player_subs_sync)
     
     val isAnyTrackSelected = remember(tracks) { tracks.any { it.isSelected && it.id != "none" } }
-    var currentTab by remember { mutableStateOf(0) } // 0 = Tracks, 1 = Subtitle Sync
+    var currentTab by remember { mutableStateOf(0) } // 0 = Tracks, 1 = Sync
 
     LaunchedEffect(Unit) {
         if (isTv) {
@@ -140,7 +142,7 @@ fun PlayerTrackSelectionDialog(
 
                 HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
 
-                // Optional Tabs when Sync controller is available (Subtitles)
+                // Optional Tabs when Sync controller is available (Audio or Subtitles)
                 if (showSyncController) {
                     Row(
                         modifier = Modifier
@@ -163,7 +165,7 @@ fun PlayerTrackSelectionDialog(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Subtitles,
+                                    imageVector = icon,
                                     contentDescription = null,
                                     tint = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
                                     modifier = Modifier.size(15.dp)
@@ -198,7 +200,7 @@ fun PlayerTrackSelectionDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = stringResource(R.string.player_subs_sync) + if (currentDelayMs != 0L) " (${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms)" else "",
+                                    text = resolvedSyncLabel + if (currentDelayMs != 0L) " (${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms)" else "",
                                     color = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
@@ -209,6 +211,7 @@ fun PlayerTrackSelectionDialog(
                 }
 
                 // Main Content Area with Bounded Weight & Smooth Scrolling
+                val isAudioSyncMode = icon == Icons.Default.Audiotrack
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -238,7 +241,7 @@ fun PlayerTrackSelectionDialog(
                                 }
                             }
 
-                            // Quick link to sync if subtitles are active
+                            // Quick link to sync if tracks are active
                             if (showSyncController && isAnyTrackSelected) {
                                 Surface(
                                     onClick = { currentTab = 1 },
@@ -263,7 +266,7 @@ fun PlayerTrackSelectionDialog(
                                                 modifier = Modifier.size(15.dp)
                                             )
                                             Text(
-                                                stringResource(R.string.player_subs_sync),
+                                                resolvedSyncLabel,
                                                 color = Color(0xFF00E5FF),
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold
@@ -280,7 +283,7 @@ fun PlayerTrackSelectionDialog(
                             }
                         }
                     } else {
-                        // Subtitle Sync Controller tab
+                        // Sync Controller tab (Audio or Subtitle)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -290,6 +293,7 @@ fun PlayerTrackSelectionDialog(
                             SubtitleSyncController(
                                 currentDelayMs = currentDelayMs,
                                 isEnabled = isAnyTrackSelected,
+                                isAudioSync = isAudioSyncMode,
                                 onAdjustDelay = onAdjustDelay,
                                 onResetDelay = onResetDelay,
                                 focusRequester = syncFocusRequester
@@ -343,6 +347,7 @@ fun PlayerTrackSelectionDialog(
 private fun SubtitleSyncController(
     currentDelayMs: Long,
     isEnabled: Boolean,
+    isAudioSync: Boolean = false,
     onAdjustDelay: (Long) -> Unit,
     onResetDelay: () -> Unit,
     focusRequester: FocusRequester
@@ -377,11 +382,20 @@ private fun SubtitleSyncController(
                 
                 Text(
                     text = stringResource(
-                        when {
-                            !isEnabled -> R.string.subs_disabled_now
-                            currentDelayMs > 0 -> R.string.subs_delayed
-                            currentDelayMs < 0 -> R.string.subs_advanced
-                            else -> R.string.subs_perfectly_synced
+                        if (isAudioSync) {
+                            when {
+                                !isEnabled -> R.string.subs_disabled_now
+                                currentDelayMs < 0 -> R.string.player_audio_delayed
+                                currentDelayMs > 0 -> R.string.player_audio_advanced
+                                else -> R.string.player_audio_synced
+                            }
+                        } else {
+                            when {
+                                !isEnabled -> R.string.subs_disabled_now
+                                currentDelayMs > 0 -> R.string.subs_delayed
+                                currentDelayMs < 0 -> R.string.subs_advanced
+                                else -> R.string.subs_perfectly_synced
+                            }
                         }
                     ),
                     color = Color(0xFFA0A5B5),
@@ -431,6 +445,63 @@ private fun SubtitleSyncController(
                 modifier = Modifier.weight(1f),
                 onClick = { onAdjustDelay(250) }
             )
+        }
+
+        // Video Hold without stopping Audio (shown in Audio Sync tab)
+        if (isAudioSync) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF131824),
+                border = BorderStroke(1.dp, Color(0x3300E5FF)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_hold_video_only),
+                        color = Color(0xFF00E5FF),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SyncStepButton(
+                            label = stringResource(R.string.player_hold_video_1s),
+                            enabled = isEnabled,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onAdjustDelay(1000L) }
+                        )
+                        SyncStepButton(
+                            label = stringResource(R.string.player_hold_video_2s),
+                            enabled = isEnabled,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onAdjustDelay(2000L) }
+                        )
+                        SyncStepButton(
+                            label = stringResource(R.string.player_hold_video_3s),
+                            enabled = isEnabled,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onAdjustDelay(3000L) }
+                        )
+                        SyncStepButton(
+                            label = stringResource(R.string.player_hold_video_5s),
+                            enabled = isEnabled,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onAdjustDelay(5000L) }
+                        )
+                        SyncStepButton(
+                            label = stringResource(R.string.player_hold_video_clear),
+                            enabled = isEnabled && currentDelayMs != 0L,
+                            modifier = Modifier.weight(1f),
+                            onClick = onResetDelay
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -599,10 +670,16 @@ fun PlayerAudioSyncDialog(
     currentDelayMs: Long,
     onAdjustDelay: (Long) -> Unit,
     onResetDelay: () -> Unit,
+    onHoldVideoOnly: (Long) -> Unit = { if (it <= 0L) onResetDelay() else onAdjustDelay(it) },
+    currentSubtitleDelayMs: Long = 0L,
+    onAdjustSubtitleDelay: (Long) -> Unit = {},
+    onResetSubtitleDelay: () -> Unit = {},
+    hasSubtitles: Boolean = true,
     onDismissRequest: () -> Unit
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val initialFocusRequester = remember { FocusRequester() }
+    var currentTab by remember { mutableStateOf(0) } // 0 = Audio Sync, 1 = Subtitle Sync
 
     LaunchedEffect(Unit) {
         if (isTv) {
@@ -613,10 +690,14 @@ fun PlayerAudioSyncDialog(
         }
     }
 
+    val activeDelayMs = if (currentTab == 0) currentDelayMs else currentSubtitleDelayMs
+    val onActiveAdjust: (Long) -> Unit = if (currentTab == 0) onAdjustDelay else onAdjustSubtitleDelay
+    val onActiveReset: () -> Unit = if (currentTab == 0) onResetDelay else onResetSubtitleDelay
+
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 440.dp)
+                .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .wrapContentHeight(),
             shape = RoundedCornerShape(24.dp),
@@ -625,8 +706,8 @@ fun PlayerAudioSyncDialog(
             tonalElevation = 24.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Header
@@ -641,22 +722,22 @@ fun PlayerAudioSyncDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(42.dp)
                                 .background(Color(0xFF00E5FF).copy(alpha = 0.15f), CircleShape)
                                 .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Audiotrack,
+                                imageVector = Icons.Default.Sync,
                                 contentDescription = null,
                                 tint = Color(0xFF00E5FF),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         Text(
-                            text = stringResource(R.string.player_audio_sync),
+                            text = stringResource(R.string.player_vod_audio_sync_title),
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         )
@@ -679,30 +760,106 @@ fun PlayerAudioSyncDialog(
 
                 HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
 
+                // Tabs: Audio Sync vs Subtitle Sync
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF131824))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Audio Sync Tab
+                    Surface(
+                        onClick = { currentTab = 0 },
+                        modifier = Modifier.weight(1f).height(36.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (currentTab == 0) Color(0xFF00E5FF) else Color.Transparent
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Audiotrack,
+                                contentDescription = null,
+                                tint = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.player_audio_sync) + if (currentDelayMs != 0L) " (${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms)" else "",
+                                color = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    // Subtitle Sync Tab
+                    Surface(
+                        onClick = { currentTab = 1 },
+                        modifier = Modifier.weight(1f).height(36.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (currentTab == 1) Color(0xFF00E5FF) else Color.Transparent
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Subtitles,
+                                contentDescription = null,
+                                tint = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.player_subs_sync) + if (currentSubtitleDelayMs != 0L) " (${if (currentSubtitleDelayMs > 0) "+" else ""}${currentSubtitleDelayMs}ms)" else "",
+                                color = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
                 // Delay Display Badge
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF131824),
-                    border = BorderStroke(1.5.dp, if (currentDelayMs != 0L) Color(0xFF00E5FF) else Color(0x3300E5FF)),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    border = BorderStroke(1.5.dp, if (activeDelayMs != 0L) Color(0xFF00E5FF) else Color(0x3300E5FF)),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 18.dp),
+                        modifier = Modifier.padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = stringResource(R.string.player_audio_sync_ms, currentDelayMs),
-                            color = if (currentDelayMs == 0L) Color.White else Color(0xFF00E5FF),
-                            fontSize = 36.sp,
+                            text = stringResource(R.string.player_audio_sync_ms, activeDelayMs),
+                            color = if (activeDelayMs == 0L) Color.White else Color(0xFF00E5FF),
+                            fontSize = 32.sp,
                             fontWeight = FontWeight.Black
                         )
                         Text(
-                            text = when {
-                                currentDelayMs > 0 -> "Audio is delayed"
-                                currentDelayMs < 0 -> "Audio is advanced"
-                                else -> "Audio and Video in sync"
-                            },
+                            text = stringResource(
+                                if (currentTab == 0) {
+                                    when {
+                                        activeDelayMs < 0 -> R.string.player_audio_delayed
+                                        activeDelayMs > 0 -> R.string.player_audio_advanced
+                                        else -> R.string.player_audio_synced
+                                    }
+                                } else {
+                                    when {
+                                        activeDelayMs > 0 -> R.string.subs_delayed
+                                        activeDelayMs < 0 -> R.string.subs_advanced
+                                        else -> R.string.subs_perfectly_synced
+                                    }
+                                }
+                            ),
                             color = Color(0xFFA0A5B5),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
@@ -710,7 +867,7 @@ fun PlayerAudioSyncDialog(
                     }
                 }
 
-                // Adjust Controls (+ / - steps)
+                // Adjust Controls (- delays audio, + forwards audio)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -718,23 +875,76 @@ fun PlayerAudioSyncDialog(
                     AudioDelayStepButton(
                         label = "-250ms",
                         modifier = Modifier.weight(1f).focusRequester(initialFocusRequester),
-                        onClick = { onAdjustDelay(-250L) }
+                        onClick = { onActiveAdjust(-250L) }
                     )
                     AudioDelayStepButton(
                         label = "-50ms",
                         modifier = Modifier.weight(1f),
-                        onClick = { onAdjustDelay(-50L) }
+                        onClick = { onActiveAdjust(-50L) }
                     )
                     AudioDelayStepButton(
                         label = "+50ms",
                         modifier = Modifier.weight(1f),
-                        onClick = { onAdjustDelay(50L) }
+                        onClick = { onActiveAdjust(50L) }
                     )
                     AudioDelayStepButton(
                         label = "+250ms",
                         modifier = Modifier.weight(1f),
-                        onClick = { onAdjustDelay(250L) }
+                        onClick = { onActiveAdjust(250L) }
                     )
+                }
+
+                // Video Hold without stopping Audio (shown in Audio Sync tab)
+                if (currentTab == 0) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF131824),
+                        border = BorderStroke(1.dp, Color(0x3300E5FF)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_hold_video_only),
+                                color = Color(0xFF00E5FF),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AudioDelayStepButton(
+                                    label = stringResource(R.string.player_hold_video_1s),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onHoldVideoOnly(1000L) }
+                                )
+                                AudioDelayStepButton(
+                                    label = stringResource(R.string.player_hold_video_2s),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onHoldVideoOnly(2000L) }
+                                )
+                                AudioDelayStepButton(
+                                    label = stringResource(R.string.player_hold_video_3s),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onHoldVideoOnly(3000L) }
+                                )
+                                AudioDelayStepButton(
+                                    label = stringResource(R.string.player_hold_video_5s),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onHoldVideoOnly(5000L) }
+                                )
+                                AudioDelayStepButton(
+                                    label = stringResource(R.string.player_hold_video_clear),
+                                    isHighlight = true,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onHoldVideoOnly(0L) }
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Actions: Reset & Done
@@ -743,11 +953,11 @@ fun PlayerAudioSyncDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedButton(
-                        onClick = onResetDelay,
+                        onClick = onActiveReset,
                         border = BorderStroke(1.dp, Color(0x5500E5FF)),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF00E5FF)),
-                        modifier = Modifier.weight(1f).height(44.dp)
+                        modifier = Modifier.weight(1f).height(42.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.player_audio_sync_reset).uppercase(),
@@ -763,7 +973,7 @@ fun PlayerAudioSyncDialog(
                             contentColor = Color.Black
                         ),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(44.dp)
+                        modifier = Modifier.weight(1f).height(42.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.generic_done).uppercase(),
@@ -780,6 +990,7 @@ fun PlayerAudioSyncDialog(
 @Composable
 private fun AudioDelayStepButton(
     label: String,
+    isHighlight: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -788,13 +999,21 @@ private fun AudioDelayStepButton(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        color = if (isFocused) Color(0x3300E5FF) else Color(0xFF131824),
+        color = when {
+            isFocused -> Color(0x3300E5FF)
+            isHighlight -> Color(0x33FF6D00)
+            else -> Color(0xFF131824)
+        },
         border = BorderStroke(
             width = if (isFocused) 1.5.dp else 1.dp,
-            color = if (isFocused) Color(0xFF00E5FF) else Color(0x3300E5FF)
+            color = when {
+                isFocused -> Color(0xFF00E5FF)
+                isHighlight -> Color(0xFFFF6D00)
+                else -> Color(0x3300E5FF)
+            }
         ),
         modifier = modifier
-            .height(42.dp)
+            .height(38.dp)
             .onFocusChanged { isFocused = it.isFocused }
     ) {
         Box(
@@ -803,9 +1022,13 @@ private fun AudioDelayStepButton(
         ) {
             Text(
                 text = label,
-                color = if (isFocused) Color(0xFF00E5FF) else Color.White,
+                color = when {
+                    isFocused -> Color(0xFF00E5FF)
+                    isHighlight -> Color(0xFFFF9100)
+                    else -> Color.White
+                },
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp
+                fontSize = 11.sp
             )
         }
     }

@@ -45,9 +45,20 @@ fun TvSurfaceCard(
     ),
     content: @Composable BoxScope.() -> Unit
 ) {
+    var suppressNextClick by remember { mutableStateOf(false) }
     TvSurface(
-        onClick = onClick,
-        onLongClick = onLongClick,
+        onClick = {
+            if (!suppressNextClick) {
+                onClick()
+            }
+            suppressNextClick = false
+        },
+        onLongClick = if (onLongClick != null) {
+            {
+                suppressNextClick = true
+                onLongClick()
+            }
+        } else null,
         modifier = modifier,
         shape = shape,
         scale = scale,

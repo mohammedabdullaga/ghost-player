@@ -96,6 +96,10 @@ fun TvSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isCategoryManagerOpen by viewModel.isCategoryManagerOpen.collectAsStateWithLifecycle()
+    val activeCategoryTab by viewModel.activeCategoryTab.collectAsStateWithLifecycle()
+    val managedCategories by viewModel.activeManagedCategories.collectAsStateWithLifecycle()
+    val selectedManagedIds by viewModel.activeSelectedCategoryIds.collectAsStateWithLifecycle()
     var selectedCategory by remember { mutableStateOf(SettingCategory.ACCOUNT) }
     val context = LocalContext.current
     val firstTabRequester = remember { FocusRequester() }
@@ -288,7 +292,10 @@ fun TvSettingsScreen(
                         SettingCategory.GENERAL -> {
                             TvGeneralSettingsContent(
                                 currentLanguage = uiState.language,
-                                onLanguageChange = { viewModel.setLanguage(it) }
+                                onLanguageChange = { viewModel.setLanguage(it) },
+                                hideNonArContent = uiState.hideNonArContent,
+                                onHideNonArContentChange = { viewModel.setHideNonArContent(it) },
+                                onManageCategories = { viewModel.openCategoryManager() }
                             )
                         }
                         SettingCategory.NETWORK -> {
@@ -344,6 +351,26 @@ fun TvSettingsScreen(
                 viewModel.updateAccount(updated)
                 showEditDialog = false
             }
+        )
+    }
+
+    if (isCategoryManagerOpen) {
+        CategoryManagementDialog(
+            categories = managedCategories,
+            selectedIds = selectedManagedIds,
+            onToggleSelect = { viewModel.toggleCategorySelection(it) },
+            onSelectAll = { viewModel.selectAllManagedCategories() },
+            onClearSelect = { viewModel.clearManagedCategorySelection() },
+            onMoveUp = { viewModel.moveManagedCategoriesUp() },
+            onMoveDown = { viewModel.moveManagedCategoriesDown() },
+            onMoveToTop = { viewModel.moveManagedCategoriesToTop() },
+            onMoveToBottom = { viewModel.moveManagedCategoriesToBottom() },
+            onToggleHide = { viewModel.toggleHideSelectedManagedCategories() },
+            onToggleSingleHide = { viewModel.toggleSingleManagedCategoryHidden(it) },
+            onSave = { viewModel.saveManagedCategories() },
+            onDismiss = { viewModel.dismissCategoryManager() },
+            activeContentTab = activeCategoryTab,
+            onSelectContentTab = { viewModel.selectCategoryTab(it) }
         )
     }
 }
@@ -542,7 +569,10 @@ private fun TvNetworkSettingsContent(
 @Composable
 private fun TvGeneralSettingsContent(
     currentLanguage: String,
-    onLanguageChange: (String) -> Unit
+    onLanguageChange: (String) -> Unit,
+    hideNonArContent: Boolean,
+    onHideNonArContentChange: (Boolean) -> Unit,
+    onManageCategories: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -574,6 +604,115 @@ private fun TvGeneralSettingsContent(
                         onClick = { onLanguageChange("ar") },
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
+                Text(
+                    text = stringResource(R.string.settings_content_filter).uppercase(),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
+                ) {
+                    TvLanguageChip(
+                        label = stringResource(R.string.settings_content_filter_hide_non_ar),
+                        isActive = hideNonArContent,
+                        onClick = { onHideNonArContentChange(true) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TvLanguageChip(
+                        label = stringResource(R.string.settings_content_filter_show_all),
+                        isActive = !hideNonArContent,
+                        onClick = { onHideNonArContentChange(false) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_hide_non_ar_desc),
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
+                Text(
+                    text = stringResource(R.string.cat_mgmt_content_categories),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+
+                var isManageFocused by remember { mutableStateOf(false) }
+                TvSurface(
+                    onClick = onManageCategories,
+                    modifier = Modifier.onFocusChanged { isManageFocused = it.isFocused },
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = Color.White.copy(alpha = 0.05f),
+                        focusedContainerColor = Color.White
+                    ),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.lg)),
+                    border = ClickableSurfaceDefaults.border(
+                        focusedBorder = Border(BorderStroke(2.dp, Color.White)),
+                        border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)))
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(STSpacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(
+                                    if (isManageFocused) Color.Black.copy(alpha = 0.08f) else SettingsTvTheme.PrimaryTeal.copy(alpha = 0.2f),
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SwapVert,
+                                contentDescription = null,
+                                tint = if (isManageFocused) Color.Black else SettingsTvTheme.PrimaryTeal,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_manage_categories),
+                                color = if (isManageFocused) Color.Black else Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.settings_manage_categories_desc),
+                                color = if (isManageFocused) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.5f),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = if (isManageFocused) Color.Black else Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

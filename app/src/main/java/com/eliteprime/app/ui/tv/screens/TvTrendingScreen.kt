@@ -53,6 +53,7 @@ import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.ArenaLiveThumbnailPlaceholder
+import com.eliteprime.app.ui.components.TvConfirmDialog
 import com.eliteprime.app.ui.screens.myarea.FavoriteSubFilter
 import com.eliteprime.app.ui.screens.myarea.HistorySubFilter
 import com.eliteprime.app.ui.screens.myarea.MyAreaTab
@@ -114,6 +115,7 @@ fun TvTrendingScreen(
     val seriesHistoryCount = remember(continueWatching) { continueWatching.count { it.type == "series" || it.type == "series_episode" } }
 
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var historyToRemove by remember { mutableStateOf<PlaybackHistory?>(null) }
 
     val firstSidebarRequester = remember { FocusRequester() }
     val topBarFocusRequester = remember { FocusRequester() }
@@ -733,7 +735,7 @@ fun TvTrendingScreen(
                                             onNavigateToMovieDetails(history.streamId)
                                         }
                                     },
-                                    onLongClick = { viewModel.removeFromHistory(history) }
+                                    onLongClick = { historyToRemove = history }
                                 )
                             }
                         }
@@ -743,43 +745,34 @@ fun TvTrendingScreen(
         }
     }
 
+    if (historyToRemove != null) {
+        val target = historyToRemove!!
+        TvConfirmDialog(
+            title = stringResource(R.string.history_remove_title),
+            message = stringResource(R.string.history_remove_msg, cleanStreamName(target.name)),
+            confirmText = stringResource(R.string.generic_remove),
+            confirmColor = MyAreaTvTheme.DangerRed,
+            icon = Icons.Default.Delete,
+            onConfirm = {
+                viewModel.removeFromHistory(target)
+                historyToRemove = null
+            },
+            onDismiss = { historyToRemove = null }
+        )
+    }
+
     if (showClearHistoryDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearHistoryDialog = false },
-            containerColor = MyAreaTvTheme.PanelTop,
-            shape = RoundedCornerShape(20.dp),
-            title = {
-                Text(
-                    text = stringResource(R.string.cw_clear_title),
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp
-                )
+        TvConfirmDialog(
+            title = stringResource(R.string.cw_clear_title),
+            message = stringResource(R.string.tv_my_area_clear_confirm),
+            confirmText = stringResource(R.string.cw_clear_all),
+            confirmColor = MyAreaTvTheme.DangerRed,
+            icon = Icons.Default.DeleteSweep,
+            onConfirm = {
+                viewModel.clearAllHistory()
+                showClearHistoryDialog = false
             },
-            text = {
-                Text(
-                    text = stringResource(R.string.tv_my_area_clear_confirm),
-                    color = Color.White.copy(alpha = 0.75f),
-                    fontSize = 14.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.clearAllHistory()
-                        showClearHistoryDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MyAreaTvTheme.DangerRed),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(stringResource(R.string.cw_clear_all), color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryDialog = false }) {
-                    Text(stringResource(R.string.generic_cancel), color = MyAreaTvTheme.TextMuted, fontWeight = FontWeight.Bold)
-                }
-            }
+            onDismiss = { showClearHistoryDialog = false }
         )
     }
 }
