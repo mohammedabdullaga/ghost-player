@@ -167,6 +167,7 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onNavigateToTrending: () -> Unit,
@@ -185,6 +186,7 @@ fun HomeScreen(
     if (isTv) {
         TvHomeScreen(
             onNavigateToLive = onNavigateToLiveTv,
+            onNavigateToCatchUp = onNavigateToCatchUp,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToSeries = onNavigateToSeries,
             onNavigateToFavorites = onNavigateToFavorites,
@@ -221,6 +223,7 @@ fun HomeScreen(
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToCatchUp = onNavigateToCatchUp,
                 onNavigateToMovies = onNavigateToMovies,
                 onNavigateToSeries = onNavigateToSeries,
                 onNavigateToTrending = onNavigateToTrending,
@@ -242,6 +245,7 @@ private fun MobileHomeScreenContent(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onNavigateToTrending: () -> Unit,
@@ -328,6 +332,7 @@ private fun MobileHomeScreenContent(
                     when (tab) {
                         MobileNavTab.HOME -> {}
                         MobileNavTab.LIVE -> onNavigateToLiveTv()
+                        MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                         MobileNavTab.MOVIES -> onNavigateToMovies()
                         MobileNavTab.SERIES -> onNavigateToSeries()
                         MobileNavTab.MY_AREA -> onNavigateToFavorites()

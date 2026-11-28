@@ -6,6 +6,21 @@
 
     <string name="nav_home">Home</string>
     <string name="nav_live_tv">Live TV</string>
+    <string name="nav_catch_up">Catch-Up</string>
+    <string name="nav_catch_up_subtitle">Replay past broadcasts &amp; matches</string>
+    <string name="catchup_header_badge">TIME-MACHINE ARCHIVE</string>
+    <string name="catchup_header_title">TV Catch-Up &amp; Replay</string>
+    <string name="catchup_header_subtitle">Select a channel and date to replay past programs with full seek controls</string>
+    <string name="catchup_days_badge">%1$dD ARCHIVE</string>
+    <string name="catchup_today">Today</string>
+    <string name="catchup_yesterday">Yesterday</string>
+    <string name="catchup_replay_btn">REPLAY</string>
+    <string name="catchup_empty_channels">No Catch-Up channels found in this category</string>
+    <string name="catchup_empty_programs">No archived programs available for this date</string>
+    <string name="catchup_loading_schedule">Loading archived schedule...</string>
+    <string name="catchup_search_channels">Search archive channels...</string>
+    <string name="catchup_channels_count">%1$d Channels</string>
+    <string name="catchup_programs_count">%1$d Programs</string>
     <string name="nav_movies">Movies</string>
     <string name="nav_series">Series</string>
     <string name="nav_recently_added">🕒 Recently Added</string>

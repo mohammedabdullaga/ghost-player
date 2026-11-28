@@ -133,7 +133,7 @@ class DashboardViewModel @Inject constructor(
                     runCatching { accountBox.query().equal(XtreamAccount_.isActive, true).build().flow() }
                         .getOrDefault(flowOf(emptyList())),
                     playbackHistoryRepository.getRecentlyWatched(50).map { history ->
-                        history.filter { it.type != "live" }
+                        history.filter { it.type != "live" && it.type != "catchup" }
                     },
                     downloadManager.observeAllDownloads()
                 ) { accounts, history, downloads ->

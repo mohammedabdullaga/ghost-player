@@ -163,6 +163,7 @@ fun TvAppNavigation(
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToTrending = { stopPlayerAndNavigate("trending") },
@@ -195,6 +196,7 @@ fun TvAppNavigation(
                 onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
@@ -212,6 +214,24 @@ fun TvAppNavigation(
             )
         }
 
+        composable("catchup") {
+            TvCatchUpScreen(
+                onBack = { navController.popBackStack() },
+                onPlayCatchUp = { channelId, title, primaryUrl, startEpochSec, endEpochSec, rawServerStart ->
+                    val safeTitle = title.ifBlank { "Catch-Up" }
+                    val encRawStart = rawServerStart?.let { Uri.encode(it) } ?: ""
+                    navController.navigate("player/$channelId/catchup/${Uri.encode(safeTitle)}?url=${Uri.encode(primaryUrl)}&from=catchup&start=$startEpochSec&end=$endEpochSec&rawStart=$encRawStart")
+                },
+                onNavigateToHome = navigateToHomeOrHub,
+                onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+            )
+        }
+
         composable("movies") {
             TvMovieScreen(
                 onBack = { navController.popBackStack() },
@@ -226,6 +246,7 @@ fun TvAppNavigation(
                 },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
@@ -276,6 +297,7 @@ fun TvAppNavigation(
                 },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
@@ -395,6 +417,7 @@ fun TvAppNavigation(
                 onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
@@ -403,7 +426,7 @@ fun TvAppNavigation(
         }
 
         composable(
-            "player/{id}/{type}/{title}?url={url}&from={from}",
+            "player/{id}/{type}/{title}?url={url}&from={from}&start={start}&end={end}&rawStart={rawStart}",
             arguments = listOf(
                 navArgument("id") { type = NavType.LongType },
                 navArgument("type") { type = NavType.StringType },
@@ -414,6 +437,19 @@ fun TvAppNavigation(
                     defaultValue = null
                 },
                 navArgument("from") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("start") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+                navArgument("end") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+                navArgument("rawStart") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null

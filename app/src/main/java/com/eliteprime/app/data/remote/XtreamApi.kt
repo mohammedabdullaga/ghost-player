@@ -44,6 +44,15 @@ interface XtreamApi {
     ): XtreamEpgResponse
 
     @GET
+    suspend fun getFullEpg(
+        @Url url: String,
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_simple_data_table",
+        @Query("stream_id") streamId: Long
+    ): XtreamEpgResponse
+
+    @GET
     suspend fun getSeriesInfo(
         @Url url: String,
         @Query("username") username: String,
@@ -152,10 +161,18 @@ data class XtreamEpgResponse(
 )
 
 data class XtreamEpgListing(
-    val title: String,
-    val description: String?,
-    @SerializedName("start_timestamp") val startTimestamp: Long,
-    @SerializedName("stop_timestamp") val stopTimestamp: Long
+    val id: String? = null,
+    @SerializedName("epg_id") val epgId: String? = null,
+    val title: String? = null,
+    val lang: String? = null,
+    val start: String? = null,
+    val end: String? = null,
+    val description: String? = null,
+    @SerializedName("channel_id") val channelId: String? = null,
+    @SerializedName("start_timestamp") val startTimestamp: Long = 0,
+    @SerializedName("stop_timestamp") val stopTimestamp: Long = 0,
+    @SerializedName("now_playing") val nowPlaying: Int = 0,
+    @SerializedName("has_archive") val hasArchive: Int = 0
 )
 
 data class XtreamAuthResponse(

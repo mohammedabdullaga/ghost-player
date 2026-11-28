@@ -327,6 +327,11 @@ private fun TvTopNavBar(
                 modifier = if (isLiteMode) Modifier.focusRequester(navHomeFocusRequester) else Modifier
             ) { onNavigate("live") }
             TvTopNavItem(
+                label = stringResource(R.string.nav_catch_up),
+                icon = Icons.Default.History,
+                isSelected = currentRoute == "catchup"
+            ) { onNavigate("catchup") }
+            TvTopNavItem(
                 label = stringResource(R.string.nav_sports),
                 icon = Icons.Default.EmojiEvents,
                 isSelected = currentRoute == "sports"

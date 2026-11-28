@@ -6,6 +6,21 @@
 
     <string name="nav_home">الرئيسية</string>
     <string name="nav_live_tv">البث المباشر</string>
+    <string name="nav_catch_up">الأرشيف</string>
+    <string name="nav_catch_up_subtitle">إعادة مشاهدة البرامج والمباريات السابقة</string>
+    <string name="catchup_header_badge">أرشيف الإعادة الذكي</string>
+    <string name="catchup_header_title">أرشيف القنوات والإعادة</string>
+    <string name="catchup_header_subtitle">اختر القناة واليوم لإعادة مشاهدة البرامج والمباريات السابقة مع تحكم كامل بالتقديم والتأخير</string>
+    <string name="catchup_days_badge">أرشيف %1$d أيام</string>
+    <string name="catchup_today">اليوم</string>
+    <string name="catchup_yesterday">أمس</string>
+    <string name="catchup_replay_btn">إعادة التشغيل</string>
+    <string name="catchup_empty_channels">لا توجد قنوات تدعم الأرشيف في هذا القسم</string>
+    <string name="catchup_empty_programs">لا توجد برامج مؤرشفة لهذا اليوم</string>
+    <string name="catchup_loading_schedule">جاري تحميل جدول الأرشيف...</string>
+    <string name="catchup_search_channels">ابحث في قنوات الأرشيف...</string>
+    <string name="catchup_channels_count">%1$d قناة</string>
+    <string name="catchup_programs_count">%1$d برنامج</string>
     <string name="nav_movies">الأفلام</string>
     <string name="nav_series">المسلسلات</string>
     <string name="nav_recently_added">🕒 أضيف حديثاً</string>

@@ -346,6 +346,7 @@ private fun Any.toHeroDetails(): TvHeroDetails? {
 @Composable
 fun TvHomeScreen(
     onNavigateToLive: () -> Unit = {},
+    onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -537,6 +538,7 @@ fun TvHomeScreen(
                         when (tab) {
                             TvNavTab.HOME -> {}
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                             TvNavTab.MOVIES -> onNavigateToMovies()
                             TvNavTab.SERIES -> onNavigateToSeries()
                             TvNavTab.FAVORITES -> onNavigateToFavorites()

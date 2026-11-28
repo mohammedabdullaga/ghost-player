@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -64,6 +65,7 @@ import javax.inject.Inject
 sealed class BottomNavScreen(val route: String, @param:StringRes val titleRes: Int, val icon: ImageVector) {
     object Home : BottomNavScreen("home", R.string.nav_home, Icons.Rounded.Home)
     object Live : BottomNavScreen("live", R.string.nav_live_tv, Icons.Rounded.LiveTv)
+    object CatchUp : BottomNavScreen("catchup", R.string.nav_catch_up, Icons.Default.History)
     object Movies : BottomNavScreen("movies", R.string.nav_movies, Icons.Rounded.Movie)
     object Series : BottomNavScreen("series", R.string.nav_series, Icons.Rounded.Tv)
     object Favorites : BottomNavScreen("favorites", R.string.nav_favorites, Icons.Rounded.Favorite)
@@ -78,6 +80,7 @@ fun ArenaBottomNavigation(
     val items = listOf(
         BottomNavScreen.Home,
         BottomNavScreen.Live,
+        BottomNavScreen.CatchUp,
         BottomNavScreen.Movies,
         BottomNavScreen.Series,
         BottomNavScreen.Favorites
@@ -233,12 +236,15 @@ fun ArenaBottomNavigationBar(
             val tabs = listOf(
                 Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)),
                 Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)),
+                Triple("catchup", Icons.Default.History, stringResource(R.string.nav_catch_up)),
                 Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)),
                 Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series))
             )
 
             tabs.forEach { (route, icon, label) ->
                 val isSelected = currentRoute == route
+                val activeTint = if (route == "catchup") Color(0xFFFFB300) else Color(0xFF00E5FF)
+                val activeBg = if (route == "catchup") Color(0x26FFB300) else Color(0x2600E5FF)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -251,23 +257,23 @@ fun ArenaBottomNavigationBar(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) Color(0x2600E5FF) else Color.Transparent)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                            .background(if (isSelected) activeBg else Color.Transparent)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (isSelected) Color(0xFF00E5FF) else Color(0xFF8E95A5),
-                            modifier = Modifier.size(22.dp)
+                            tint = if (isSelected) activeTint else Color(0xFF8E95A5),
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = label,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) Color(0xFF00E5FF) else Color(0xFF8E95A5),
+                        color = if (isSelected) activeTint else Color(0xFF8E95A5),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

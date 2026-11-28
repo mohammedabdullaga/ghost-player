@@ -35,6 +35,7 @@ import com.eliteprime.app.ui.components.ArenaMobileBottomBar
 import com.eliteprime.app.ui.components.edgeSwipeToBack
 import com.eliteprime.app.ui.screens.home.HomeScreen
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
+import com.eliteprime.app.ui.screens.catchup.MobileCatchUpScreen
 import com.eliteprime.app.ui.screens.live.MobileLiveTvScreen
 import com.eliteprime.app.ui.screens.live.LiveViewModel
 import com.eliteprime.app.ui.screens.login.LoginScreen
@@ -108,7 +109,7 @@ fun AppNavigation(
         FirebaseCrashlytics.getInstance().log("Nav: StopPlayer -> $route")
         globalPlayerState.hide()
         playerEngine.stop()
-        if (route in listOf("home", "live", "movies", "series", "favorites")) {
+        if (route in listOf("home", "live", "catchup", "movies", "series", "favorites")) {
             navController.navigate(route) {
                 popUpTo(defaultLanding) { saveState = true }
                 launchSingleTop = true
@@ -203,6 +204,7 @@ fun AppNavigation(
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToTrending = { navController.navigate("trending") },
@@ -229,6 +231,7 @@ fun AppNavigation(
                 onBack = { navController.popBackStack() },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
@@ -240,6 +243,24 @@ fun AppNavigation(
                 }
             )
         }
+        composable("catchup") {
+            MobileCatchUpScreen(
+                onBack = { navController.popBackStack() },
+                onPlayCatchUp = { channelId, title, primaryUrl, fromPortrait, startEpochSec, endEpochSec, rawServerStart ->
+                    val safeTitle = title.ifBlank { "Catch-Up" }
+                    val fromParam = if (fromPortrait) "catchup_portrait" else "catchup_landscape"
+                    val encRawStart = rawServerStart?.let { Uri.encode(it) } ?: ""
+                    navController.navigate("player/$channelId/catchup/${Uri.encode(safeTitle)}?url=${Uri.encode(primaryUrl)}&from=$fromParam&start=$startEpochSec&end=$endEpochSec&rawStart=$encRawStart")
+                },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+            )
+        }
         composable("movies") {
             MovieScreen(
                 onBack = { navController.popBackStack() },
@@ -247,6 +268,7 @@ fun AppNavigation(
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
                 onMovieClick = { movie ->
@@ -265,6 +287,7 @@ fun AppNavigation(
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
                 onSeriesClick = { series ->
@@ -352,6 +375,7 @@ fun AppNavigation(
                 onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
                 onNavigateToHome = navigateToHome,
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = {},
@@ -371,6 +395,7 @@ fun AppNavigation(
                 onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
                 onNavigateToHome = navigateToHome,
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = {},
@@ -390,6 +415,7 @@ fun AppNavigation(
                 onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
                 onNavigateToHome = navigateToHome,
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = {},
@@ -485,7 +511,7 @@ fun AppNavigation(
             )
         }
         composable(
-            "player/{id}/{type}/{title}?url={url}&from={from}",
+            "player/{id}/{type}/{title}?url={url}&from={from}&start={start}&end={end}&rawStart={rawStart}",
             arguments = listOf(
                 navArgument("id") { type = NavType.LongType },
                 navArgument("type") { type = NavType.StringType },
@@ -496,6 +522,19 @@ fun AppNavigation(
                     defaultValue = null
                 },
                 navArgument("from") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("start") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+                navArgument("end") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+                navArgument("rawStart") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
@@ -512,6 +551,7 @@ fun AppNavigation(
     }
 
     val hideTopBar = currentRoute == "live" || 
+        currentRoute == "catchup" ||
         currentRoute == "settings" ||
         currentRoute == "search" || 
         currentRoute == "favorites" || 

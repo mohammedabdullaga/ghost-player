@@ -89,6 +89,7 @@ fun TvTrendingScreen(
     onResumeHistoryItem: ((PlaybackHistory) -> Unit)? = null,
     onNavigateToHome: () -> Unit = onBack,
     onNavigateToLive: () -> Unit = {},
+    onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
@@ -150,6 +151,7 @@ fun TvTrendingScreen(
                     when (tab) {
                         TvNavTab.HOME -> onNavigateToHome()
                         TvNavTab.LIVE -> onNavigateToLive()
+                        TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                         TvNavTab.MOVIES -> onNavigateToMovies()
                         TvNavTab.SERIES -> onNavigateToSeries()
                         TvNavTab.FAVORITES -> {}

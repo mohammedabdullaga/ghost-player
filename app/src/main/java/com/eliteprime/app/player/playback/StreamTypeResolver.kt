@@ -18,11 +18,16 @@ object StreamTypeResolver {
     private val hlsLiveAliases = setOf("sd", "hd", "fhd", "uhd", "4k", "playlist", "master", "index")
 
     fun resolve(streamInfo: StreamInfo, mimeType: String? = null): ResolvedStreamType {
+        // If the stream is explicitly marked as non-live (e.g. Catch-Up VOD recording),
+        // let it resolve to PROGRESSIVE so it behaves like a seekable VOD file rather than live broadcast
+        if (!streamInfo.isLive && streamInfo.streamType == StreamType.PROGRESSIVE) {
+            return ResolvedStreamType.PROGRESSIVE
+        }
         return when (streamInfo.streamType) {
             StreamType.HLS -> ResolvedStreamType.HLS
             StreamType.DASH -> ResolvedStreamType.DASH
             StreamType.SMOOTH_STREAMING -> ResolvedStreamType.SMOOTH_STREAMING
-            StreamType.MPEG_TS -> ResolvedStreamType.MPEG_TS_LIVE
+            StreamType.MPEG_TS -> if (streamInfo.isLive) ResolvedStreamType.MPEG_TS_LIVE else ResolvedStreamType.PROGRESSIVE
             StreamType.PROGRESSIVE -> ResolvedStreamType.PROGRESSIVE
             StreamType.RTSP -> ResolvedStreamType.RTSP
             else -> resolve(url = streamInfo.url, mimeType = mimeType, isLive = isLive(streamInfo))

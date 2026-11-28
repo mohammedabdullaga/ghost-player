@@ -145,6 +145,7 @@ fun TvMovieScreen(
     onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
+    onNavigateToCatchUp: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
@@ -334,6 +335,7 @@ fun TvMovieScreen(
                         when (tab) {
                             TvNavTab.HOME -> onNavigateToHome()
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                             TvNavTab.MOVIES -> {}
                             TvNavTab.SERIES -> onNavigateToSeries()
                             TvNavTab.FAVORITES -> onNavigateToFavorites()

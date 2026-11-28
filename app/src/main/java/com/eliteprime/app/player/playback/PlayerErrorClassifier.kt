@@ -36,6 +36,7 @@ object PlayerErrorClassifier {
             chain.any { it is BehindLiveWindowException } ||
                 playbackException?.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ->
                 PlaybackErrorCategory.LIVE_WINDOW
+            httpCode == 404 -> PlaybackErrorCategory.EMPTY_RESPONSE // Fast-fail on HTTP 404 to immediately try fallback URLs
             httpCode == 401 || httpCode == 403 || httpCode == 456 -> PlaybackErrorCategory.HTTP_AUTH
             httpCode == 509 -> PlaybackErrorCategory.PROVIDER_LIMIT
             httpCode == 204 -> PlaybackErrorCategory.EMPTY_RESPONSE

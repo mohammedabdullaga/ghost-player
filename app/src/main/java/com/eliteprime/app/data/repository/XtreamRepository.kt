@@ -581,7 +581,7 @@ class XtreamRepository @Inject constructor(
             response.listings?.let { listings ->
                 val epgPrograms = listings.map {
                     EPGProgram(
-                        title = it.title,
+                        title = it.title ?: "",
                         description = it.description,
                         startTimestamp = it.startTimestamp * 1000,
                         stopTimestamp = it.stopTimestamp * 1000,
@@ -598,6 +598,117 @@ class XtreamRepository @Inject constructor(
             e.printStackTrace()
             FirebaseCrashlytics.getInstance().recordException(e)
         }
+    }
+
+    /**
+     * Fetches the full EPG / Catch-Up table (`get_simple_data_table`) for a channel
+     * and decodes base64-encoded titles/descriptions just like the original StreamVault logic.
+     */
+    suspend fun fetchCatchUpProgramsForChannel(channel: LiveStream): List<com.eliteprime.app.data.model.CatchUpProgram> = withContext(Dispatchers.IO) {
+        val account = resolveWorkingAccount() ?: return@withContext emptyList()
+        val fullUrl = "${account.serverUrl}player_api.php"
+        val nowMs = System.currentTimeMillis()
+        val archiveDays = channel.tvArchiveDuration.takeIf { it > 0 } ?: 7
+        val windowStartMs = nowMs - (archiveDays.toLong() * 86_400_000L)
+
+        try {
+            val response = runCatching {
+                xtreamApi.getFullEpg(fullUrl, account.username, account.password, streamId = channel.id)
+            }.getOrNull() ?: runCatching {
+                xtreamApi.getShortEpg(fullUrl, account.username, account.password, streamId = channel.id)
+            }.getOrNull()
+
+            val listings = response?.listings.orEmpty()
+            listings.mapNotNull { item ->
+                val startMs = if (item.startTimestamp > 0L) item.startTimestamp * 1000L else parseEpgTextTimestamp(item.start)
+                val endMs = if (item.stopTimestamp > 0L) item.stopTimestamp * 1000L else parseEpgTextTimestamp(item.end)
+                if (startMs <= 0L || endMs <= startMs) return@mapNotNull null
+
+                val hasArchiveFlag = item.hasArchive == 1 || (channel.tvArchive == 1 && endMs <= nowMs && startMs >= windowStartMs)
+                val isNow = nowMs in startMs until endMs || item.nowPlaying == 1
+                // Keep archived past programs and current program within the archive window
+                if (startMs < windowStartMs || startMs > nowMs) return@mapNotNull null
+
+                val decodedTitle = decodeXtreamBase64Text(item.title.orEmpty()).ifBlank { "Program" }
+                val decodedDesc = decodeXtreamBase64Text(item.description.orEmpty())
+
+                com.eliteprime.app.data.model.CatchUpProgram(
+                    id = item.id?.takeIf { it.isNotBlank() } ?: "${channel.id}_$startMs",
+                    channelId = channel.id,
+                    title = decodedTitle,
+                    description = decodedDesc,
+                    startTimeMs = startMs,
+                    endTimeMs = endMs,
+                    hasArchive = hasArchiveFlag,
+                    isNowPlaying = isNow,
+                    rawServerStart = item.start
+                )
+            }.sortedByDescending { it.startTimeMs }
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchCatchUpProgramsForChannel failed for ${channel.name}: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
+     * Builds all Catch-Up playback candidate URLs across active hosts for the given stream and time range.
+     */
+    suspend fun getCatchUpUrlCandidates(
+        streamId: Long,
+        startEpochSec: Long,
+        endEpochSec: Long,
+        rawServerStart: String? = null
+    ): List<String> = withContext(Dispatchers.IO) {
+        val account = getAccount() ?: return@withContext emptyList()
+        val accountBase = account.serverUrl.trimEnd('/') + "/"
+        val allHosts = getActiveHostUrls().distinct()
+        val orderedHosts = buildList {
+            add(accountBase)
+            addAll(allHosts.filter { it != accountBase })
+        }
+
+        orderedHosts.flatMap { hostUrl ->
+            XtreamUrlFactory.buildCatchUpUrls(
+                serverUrl = hostUrl,
+                username = account.username,
+                password = account.password,
+                streamId = streamId,
+                startEpochSec = startEpochSec,
+                endEpochSec = endEpochSec,
+                rawServerStart = rawServerStart
+            )
+        }.distinct()
+    }
+
+    private fun decodeXtreamBase64Text(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return ""
+        return try {
+            val decodedBytes = android.util.Base64.decode(trimmed, android.util.Base64.DEFAULT)
+            val decoded = String(decodedBytes, Charsets.UTF_8).trim()
+            if (decoded.isNotBlank() && decoded.none { it.isISOControl() && !it.isWhitespace() }) {
+                decoded
+            } else {
+                trimmed
+            }
+        } catch (_: Exception) {
+            trimmed
+        }
+    }
+
+    private fun parseEpgTextTimestamp(raw: String?): Long {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return 0L
+        trimmed.toLongOrNull()?.takeIf { it > 0L }?.let { return it * 1000L }
+        val formats = listOf("yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss")
+        for (pattern in formats) {
+            runCatching {
+                val sdf = java.text.SimpleDateFormat(pattern, java.util.Locale.ROOT).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                sdf.parse(trimmed)?.time
+            }.getOrNull()?.let { if (it > 0L) return it }
+        }
+        return 0L
     }
 
     suspend fun fetchSeriesDetails(series: Series) = withContext(Dispatchers.IO) {

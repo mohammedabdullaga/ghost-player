@@ -72,6 +72,7 @@ fun ContinueWatchingGridScreen(
     onNavigateToSeriesDetails: (Long) -> Unit,
     onNavigateToHome: () -> Unit = {},
     onNavigateToLiveTv: () -> Unit = {},
+    onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -146,6 +147,7 @@ fun ContinueWatchingGridScreen(
                         when (tab) {
                             MobileNavTab.HOME -> onNavigateToHome()
                             MobileNavTab.LIVE -> onNavigateToLiveTv()
+                            MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                             MobileNavTab.MOVIES -> onNavigateToMovies()
                             MobileNavTab.SERIES -> onNavigateToSeries()
                             MobileNavTab.MY_AREA -> onNavigateToFavorites()

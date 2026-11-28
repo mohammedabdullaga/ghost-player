@@ -84,7 +84,7 @@ fun PlayerScreen(
     val isTv = LocalContext.current.isTelevisionDevice()
     val trapFocusRequester = remember { FocusRequester() }
 
-    val isFromPortrait = viewModel.from == "live_portrait"
+    val isFromPortrait = viewModel.from == "live_portrait" || viewModel.from == "catchup_portrait"
 
     // Phones: fullscreen playback starts in landscape. On exit, restore to the user's
     // preferred orientation (portrait by default, or landscape if saved in preferences).

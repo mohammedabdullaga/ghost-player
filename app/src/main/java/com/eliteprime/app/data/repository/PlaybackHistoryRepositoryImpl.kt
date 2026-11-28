@@ -68,8 +68,9 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
             // Deduplicate: If multiple items belong to the same series, only keep the latest one
             val groupedBySeriesOrMovie = mutableMapOf<String, PlaybackHistory>()
             allItems.sortedByDescending { it.lastPlayedAt }.forEach { item ->
-                // Filter out invalid/incomplete records from previous bugs
+                // Filter out invalid/incomplete records and non-VOD content (live / catchup)
                 if (item.providerId == 0L) return@forEach
+                if (item.type == "live" || item.type == "catchup") return@forEach
                 if (item.type == "series" && (item.seriesId == null || item.seriesId == 0L)) return@forEach
 
                 val groupKey = if (item.seriesId != null && item.seriesId != 0L) {

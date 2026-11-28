@@ -188,12 +188,11 @@ class Media3PlayerEngine @Inject constructor(
                 val originalRequest = chain.request()
                 val originalUrl = originalRequest.url.toString()
 
-                // Pin resolved 302 redirect target URLs for progressive VOD files (.mkv/.mp4/.avi)
+                // Pin resolved 302 redirect target URLs for progressive VOD files (.mkv/.mp4/.avi) and Catch-Up timeshift
                 // so subsequent Range requests reuse the same edge CDN server & warm keep-alive socket
                 // instead of triggering a new 302 redirect to a different edge node every time.
                 val isProgressiveVod = !activeStreamType.isLive &&
-                    !originalUrl.contains(".m3u8", ignoreCase = true) &&
-                    !originalUrl.contains(".ts", ignoreCase = true)
+                    !originalUrl.contains(".m3u8", ignoreCase = true)
 
                 val cached = if (isProgressiveVod) {
                     redirectTargetCache[originalUrl]?.takeIf {
@@ -885,33 +884,53 @@ class Media3PlayerEngine @Inject constructor(
                 }
                 if (!effectiveFallbacks.isNullOrEmpty()) {
                     val nextUrl = effectiveFallbacks.first()
-                    Log.w(TAG, "Falling back to next host: $nextUrl (${effectiveFallbacks.size - 1} remaining)")
+                    Log.w(TAG, "Falling back to next candidate URL: $nextUrl (${effectiveFallbacks.size - 1} remaining)")
+                    val nextExt = nextUrl.substringBefore('?').substringAfterLast('.', "")
+                    val nextStreamType = when {
+                        nextUrl.contains(".m3u8", ignoreCase = true) -> StreamType.HLS
+                        !activeStreamInfo!!.isLive -> StreamType.PROGRESSIVE
+                        else -> StreamType.fromContainerExtension(nextExt)
+                    }
                     val updatedStream = activeStreamInfo!!.copy(
                         url = nextUrl,
+                        streamType = nextStreamType,
                         fallbackUrls = effectiveFallbacks.drop(1)
                     )
                     activeStreamInfo = updatedStream
+                    networkReconnectAttempt = 0 // Reset attempt counter when switching URL candidates
                     renewStreamUrl(updatedStream)
                     return
                 }
 
                 // 2. Automated Reconnect with Exponential Backoff
-                if (networkReconnectAttempt < MAX_NETWORK_RECONNECT_ATTEMPTS) {
-                    networkReconnectAttempt++
-                    val delayMs = minOf(1000L * networkReconnectAttempt, 5000L)
-                    Log.w(TAG, "Scheduling network reconnect (attempt $networkReconnectAttempt/$MAX_NETWORK_RECONNECT_ATTEMPTS in ${delayMs}ms)")
-                    _retryStatus.value = PlayerRetryStatus(networkReconnectAttempt, MAX_NETWORK_RECONNECT_ATTEMPTS, delayMs)
-                    _playbackState.value = PlaybackState.BUFFERING
+                val isTimeshift = activeStreamInfo?.url?.contains("timeshift", ignoreCase = true) == true
+                val isNonLiveArchive = !activeStreamInfo!!.isLive && isTimeshift
+                val isFormatOrEmptyError = errMsgs.any { 
+                    it.contains("UnrecognizedInputFormatException", ignoreCase = true) ||
+                    it.contains("404", ignoreCase = true) ||
+                    it.contains("None of the available extractors", ignoreCase = true)
+                }
 
-                    networkReconnectJob?.cancel()
-                    networkReconnectJob = scope.launch {
-                        delay(delayMs)
-                        val info = activeStreamInfo ?: return@launch
-                        val lastPos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value).coerceAtLeast(0L)
-                        Log.i(TAG, "Executing auto-reconnect (attempt $networkReconnectAttempt) for ${info.name} at pos $lastPos")
-                        renewStreamUrl(info)
+                // If this is a Catch-Up archive and the server returns empty data (0 bytes) or 404,
+                // do not keep looping through 6 reconnect attempts after all fallback candidates are exhausted.
+                if (!isNonLiveArchive || !isFormatOrEmptyError) {
+                    if (networkReconnectAttempt < MAX_NETWORK_RECONNECT_ATTEMPTS) {
+                        networkReconnectAttempt++
+                        val delayMs = minOf(1000L * networkReconnectAttempt, 5000L)
+                        Log.w(TAG, "Scheduling network reconnect (attempt $networkReconnectAttempt/$MAX_NETWORK_RECONNECT_ATTEMPTS in ${delayMs}ms)")
+                        _retryStatus.value = PlayerRetryStatus(networkReconnectAttempt, MAX_NETWORK_RECONNECT_ATTEMPTS, delayMs)
+                        _playbackState.value = PlaybackState.BUFFERING
+
+                        networkReconnectJob?.cancel()
+                        networkReconnectJob = scope.launch {
+                            delay(delayMs)
+                            val info = activeStreamInfo ?: return@launch
+                            val lastPos = (exoPlayer?.currentPosition?.takeIf { it > 0 } ?: _currentPosition.value).coerceAtLeast(0L)
+                            Log.i(TAG, "Executing auto-reconnect (attempt $networkReconnectAttempt) for ${info.name} at pos $lastPos")
+                            renewStreamUrl(info)
+                        }
+                        return
                     }
-                    return
                 }
             }
 
@@ -919,7 +938,12 @@ class Media3PlayerEngine @Inject constructor(
             _retryStatus.value = null
             _playbackState.value = PlaybackState.ERROR
             FirebaseCrashlytics.getInstance().recordException(e)
-            _error.tryEmit(PlayerError.fromException(e))
+            val finalError = if (activeStreamInfo?.url?.contains("timeshift", ignoreCase = true) == true) {
+                PlayerError.SourceError("Catch-up replay is unavailable on the server for this channel.")
+            } else {
+                PlayerError.fromException(e)
+            }
+            _error.tryEmit(finalError)
         }
         override fun onRenderedFirstFrame() {
             hasRenderedFirstFrame = true

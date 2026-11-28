@@ -91,6 +91,9 @@ class PlayerViewModel @Inject constructor(
     val from: String? = savedStateHandle.get<String>("from")
     private var initialTitle: String = savedStateHandle.get<String>("title") ?: ""
     private val overrideUrl: String? = savedStateHandle.get<String>("url")
+    private val startEpochSec: Long = savedStateHandle.get<Long>("start") ?: 0L
+    private val endEpochSec: Long = savedStateHandle.get<Long>("end") ?: 0L
+    private val rawServerStart: String? = savedStateHandle.get<String>("rawStart")?.takeIf { it.isNotBlank() }
 
     private val _displayTitle = MutableStateFlow(initialTitle)
     val title: StateFlow<String> = _displayTitle.asStateFlow()
@@ -750,20 +753,46 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 if (url.isNotEmpty()) {
-                    val streamType = if (type == "live") StreamType.MPEG_TS else StreamType.fromContainerExtension(extension)
-                    val fallbackUrls = if (overrideUrl.isNullOrBlank() && directUrl.isNullOrBlank()) {
-                        val allHostUrls = withContext(Dispatchers.IO) { xtreamRepository.getActiveHostUrls() }
-                        val accountBase = account.serverUrl.trimEnd('/') + "/"
-                        val kind = if (type == "series") "series" else type
-                        allHostUrls
-                            .filter { it != accountBase }
-                            .map { hostUrl ->
-                                XtreamUrlFactory.buildPlaybackUrl(hostUrl, account.username, account.password, kind, targetStreamId, extension)
+                    val isLiveStream = (type == "live")
+                    val isCatchUpStream = (type == "catchup")
+                    val streamType = when {
+                        isLiveStream -> StreamType.MPEG_TS
+                        isCatchUpStream && url.endsWith(".m3u8", ignoreCase = true) -> StreamType.HLS
+                        isCatchUpStream -> StreamType.PROGRESSIVE // Catch-Up archive files are seekable VOD recordings!
+                        else -> StreamType.fromContainerExtension(extension)
+                    }
+                    val fallbackUrls = when {
+                        isCatchUpStream -> {
+                            if (startEpochSec > 0L && endEpochSec > startEpochSec) {
+                                val allCandidates = withContext(Dispatchers.IO) {
+                                    xtreamRepository.getCatchUpUrlCandidates(
+                                        streamId = targetStreamId,
+                                        startEpochSec = startEpochSec,
+                                        endEpochSec = endEpochSec,
+                                        rawServerStart = rawServerStart
+                                    )
+                                }
+                                allCandidates.filter { it != url }
+                            } else {
+                                val allHostUrls = withContext(Dispatchers.IO) { xtreamRepository.getActiveHostUrls() }
+                                XtreamUrlFactory.buildCatchUpFallbacksFromPrimary(url, allHostUrls)
                             }
-                    } else emptyList()
+                        }
+                        overrideUrl.isNullOrBlank() && directUrl.isNullOrBlank() -> {
+                            val allHostUrls = withContext(Dispatchers.IO) { xtreamRepository.getActiveHostUrls() }
+                            val accountBase = account.serverUrl.trimEnd('/') + "/"
+                            val kind = if (type == "series") "series" else type
+                            allHostUrls
+                                .filter { it != accountBase }
+                                .map { hostUrl ->
+                                    XtreamUrlFactory.buildPlaybackUrl(hostUrl, account.username, account.password, kind, targetStreamId, extension)
+                                }
+                        }
+                        else -> emptyList()
+                    }
 
                     liveAudioInjectorManager.release()
-                    if (type == "live") {
+                    if (isLiveStream) {
                         liveAudioInjectorManager.initSources(url)
                     }
 
@@ -775,27 +804,29 @@ class PlayerViewModel @Inject constructor(
                         name = targetTitle, 
                         url = url, 
                         streamType = streamType,
-                        isLive = (type == "live"),
+                        isLive = isLiveStream, // CRITICAL: false for Catch-Up so it behaves as seekable VOD without live stall resets!
                         fallbackUrls = fallbackUrls,
                         startPositionMs = resumeAt?.coerceAtLeast(0L) ?: 0L
                     ))
                     playerEngine.play()
                 }
 
-                launch(Dispatchers.IO) {
-                    playbackHistoryRepository.recordPlayback(
-                        PlaybackHistory(
-                            streamId = targetStreamId,
-                            providerId = account.id,
-                            name = targetTitle,
-                            type = type,
-                            posterUrl = poster,
-                            backdropUrl = backdrop,
-                            seriesId = sId,
-                            seasonNumber = seasonNum,
-                            episodeNumber = epNum
+                if (type != "catchup") {
+                    launch(Dispatchers.IO) {
+                        playbackHistoryRepository.recordPlayback(
+                            PlaybackHistory(
+                                streamId = targetStreamId,
+                                providerId = account.id,
+                                name = targetTitle,
+                                type = type,
+                                posterUrl = poster,
+                                backdropUrl = backdrop,
+                                seriesId = sId,
+                                seasonNumber = seasonNum,
+                                episodeNumber = epNum
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -829,7 +860,7 @@ class PlayerViewModel @Inject constructor(
             }
 
             currentPosition.collectLatest { pos ->
-                if (type != "live" && pos > 0) {
+                if (type != "live" && type != "catchup" && pos > 0) {
                     savePlaybackProgress(pos)
 
                     if (type == "series" &&
@@ -863,6 +894,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun savePlaybackProgress(pos: Long) {
+        if (type == "live" || type == "catchup") return
         viewModelScope.launch {
             if (activeProviderId == 0L) return@launch
             playbackHistoryRepository.updateResumePosition(

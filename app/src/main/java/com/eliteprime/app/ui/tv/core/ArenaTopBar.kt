@@ -37,6 +37,7 @@ import com.eliteprime.app.ui.components.ArenaLiveLogo
 enum class TvNavTab {
     HOME,
     LIVE,
+    CATCH_UP,
     MOVIES,
     SERIES,
     FAVORITES,
@@ -101,6 +102,12 @@ fun ArenaTopBar(
                     title = stringResource(R.string.nav_live_tv),
                     isSelected = activeTab == TvNavTab.LIVE,
                     onSelect = { onTabSelected(TvNavTab.LIVE) }
+                )
+                TvNavTabItem(
+                    title = stringResource(R.string.nav_catch_up),
+                    isSelected = activeTab == TvNavTab.CATCH_UP,
+                    onSelect = { onTabSelected(TvNavTab.CATCH_UP) },
+                    focusRequester = if (activeTab == TvNavTab.CATCH_UP) topBarFocusRequester else null
                 )
                 TvNavTabItem(
                     title = stringResource(R.string.nav_movies),

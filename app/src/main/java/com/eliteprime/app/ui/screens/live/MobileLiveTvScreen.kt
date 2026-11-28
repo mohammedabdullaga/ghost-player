@@ -78,6 +78,7 @@ private object LivePalette {
 fun MobileLiveTvScreen(
     onBack: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onPlayChannel: (channel: LiveStream, fromPortrait: Boolean) -> Unit,
@@ -95,6 +96,7 @@ fun MobileLiveTvScreen(
                 when (route) {
                     "home" -> onBack()
                     "search" -> onNavigateToSearch()
+                    "catchup" -> onNavigateToCatchUp()
                     "movies" -> onNavigateToMovies()
                     "series" -> onNavigateToSeries()
                     "live" -> {}
@@ -184,6 +186,7 @@ fun MobileLiveTvScreen(
                     when (tab) {
                         MobileNavTab.HOME -> onBack()
                         MobileNavTab.LIVE -> {}
+                        MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                         MobileNavTab.MOVIES -> onNavigateToMovies()
                         MobileNavTab.SERIES -> onNavigateToSeries()
                         MobileNavTab.MY_AREA -> onNavigateToFavorites()

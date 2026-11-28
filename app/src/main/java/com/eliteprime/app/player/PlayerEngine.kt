@@ -125,11 +125,14 @@ sealed class PlayerError(val message: String) {
         fun fromException(e: Throwable): PlayerError {
             val category = PlayerErrorClassifier.classify(e)
             val chain = generateSequence(e) { it.cause }.toList()
-            val msg = when (category) {
-                PlaybackErrorCategory.NETWORK -> buildNetworkErrorMessage(chain)
-                PlaybackErrorCategory.HTTP_AUTH -> "Access denied (HTTP 401/403)."
-                PlaybackErrorCategory.HTTP_SERVER -> "Server error."
-                PlaybackErrorCategory.DECODER -> "Codec or decoder error."
+            val msg = when {
+                chain.any { it.message?.contains("None of the available extractors", ignoreCase = true) == true } ->
+                    "Server returned an empty or unsupported media stream."
+                category == PlaybackErrorCategory.NETWORK -> buildNetworkErrorMessage(chain)
+                category == PlaybackErrorCategory.HTTP_AUTH -> "Access denied (HTTP 401/403)."
+                category == PlaybackErrorCategory.HTTP_SERVER -> "Server error."
+                category == PlaybackErrorCategory.DECODER -> "Codec or decoder error."
+                category == PlaybackErrorCategory.EMPTY_RESPONSE -> "Stream unavailable or empty response from server."
                 else -> e.message ?: "Unknown playback error"
             }
             return when (category) {

@@ -47,6 +47,7 @@ import com.eliteprime.app.R
 enum class MobileNavTab {
     HOME,
     LIVE,
+    CATCH_UP,
     MOVIES,
     SERIES,
     MY_AREA,
@@ -118,6 +119,13 @@ fun MobileTopBar(
                             title = stringResource(R.string.nav_live_tv),
                             isSelected = activeTab == MobileNavTab.LIVE,
                             onSelect = { onTabSelected(MobileNavTab.LIVE) }
+                        )
+                    }
+                    item {
+                        MobileNavTabItem(
+                            title = stringResource(R.string.nav_catch_up),
+                            isSelected = activeTab == MobileNavTab.CATCH_UP,
+                            onSelect = { onTabSelected(MobileNavTab.CATCH_UP) }
                         )
                     }
                     item {

@@ -1,5 +1,6 @@
 package com.eliteprime.app.ui.components
 
+import android.content.res.Configuration
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -18,6 +19,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -34,7 +36,9 @@ import androidx.media3.ui.PlayerView
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.util.isTelevisionDevice
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun TimeshiftWelcomeStudioDialog(
@@ -264,9 +268,23 @@ fun MatchAudioSyncControllerOverlay(
     modifier: Modifier = Modifier
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
+    val configuration = LocalConfiguration.current
+    val isPortrait = !isTv && configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
 
+    var pendingDeltaMs by remember { mutableStateOf(0L) }
+    val coroutineScope = rememberCoroutineScope()
+    var debounceJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            debounceJob?.cancel()
+        }
+    }
+
     BackHandler {
+        debounceJob?.cancel()
+        pendingDeltaMs = 0L
         onClose()
     }
 
@@ -302,17 +320,10 @@ fun MatchAudioSyncControllerOverlay(
                         .align(Alignment.TopCenter)
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth(0.98f)
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // LEFT SIDE: CONTROL PANEL
+                val controlPanelContent: @Composable () -> Unit = {
                     Column(
-                        modifier = Modifier.weight(0.6f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -322,7 +333,7 @@ fun MatchAudioSyncControllerOverlay(
                             Text(
                                 text = "MATCH AUDIO & VIDEO SYNC STUDIO",
                                 color = Color(0xFF00E5FF),
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
@@ -336,34 +347,41 @@ fun MatchAudioSyncControllerOverlay(
                             }
                         }
 
-                        // Audio Sources Chips (Top row - trap focus up)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusProperties { up = FocusRequester.Cancel },
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        // Audio Sources Chips (Arranged in clean rows of 4)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            sources.forEachIndexed { index, source ->
-                                val isSelected = currentSelectedUrl == source.streamUrl
-                                val req = if (index == 0) initialFocusRequester else remember { FocusRequester() }
-                                CompactAudioChip(
-                                    text = when {
-                                        source.isDefault -> "Original"
-                                        source.id == "208187" -> "beIN 1"
-                                        source.id == "208189" -> "beIN 2"
-                                        source.id == "208190" -> "beIN 3"
-                                        source.id == "208191" -> "beIN 4"
-                                        else -> source.name.take(8)
-                                    },
-                                    isSelected = isSelected,
-                                    focusRequester = req,
-                                    onClick = { onSourceSelected(source.streamUrl) },
-                                    modifier = Modifier.weight(1f)
-                                )
+                            val chunkedSources = sources.chunked(4)
+                            chunkedSources.forEachIndexed { rowIndex, rowSources ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (rowIndex == 0) Modifier.focusProperties { up = FocusRequester.Cancel }
+                                            else Modifier
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowSources.forEachIndexed { colIndex, source ->
+                                        val isSelected = currentSelectedUrl == source.streamUrl
+                                        val req = if (rowIndex == 0 && colIndex == 0) initialFocusRequester else remember { FocusRequester() }
+                                        CompactAudioChip(
+                                            text = getSourceDisplayName(source),
+                                            isSelected = isSelected,
+                                            focusRequester = req,
+                                            onClick = { onSourceSelected(source.streamUrl) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(4 - rowSources.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
 
-                        // Delay Controller Row (Middle row - natural 2D spatial focus)
+                        // Delay Controller Row (Audio +/- with 500ms step and click accumulation debounce)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -372,33 +390,72 @@ fun MatchAudioSyncControllerOverlay(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val sign = if (currentDelayMs > 0) "+" else ""
-                            Text(
-                                text = "$sign${String.format(java.util.Locale.US, "%.2f", currentDelayMs / 1000f)}s (Sync Offset)",
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            val stepActions = listOf(
-                                "-5s" to { onAdjustAudioSync(-5000L) },
-                                "-1s" to { onAdjustAudioSync(-1000L) },
-                                "-0.5s" to { onAdjustAudioSync(-500L) },
-                                "-0.25s" to { onAdjustAudioSync(-250L) },
-                                "0s" to { onResetAudioSync() },
-                                "+0.25s" to { onAdjustAudioSync(+250L) },
-                                "+0.5s" to { onAdjustAudioSync(+500L) },
-                                "+1s" to { onAdjustAudioSync(+1000L) },
-                                "+5s" to { onAdjustAudioSync(+5000L) }
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                stepActions.forEach { (label, action) ->
-                                    SmallStepButton(
-                                        label = label,
-                                        onClick = action
+                            val displayedDelayMs = currentDelayMs + pendingDeltaMs
+                            val sign = if (displayedDelayMs > 0) "+" else ""
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "$sign${String.format(java.util.Locale.US, "%.2f", displayedDelayMs / 1000f)}s (Sync Offset)",
+                                    color = if (displayedDelayMs != 0L) Color(0xFF00E5FF) else Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (pendingDeltaMs != 0L) {
+                                    val pendingSign = if (pendingDeltaMs > 0) "+" else ""
+                                    Text(
+                                        text = "($pendingSign${String.format(java.util.Locale.US, "%.1f", pendingDeltaMs / 1000f)}s)",
+                                        color = Color.Yellow,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SmallStepButton(
+                                    label = "- 0.5s (Delay)",
+                                    onClick = {
+                                        pendingDeltaMs -= 500L
+                                        debounceJob?.cancel()
+                                        debounceJob = coroutineScope.launch {
+                                            delay(500)
+                                            val delta = pendingDeltaMs
+                                            pendingDeltaMs = 0L
+                                            if (delta != 0L) {
+                                                onAdjustAudioSync(delta)
+                                            }
+                                        }
+                                    }
+                                )
+                                SmallStepButton(
+                                    label = "Reset (0s)",
+                                    isHighlight = currentDelayMs != 0L || pendingDeltaMs != 0L,
+                                    onClick = {
+                                        debounceJob?.cancel()
+                                        pendingDeltaMs = 0L
+                                        onResetAudioSync()
+                                    }
+                                )
+                                SmallStepButton(
+                                    label = "+ 0.5s (Forward)",
+                                    onClick = {
+                                        pendingDeltaMs += 500L
+                                        debounceJob?.cancel()
+                                        debounceJob = coroutineScope.launch {
+                                            delay(500)
+                                            val delta = pendingDeltaMs
+                                            pendingDeltaMs = 0L
+                                            if (delta != 0L) {
+                                                onAdjustAudioSync(delta)
+                                            }
+                                        }
+                                    }
+                                )
                             }
                         }
 
@@ -449,7 +506,15 @@ fun MatchAudioSyncControllerOverlay(
                         ) {
                             var isApplyFocused by remember { mutableStateOf(false) }
                             Surface(
-                                onClick = onApply,
+                                onClick = {
+                                    if (pendingDeltaMs != 0L) {
+                                        val delta = pendingDeltaMs
+                                        pendingDeltaMs = 0L
+                                        debounceJob?.cancel()
+                                        onAdjustAudioSync(delta)
+                                    }
+                                    onApply()
+                                },
                                 shape = RoundedCornerShape(8.dp),
                                 color = if (isApplyFocused) Color.White else Color(0xFF00E5FF),
                                 border = BorderStroke(
@@ -473,7 +538,11 @@ fun MatchAudioSyncControllerOverlay(
 
                             var isCloseFocused by remember { mutableStateOf(false) }
                             Surface(
-                                onClick = onClose,
+                                onClick = {
+                                    debounceJob?.cancel()
+                                    pendingDeltaMs = 0L
+                                    onClose()
+                                },
                                 shape = RoundedCornerShape(8.dp),
                                 color = if (isCloseFocused) Color.White else Color(0x33FFFFFF),
                                 border = BorderStroke(
@@ -496,18 +565,53 @@ fun MatchAudioSyncControllerOverlay(
                             }
                         }
                     }
+                }
 
-                    // RIGHT SIDE: ENLARGED ZOOMED PREVIEW PLAYER (40% WEIGHT)
-                    Box(
+                if (isPortrait) {
+                    Column(
                         modifier = Modifier
-                            .weight(0.4f)
-                            .height(180.dp)
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        TopLeftZoomedPreviewPlayer(
-                            streamUrl = currentSelectedUrl,
-                            liveAudioInjectorManager = liveAudioInjectorManager,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(130.dp)
+                        ) {
+                            TopLeftZoomedPreviewPlayer(
+                                streamUrl = currentSelectedUrl,
+                                liveAudioInjectorManager = liveAudioInjectorManager,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        controlPanelContent()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth(0.98f)
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // LEFT SIDE: CONTROL PANEL
+                        Box(modifier = Modifier.weight(0.62f)) {
+                            controlPanelContent()
+                        }
+
+                        // RIGHT SIDE: ENLARGED ZOOMED PREVIEW PLAYER (38% WEIGHT)
+                        Box(
+                            modifier = Modifier
+                                .weight(0.38f)
+                                .height(210.dp)
+                        ) {
+                            TopLeftZoomedPreviewPlayer(
+                                streamUrl = currentSelectedUrl,
+                                liveAudioInjectorManager = liveAudioInjectorManager,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -545,6 +649,28 @@ fun MatchAudioSyncControllerDialog(
         onClose = onClose,
         modifier = modifier
     )
+}
+
+private fun getSourceDisplayName(source: CommentaryAudioSource): String {
+    return when {
+        source.isDefault -> "Original"
+        source.id == "208187" || source.id == "208189" -> "beIN 1"
+        source.id == "208190" -> "beIN 2"
+        source.id == "208191" -> "beIN 3"
+        source.id == "208192" -> "beIN 4"
+        source.id == "208193" -> "beIN 5"
+        source.id == "180321" -> "STARZ 1"
+        source.id == "180322" -> "STARZ 2"
+        source.name.contains("beIN", ignoreCase = true) -> {
+            val num = Regex("\\d+").find(source.name)?.value ?: ""
+            if (num.isNotEmpty()) "beIN $num" else source.name.take(8)
+        }
+        source.name.contains("STARZ", ignoreCase = true) -> {
+            val num = Regex("\\d+").find(source.name)?.value ?: ""
+            if (num.isNotEmpty()) "STARZ $num" else source.name.take(8)
+        }
+        else -> source.name.take(10)
+    }
 }
 
 @Composable
