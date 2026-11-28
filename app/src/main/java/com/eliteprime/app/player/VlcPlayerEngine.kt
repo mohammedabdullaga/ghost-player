@@ -223,6 +223,13 @@ class VlcPlayerEngine @Inject constructor(
 
                         _retryStatus.value = null
                         _playbackState.value = PlaybackState.ERROR
+                        val crashlytics = FirebaseCrashlytics.getInstance()
+                        crashlytics.setCustomKey("vlc_stream_name", currentStreamInfo?.name ?: "unknown")
+                        crashlytics.setCustomKey("vlc_stream_type", currentStreamInfo?.streamType?.name ?: "unknown")
+                        crashlytics.setCustomKey("vlc_is_live", currentStreamInfo?.isLive ?: false)
+                        crashlytics.setCustomKey("vlc_reconnect_attempts", vlcReconnectAttempt)
+                        crashlytics.log("VLC playback failed after exhausting retries for ${currentStreamInfo?.name}")
+                        crashlytics.recordException(RuntimeException("VLC Native Error: playback failed for ${currentStreamInfo?.name}"))
                         _error.tryEmit(PlayerError.UnknownError(context.getString(R.string.player_error_title)))
                     }
                     MediaPlayer.Event.PositionChanged -> {

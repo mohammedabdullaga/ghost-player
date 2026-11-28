@@ -129,6 +129,8 @@ class MainActivity : AppCompatActivity() {
                     val startTime = System.currentTimeMillis()
                     runCatching {
                         xtreamRepository.enforceLatestConfigHostAndSync()
+                    }.onFailure { e ->
+                        FirebaseCrashlytics.getInstance().recordException(e)
                     }
                     val elapsed = System.currentTimeMillis() - startTime
                     if (elapsed < 1200) {
@@ -240,6 +242,7 @@ class MainActivity : AppCompatActivity() {
             globalPlayerState.hide()
         } catch (e: Exception) {
             Log.e("MainActivity", "Error stopping player on destroy", e)
+            FirebaseCrashlytics.getInstance().recordException(e)
         }
     }
 

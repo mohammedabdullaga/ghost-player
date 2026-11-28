@@ -70,7 +70,10 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
         // Initialize Firebase explicitly
         try {
             FirebaseApp.initializeApp(this)
-            FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(true)
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            crashlytics.setCrashlyticsCollectionEnabled(true)
+            val isTv = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+            crashlytics.setCustomKey("is_tv", isTv)
             Log.i("ElitePrimeApp", "Firebase initialized successfully")
         } catch (e: Exception) {
             Log.e("ElitePrimeApp", "Firebase initialization failed: ${e.message}")
@@ -79,6 +82,9 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
         val isLite = preferenceRepository.isLiteModeEnabled.value
         try {
             DeviceRenderProfile.initialize(this, liteMode = isLite)
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            crashlytics.setCustomKey("render_tier", DeviceRenderProfile.getTier().name)
+            crashlytics.setCustomKey("lite_mode", isLite)
         } catch (e: Exception) {
             Log.e("ElitePrimeApp", "DeviceRenderProfile initialization failed", e)
             FirebaseCrashlytics.getInstance().recordException(e)

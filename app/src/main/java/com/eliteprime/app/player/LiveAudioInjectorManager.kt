@@ -25,6 +25,7 @@ import androidx.media3.ui.PlayerView
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.util.VpnSecurityGuard
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -478,6 +479,11 @@ class LiveAudioInjectorManager @Inject constructor(
                         }
                         override fun onPlayerError(error: PlaybackException) {
                             Log.e(TAG, "Secondary commentary player error: ${error.message}", error)
+                            val crashlytics = FirebaseCrashlytics.getInstance()
+                            crashlytics.setCustomKey("commentary_name", _selectedSource.value.name)
+                            crashlytics.setCustomKey("commentary_url", _selectedSource.value.streamUrl)
+                            crashlytics.log("Secondary commentary player error: ${error.message}")
+                            crashlytics.recordException(error)
                         }
                     })
                 }
@@ -488,6 +494,7 @@ class LiveAudioInjectorManager @Inject constructor(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start secondary commentary player", e)
+            FirebaseCrashlytics.getInstance().recordException(e)
         }
     }
 
@@ -512,9 +519,14 @@ class LiveAudioInjectorManager @Inject constructor(
     fun stopSecondaryPlayer() {
         boundPreviewView?.player = null
         secondaryExoPlayer?.run {
-            playWhenReady = false
-            stop()
-            release()
+            try {
+                playWhenReady = false
+                stop()
+                release()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error stopping/releasing secondary commentary player", e)
+                FirebaseCrashlytics.getInstance().recordException(e)
+            }
         }
         secondaryExoPlayer = null
         _secondaryPlayerFlow.value = null

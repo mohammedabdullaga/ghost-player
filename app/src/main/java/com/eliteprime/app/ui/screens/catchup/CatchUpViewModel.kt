@@ -11,10 +11,12 @@ import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
 import io.objectbox.query.QueryBuilder.StringOrder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -232,6 +234,10 @@ class CatchUpViewModel @Inject constructor(
                 val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
                 val firstDay = finalPrograms.firstOrNull()?.let { keyFormat.format(Date(it.startTimeMs)) }
                 _selectedDayKey.value = firstDay
+            } catch (e: Exception) {
+                if (e !is CancellationException) {
+                    FirebaseCrashlytics.getInstance().recordException(e)
+                }
             } finally {
                 _isLoadingPrograms.value = false
             }

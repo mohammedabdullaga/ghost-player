@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.eliteprime.app.domain.model.AppUpdateConfig
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,6 +116,7 @@ class AppUpdateManager @Inject constructor(
 
                 if (!computedHash.equals(expectedSha256, ignoreCase = true)) {
                     Log.e(TAG, "[${ts()}] SHA-256 Checksum MISMATCH! Expected: $expectedSha256, Computed: $computedHash")
+                    FirebaseCrashlytics.getInstance().log("AppUpdate SHA-256 mismatch: expected=$expectedSha256, computed=$computedHash")
                     if (apkFile.exists()) {
                         apkFile.delete()
                         Log.w(TAG, "[${ts()}] Deleted corrupted/tampered update file: ${apkFile.absolutePath}")
@@ -132,6 +134,7 @@ class AppUpdateManager @Inject constructor(
 
         } catch (e: Exception) {
             Log.e(TAG, "[${ts()}] Error downloading update: ${e.message}", e)
+            FirebaseCrashlytics.getInstance().recordException(e)
             if (apkFile.exists()) {
                 apkFile.delete()
             }
@@ -208,6 +211,7 @@ class AppUpdateManager @Inject constructor(
             context.startActivity(intent)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to launch package installer: ${e.message}", e)
+            FirebaseCrashlytics.getInstance().recordException(e)
             _updateState.value = UpdateState.Error("Failed to launch package installer: ${e.message}")
         }
     }

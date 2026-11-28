@@ -192,6 +192,7 @@ class XtreamRepository @Inject constructor(
                         syncVodOnly()
                     }.onFailure { e ->
                         Log.e(TAG, "[StartupGate] Playlist sync after host switch failed: ${e.message}")
+                        FirebaseCrashlytics.getInstance().recordException(e)
                     }
                     return@withContext true
                 }
@@ -437,6 +438,7 @@ class XtreamRepository @Inject constructor(
             }
         } catch (e: Exception) {
             Log.e(TAG, "VOD cleanup failed: ${e.message}")
+            FirebaseCrashlytics.getInstance().recordException(e)
         }
     }
 
@@ -646,6 +648,7 @@ class XtreamRepository @Inject constructor(
             }.sortedByDescending { it.startTimeMs }
         } catch (e: Exception) {
             Log.e(TAG, "fetchCatchUpProgramsForChannel failed for ${channel.name}: ${e.message}")
+            FirebaseCrashlytics.getInstance().recordException(e)
             emptyList()
         }
     }

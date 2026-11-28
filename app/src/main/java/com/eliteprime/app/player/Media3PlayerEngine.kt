@@ -387,6 +387,7 @@ class Media3PlayerEngine @Inject constructor(
                 old.release() // CRITICAL: Release synchronously to free AudioTrack slots
             } catch (e: Exception) {
                 Log.e(TAG, "Error releasing old player", e)
+                FirebaseCrashlytics.getInstance().recordException(e)
             }
         }
 
@@ -937,7 +938,14 @@ class Media3PlayerEngine @Inject constructor(
             // All fallbacks and retries exhausted
             _retryStatus.value = null
             _playbackState.value = PlaybackState.ERROR
-            FirebaseCrashlytics.getInstance().recordException(e)
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            crashlytics.setCustomKey("player_error_code", e.errorCode)
+            crashlytics.setCustomKey("player_stream_name", activeStreamInfo?.name ?: "unknown")
+            crashlytics.setCustomKey("player_stream_type", activeStreamType.name)
+            crashlytics.setCustomKey("player_is_live", activeStreamInfo?.isLive ?: false)
+            crashlytics.setCustomKey("player_reconnect_attempts", networkReconnectAttempt)
+            crashlytics.log("Media3 exhausted retries. Last error: ${e.message}")
+            crashlytics.recordException(e)
             val finalError = if (activeStreamInfo?.url?.contains("timeshift", ignoreCase = true) == true) {
                 PlayerError.SourceError("Catch-up replay is unavailable on the server for this channel.")
             } else {
