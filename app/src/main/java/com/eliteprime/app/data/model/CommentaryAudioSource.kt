@@ -20,43 +20,43 @@ data class CommentaryAudioSource(
                 CommentaryAudioSource(
                     id = "208189",
                     name = "beIN SD 1 (Arabic)",
-                    streamUrl = "https://ghost-con.my/timeshiftaccount/timeshiftghost/208189",
+                    streamUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208189",
                     isDefault = false
                 ),
                 CommentaryAudioSource(
                     id = "208190",
                     name = "beIN SD 2 (Arabic)",
-                    streamUrl = "https://ghost-con.my/timeshiftaccount/timeshiftghost/208190",
+                    streamUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208190",
                     isDefault = false
                 ),
                 CommentaryAudioSource(
                     id = "208191",
                     name = "beIN SD 3 (Arabic)",
-                    streamUrl = "https://ghost-con.my/timeshiftaccount/timeshiftghost/208191",
+                    streamUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208191",
                     isDefault = false
                 ),
                 CommentaryAudioSource(
                     id = "208192",
                     name = "beIN SD 4 (Arabic)",
-                    streamUrl = "https://ghost-con.my/timeshiftaccount/timeshiftghost/208192",
+                    streamUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208192",
                     isDefault = false
                 ),
                 CommentaryAudioSource(
                     id = "208193",
                     name = "beIN SD 5 (Arabic)",
-                    streamUrl = "https://ghost-con.my/timeshiftaccount/timeshiftghost/208193",
+                    streamUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208193",
                     isDefault = false
                 ),
                 CommentaryAudioSource(
                     id = "180321",
                     name = "STARZPLAY SPORTS 1",
-                    streamUrl = "https://ghost-con.my/timeshiftaccount/timeshiftghost/180321",
+                    streamUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/180321",
                     isDefault = false
                 ),
                 CommentaryAudioSource(
                     id = "180322",
                     name = "STARZPLAY SPORTS 2",
-                    streamUrl = "https://ghost-con.my/timeshiftaccount/timeshiftghost/180322",
+                    streamUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/180322",
                     isDefault = false
                 )
             )
