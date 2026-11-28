@@ -1,6 +1,5 @@
 package com.eliteprime.app.ui.components
 
-import android.content.res.Configuration
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -19,7 +18,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -268,8 +266,6 @@ fun MatchAudioSyncControllerOverlay(
     modifier: Modifier = Modifier
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
-    val configuration = LocalConfiguration.current
-    val isPortrait = !isTv && configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
 
     var pendingDeltaMs by remember { mutableStateOf(0L) }
@@ -320,10 +316,17 @@ fun MatchAudioSyncControllerOverlay(
                         .align(Alignment.TopCenter)
                 )
 
-                val controlPanelContent: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth(0.98f)
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // LEFT SIDE: CONTROL PANEL (60% WEIGHT)
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.weight(0.6f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -333,7 +336,7 @@ fun MatchAudioSyncControllerOverlay(
                             Text(
                                 text = "MATCH AUDIO & VIDEO SYNC STUDIO",
                                 color = Color(0xFF00E5FF),
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
@@ -341,16 +344,16 @@ fun MatchAudioSyncControllerOverlay(
                                 Text(
                                     text = activeHoldStatus,
                                     color = Color.Yellow,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
 
-                        // Audio Sources Chips (Arranged in clean rows of 4)
+                        // Audio Sources Chips (Clean 2 rows of 4 compact chips)
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             val chunkedSources = sources.chunked(4)
                             chunkedSources.forEachIndexed { rowIndex, rowSources ->
@@ -361,7 +364,7 @@ fun MatchAudioSyncControllerOverlay(
                                             if (rowIndex == 0) Modifier.focusProperties { up = FocusRequester.Cancel }
                                             else Modifier
                                         ),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     rowSources.forEachIndexed { colIndex, source ->
                                         val isSelected = currentSelectedUrl == source.streamUrl
@@ -386,7 +389,7 @@ fun MatchAudioSyncControllerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -394,12 +397,12 @@ fun MatchAudioSyncControllerOverlay(
                             val sign = if (displayedDelayMs > 0) "+" else ""
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = "$sign${String.format(java.util.Locale.US, "%.2f", displayedDelayMs / 1000f)}s (Sync Offset)",
                                     color = if (displayedDelayMs != 0L) Color(0xFF00E5FF) else Color.White,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 if (pendingDeltaMs != 0L) {
@@ -407,14 +410,14 @@ fun MatchAudioSyncControllerOverlay(
                                     Text(
                                         text = "($pendingSign${String.format(java.util.Locale.US, "%.1f", pendingDeltaMs / 1000f)}s)",
                                         color = Color.Yellow,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 SmallStepButton(
@@ -464,14 +467,14 @@ fun MatchAudioSyncControllerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "HOLD VIDEO STREAM",
                                 color = Color(0xFF00E5FF),
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
@@ -523,7 +526,7 @@ fun MatchAudioSyncControllerOverlay(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp)
+                                    .height(30.dp)
                                     .onFocusChanged { isApplyFocused = it.isFocused }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -551,7 +554,7 @@ fun MatchAudioSyncControllerOverlay(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp)
+                                    .height(30.dp)
                                     .onFocusChanged { isCloseFocused = it.isFocused }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -565,53 +568,18 @@ fun MatchAudioSyncControllerOverlay(
                             }
                         }
                     }
-                }
 
-                if (isPortrait) {
-                    Column(
+                    // RIGHT SIDE: ENLARGED ZOOMED PREVIEW PLAYER (40% WEIGHT, EXACT 180.dp OLD SIZE)
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .weight(0.4f)
+                            .height(180.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(130.dp)
-                        ) {
-                            TopLeftZoomedPreviewPlayer(
-                                streamUrl = currentSelectedUrl,
-                                liveAudioInjectorManager = liveAudioInjectorManager,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        controlPanelContent()
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth(0.98f)
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // LEFT SIDE: CONTROL PANEL
-                        Box(modifier = Modifier.weight(0.62f)) {
-                            controlPanelContent()
-                        }
-
-                        // RIGHT SIDE: ENLARGED ZOOMED PREVIEW PLAYER (38% WEIGHT)
-                        Box(
-                            modifier = Modifier
-                                .weight(0.38f)
-                                .height(210.dp)
-                        ) {
-                            TopLeftZoomedPreviewPlayer(
-                                streamUrl = currentSelectedUrl,
-                                liveAudioInjectorManager = liveAudioInjectorManager,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        TopLeftZoomedPreviewPlayer(
+                            streamUrl = currentSelectedUrl,
+                            liveAudioInjectorManager = liveAudioInjectorManager,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }
@@ -685,7 +653,7 @@ private fun CompactAudioChip(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         color = when {
             isFocused -> Color.White
             isSelected -> Color(0x3300E5FF)
@@ -700,7 +668,7 @@ private fun CompactAudioChip(
             }
         ),
         modifier = modifier
-            .height(34.dp)
+            .height(24.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { isFocused = it.isFocused }
     ) {
@@ -711,7 +679,7 @@ private fun CompactAudioChip(
             Text(
                 text = text,
                 color = if (isFocused) Color.Black else if (isSelected) Color(0xFF00E5FF) else Color.White,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -746,7 +714,7 @@ private fun SmallStepButton(
             }
         ),
         modifier = modifier
-            .height(28.dp)
+            .height(24.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { isFocused = it.isFocused }
     ) {
@@ -763,7 +731,7 @@ private fun SmallStepButton(
                     isHighlight -> Color(0xFFFF9100)
                     else -> Color.White
                 },
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold
             )
         }
