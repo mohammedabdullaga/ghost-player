@@ -41,6 +41,13 @@ class ConfigRepository @Inject constructor(
     private val _availableUpdate = MutableStateFlow<AppUpdateConfig?>(null)
     val availableUpdate: StateFlow<AppUpdateConfig?> = _availableUpdate.asStateFlow()
 
+    companion object {
+        val HARDCODED_HOSTS = listOf(
+            HostEntry(url = "http://ghostpro.beauty", priority = 1, status = "active"),
+            HostEntry(url = "http://v-77.life", priority = 2, status = "active")
+        )
+    }
+
     init {
         Log.d(TAG, "ConfigRepository initialized (session-only)")
         setupRemoteConfig()
@@ -123,14 +130,14 @@ class ConfigRepository @Inject constructor(
     }
 
     fun getActiveHosts(): List<HostEntry> {
-        val config = cachedConfig ?: return emptyList()
-        return config.hosts
-            .filter { (it.status.isBlank() || it.status.equals("active", ignoreCase = true)) && it.url.isNotBlank() }
-            .sortedBy { it.priority }
+        return HARDCODED_HOSTS
     }
 
     fun getProxyHosts(): List<String> {
-        val hosts = mutableListOf<String>()
+        val hosts = mutableListOf(
+            "ghostpro.beauty",
+            "v-77.life"
+        )
         val config = cachedConfig
         if (config != null) {
             config.proxy_host?.takeIf { it.isNotBlank() }?.let { hosts.add(it) }

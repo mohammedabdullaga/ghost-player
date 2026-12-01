@@ -320,7 +320,7 @@ class ProviderQrPairingManager @Inject constructor(
         val submitText = if (isAr) "إرسال إلى التلفزيون ✦" else "Send to TV ✦"
         val securityHint = if (isAr) "🔒 يتم إرسال بياناتك بشكل آمن ومباشر عبر شبكتك المحلية." else "🔒 Your credentials are sent securely over your local Wi-Fi network."
         val noSubTitle = if (isAr) "ليس لديك اشتراك؟" else "Don't have a subscription?"
-        val noSubDesc = if (isAr) "يمكنك الحصول على اشتراكك الآن من متجرنا" else "Get your subscription now from our store"
+        val noSubDesc = if (isAr) "تواصل مع الموزع الخاص بك للحصول على اشتراكك" else "Contact your seller to get your subscription"
         return """
         <!doctype html>
         <html lang="$htmlLang" dir="$htmlDir">
@@ -498,7 +498,6 @@ class ProviderQrPairingManager @Inject constructor(
               <div class="title">$noSubTitle</div>
               <div class="desc">$noSubDesc</div>
             </div>
-            <a href="https://Arena-lives.com" target="_blank" class="store-btn">Arena-lives.com</a>
           </div>
         </main>
         </body>
@@ -513,7 +512,6 @@ class ProviderQrPairingManager @Inject constructor(
         val pageTitle = if (isAr) "GHOST TV - تم الإرسال بنجاح" else "GHOST TV - Sent Successfully"
         val heading = if (isAr) "تم الإرسال إلى التلفزيون!" else "Sent to TV!"
         val bodyText = if (isAr) "تم استلام بياناتك بنجاح. يرجى متابعة شاشة التلفزيون للاستمتاع بالمشاهدة." else "Your credentials were received. Please check your TV screen to start watching."
-        val storeLink = if (isAr) "متجر GHOST TV: Arena-lives.com" else "GHOST TV Store: Arena-lives.com"
         return """
         <!doctype html>
         <html lang="$htmlLang" dir="$htmlDir">
@@ -584,7 +582,6 @@ class ProviderQrPairingManager @Inject constructor(
           <div class="icon-wrap">✓</div>
           <h1>$heading</h1>
           <p>$bodyText</p>
-          <a href="https://Arena-lives.com" target="_blank" class="store-link">$storeLink</a>
         </main>
         </body>
         </html>

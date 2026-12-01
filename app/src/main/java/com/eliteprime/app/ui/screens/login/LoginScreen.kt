@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import android.content.res.Configuration
@@ -224,66 +223,43 @@ private fun TvLoginLayout(
                             Text(stringResource(R.string.login_btn), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         }
 
-                        // Store banner
+                        // Subscription info banner
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = Color(0xFFFF6029).copy(alpha = 0.08f),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, Color(0xFFFF6029).copy(alpha = 0.25f))
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(Color(0xFFFF6029).copy(alpha = 0.15f), RoundedCornerShape(8.dp)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .background(Color(0xFFFF6029).copy(alpha = 0.15f), RoundedCornerShape(8.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.ShoppingCart,
-                                            contentDescription = null,
-                                            tint = ArenaOrange,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.login_no_subscription),
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.login_get_subscription),
-                                            color = Color.White.copy(alpha = 0.65f),
-                                            fontSize = 10.5.sp
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.ShoppingCart,
+                                        contentDescription = null,
+                                        tint = ArenaOrange,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
-
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ArenaOrange,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "Arena-lives.com",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 12.sp,
-                                            letterSpacing = 0.5.sp
-                                        )
-                                    }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.login_no_subscription),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.login_get_subscription),
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        fontSize = 11.sp
+                                    )
                                 }
                             }
                         }
@@ -375,7 +351,6 @@ private fun MobileLoginLayout(
     val scrollState = rememberScrollState()
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val uriHandler = LocalUriHandler.current
 
     val isArabicLocale = (AppCompatDelegate.getApplicationLocales()[0]?.language ?: Locale.getDefault().language).equals("ar", ignoreCase = true)
     CompositionLocalProvider(LocalLayoutDirection provides if (isArabicLocale) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -587,72 +562,43 @@ private fun MobileLoginLayout(
                                 }
                             }
 
-                            // 5. Redesigned Store Card with Website Below
+                            // 5. Subscription Info Card
                             Surface(
-                                onClick = {
-                                    try {
-                                        uriHandler.openUri("https://Arena-lives.com")
-                                    } catch (_: Exception) {}
-                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
                                 color = Color(0xFFFF6029).copy(alpha = 0.08f),
                                 border = BorderStroke(1.dp, Color(0xFFFF6029).copy(alpha = 0.25f))
                             ) {
-                                Column(
+                                Row(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(Color(0xFFFF6029).copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .background(Color(0xFFFF6029).copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.ShoppingCart,
-                                                contentDescription = null,
-                                                tint = ArenaOrange,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.login_no_subscription),
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.login_get_subscription),
-                                                color = Color.White.copy(alpha = 0.65f),
-                                                fontSize = 11.sp
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.ShoppingCart,
+                                            contentDescription = null,
+                                            tint = ArenaOrange,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = ArenaOrange,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 8.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "Arena-lives.com",
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 13.sp,
-                                                letterSpacing = 0.5.sp
-                                            )
-                                        }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.login_no_subscription),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.login_get_subscription),
+                                            color = Color.White.copy(alpha = 0.7f),
+                                            fontSize = 11.5.sp
+                                        )
                                     }
                                 }
                             }

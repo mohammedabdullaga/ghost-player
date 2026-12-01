@@ -289,61 +289,36 @@ fun TvLoginScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.dp, Color(0xFFFF6029).copy(alpha = 0.35f))
                             ) {
-                                Column(
+                                Row(
                                     modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .background(Color(0xFFFF6029).copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .background(Color(0xFFFF6029).copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.ShoppingCart,
-                                                contentDescription = null,
-                                                tint = ArenaOrange,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.login_no_subscription),
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.5.sp
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.login_get_subscription),
-                                                color = Color.White.copy(alpha = 0.7f),
-                                                fontSize = 10.sp
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.ShoppingCart,
+                                            contentDescription = null,
+                                            tint = ArenaOrange,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = ArenaOrange,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 5.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "Arena-lives.com",
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 11.5.sp,
-                                                letterSpacing = 0.5.sp
-                                            )
-                                        }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.login_no_subscription),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.5.sp
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.login_get_subscription),
+                                            color = Color.White.copy(alpha = 0.75f),
+                                            fontSize = 10.5.sp
+                                        )
                                     }
                                 }
                             }

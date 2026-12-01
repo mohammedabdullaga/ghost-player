@@ -394,7 +394,7 @@
 
     <!-- Login & VPN -->
     <string name="login_no_subscription">Don\'t have a subscription?</string>
-    <string name="login_get_subscription">Get your subscription now from our store</string>
+    <string name="login_get_subscription">Contact your seller to get your subscription</string>
     <string name="login_vpn_title">Secure Encrypted Connection (VPN)</string>
     <string name="login_vpn_unavailable">Unavailable on this device</string>
     <string name="login_vpn_enabled">Enabled &amp; protected</string>

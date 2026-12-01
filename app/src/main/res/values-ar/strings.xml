@@ -394,7 +394,7 @@
 
     <!-- Login & VPN -->
     <string name="login_no_subscription">ليس لديك اشتراك؟</string>
-    <string name="login_get_subscription">يمكنك الحصول على اشتراكك الآن من متجرنا</string>
+    <string name="login_get_subscription">تواصل مع الموزع الخاص بك للحصول على اشتراكك</string>
     <string name="login_vpn_title">اتصال آمن ومشفّر (VPN)</string>
     <string name="login_vpn_unavailable">غير متاح على هذا الجهاز</string>
     <string name="login_vpn_enabled">الاتصال مفعل ومحمي</string>
