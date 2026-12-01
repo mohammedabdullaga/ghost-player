@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +34,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
+import com.eliteprime.app.player.AutoSyncUiState
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -152,6 +154,7 @@ fun TopLeftZoomedPreviewPlayer(
 ) {
     val secondaryPlayer = liveAudioInjectorManager?.secondaryPlayerFlow?.collectAsState()?.value
     val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
+    val autoSyncState = liveAudioInjectorManager?.autoSyncState?.collectAsState()?.value ?: AutoSyncUiState.Idle
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     DisposableEffect(liveAudioInjectorManager) {
@@ -213,20 +216,24 @@ fun TopLeftZoomedPreviewPlayer(
             }
         }
 
-        if (activeHoldStatus != null) {
+        val topBadgeText = activeHoldStatus ?: (autoSyncState as? AutoSyncUiState.Scanning)?.message
+        val topBadgeColor = if (activeHoldStatus != null) Color(0xFF00E5FF) else Color(0xFF00E676)
+        if (topBadgeText != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 6.dp)
+                    .padding(top = 6.dp, start = 6.dp, end = 6.dp)
                     .background(Color(0xE6000000), RoundedCornerShape(6.dp))
-                    .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(6.dp))
+                    .border(1.dp, topBadgeColor, RoundedCornerShape(6.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = activeHoldStatus,
-                    color = Color(0xFF00E5FF),
+                    text = topBadgeText,
+                    color = topBadgeColor,
                     fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -267,6 +274,8 @@ fun MatchAudioSyncControllerOverlay(
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
+    val autoSyncState = liveAudioInjectorManager?.autoSyncState?.collectAsState()?.value ?: AutoSyncUiState.Idle
+    val isAutoSyncScanning = autoSyncState is AutoSyncUiState.Scanning
 
     var pendingDeltaMs by remember { mutableStateOf(0L) }
     val coroutineScope = rememberCoroutineScope()
@@ -275,12 +284,14 @@ fun MatchAudioSyncControllerOverlay(
     DisposableEffect(Unit) {
         onDispose {
             debounceJob?.cancel()
+            liveAudioInjectorManager?.cancelAutoSync()
         }
     }
 
     BackHandler {
         debounceJob?.cancel()
         pendingDeltaMs = 0L
+        liveAudioInjectorManager?.cancelAutoSync()
         onClose()
     }
 
@@ -338,14 +349,32 @@ fun MatchAudioSyncControllerOverlay(
                                 color = Color(0xFF00E5FF),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
+                                letterSpacing = 1.sp,
+                                maxLines = 1
                             )
-                            if (activeHoldStatus != null) {
+                            val headerStatusText: String? = when {
+                                activeHoldStatus != null -> activeHoldStatus
+                                autoSyncState is AutoSyncUiState.Scanning -> autoSyncState.message
+                                autoSyncState is AutoSyncUiState.Success -> autoSyncState.message
+                                autoSyncState is AutoSyncUiState.Error -> autoSyncState.message
+                                else -> null
+                            }
+                            val headerStatusColor: Color = when {
+                                activeHoldStatus != null -> Color.Yellow
+                                autoSyncState is AutoSyncUiState.Scanning -> Color(0xFF00E676)
+                                autoSyncState is AutoSyncUiState.Success -> Color(0xFF00E676)
+                                autoSyncState is AutoSyncUiState.Error -> Color(0xFFFF9100)
+                                else -> Color.Yellow
+                            }
+                            if (headerStatusText != null) {
                                 Text(
-                                    text = activeHoldStatus,
-                                    color = Color.Yellow,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = headerStatusText,
+                                    color = headerStatusColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
                         }
@@ -507,6 +536,71 @@ fun MatchAudioSyncControllerOverlay(
                                 .focusProperties { down = FocusRequester.Cancel },
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val canAutoSync = currentSelectedUrl.isNotBlank() && liveAudioInjectorManager != null
+                            var isAutoSyncFocused by remember { mutableStateOf(false) }
+                            Surface(
+                                onClick = {
+                                    if (pendingDeltaMs != 0L) {
+                                        val delta = pendingDeltaMs
+                                        pendingDeltaMs = 0L
+                                        debounceJob?.cancel()
+                                        onAdjustAudioSync(delta)
+                                    }
+                                    liveAudioInjectorManager?.toggleAutoSync()
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                color = when {
+                                    isAutoSyncFocused -> Color.White
+                                    isAutoSyncScanning -> Color(0xFFFF6D00)
+                                    canAutoSync -> Color(0xFF00C853)
+                                    else -> Color(0x22FFFFFF)
+                                },
+                                border = BorderStroke(
+                                    width = if (isAutoSyncFocused) 2.dp else 1.dp,
+                                    color = when {
+                                        isAutoSyncFocused -> Color.Yellow
+                                        isAutoSyncScanning -> Color(0xFFFF9100)
+                                        canAutoSync -> Color(0xFF00E676)
+                                        else -> Color(0x44FFFFFF)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .weight(1.1f)
+                                    .height(30.dp)
+                                    .onFocusChanged { isAutoSyncFocused = it.isFocused }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isAutoSyncScanning) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.8.dp,
+                                            color = if (isAutoSyncFocused) Color.Black else Color.White
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    }
+                                    Text(
+                                        text = if (isAutoSyncScanning) {
+                                            stringResource(R.string.auto_sync_scanning_button)
+                                        } else {
+                                            stringResource(R.string.auto_sync_button)
+                                        },
+                                        color = when {
+                                            isAutoSyncFocused -> Color.Black
+                                            isAutoSyncScanning -> Color.White
+                                            canAutoSync -> Color.Black
+                                            else -> Color(0xAAFFFFFF)
+                                        },
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
                             var isApplyFocused by remember { mutableStateOf(false) }
                             Surface(
                                 onClick = {
@@ -516,6 +610,7 @@ fun MatchAudioSyncControllerOverlay(
                                         debounceJob?.cancel()
                                         onAdjustAudioSync(delta)
                                     }
+                                    liveAudioInjectorManager?.cancelAutoSync()
                                     onApply()
                                 },
                                 shape = RoundedCornerShape(8.dp),
@@ -544,6 +639,7 @@ fun MatchAudioSyncControllerOverlay(
                                 onClick = {
                                     debounceJob?.cancel()
                                     pendingDeltaMs = 0L
+                                    liveAudioInjectorManager?.cancelAutoSync()
                                     onClose()
                                 },
                                 shape = RoundedCornerShape(8.dp),
@@ -553,7 +649,7 @@ fun MatchAudioSyncControllerOverlay(
                                     color = if (isCloseFocused) Color.Yellow else Color(0x66FFFFFF)
                                 ),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(0.9f)
                                     .height(30.dp)
                                     .onFocusChanged { isCloseFocused = it.isFocused }
                             ) {

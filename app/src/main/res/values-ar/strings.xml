@@ -434,6 +434,18 @@
     <string name="match_sync_ram_synced">صوت + صورة التعليق متزامنان (RAM 30s)</string>
     <string name="live_audio_hold_commentary">⏸ تثبيت التعليق والفيديو المصغر: %1$ss</string>
     <string name="live_audio_hold_match">⏸ تثبيت بث المباراة الأصلي: %1$ss</string>
+    <string name="auto_sync_button">مزامنة تلقائية</string>
+    <string name="auto_sync_scanning_button">إلغاء</string>
+    <string name="auto_sync_scanning">جاري قراءة ساعة المباراة…</string>
+    <string name="auto_sync_progress">البث %1$s | التعليق %2$s</string>
+    <string name="auto_sync_select_channel_first">اختر قناة التعليق أولاً</string>
+    <string name="auto_sync_wait_hold">انتظر انتهاء التثبيت الحالي</string>
+    <string name="auto_sync_already_synced">متزامن بالفعل! (%1$s / %2$s)</string>
+    <string name="auto_sync_applied">تمت المزامنة %1$sث (%2$s / %3$s)</string>
+    <string name="auto_sync_err_no_primary">لم يتم رصد ساعة المباراة في البث الرئيسي</string>
+    <string name="auto_sync_err_no_commentary">لم يتم رصد ساعة المباراة في قناة التعليق</string>
+    <string name="auto_sync_err_not_ticking">الساعة متوقفة أو وقت بدل ضائع — حاول أثناء اللعب</string>
+    <string name="auto_sync_err_offset_large">الفارق %1$sث يتجاوز 30 ثانية (%2$s مقابل %3$s)</string>
 
     <!-- Category Management Dialog -->
     <string name="cat_mgmt_back_save">رجوع وحفظ التغييرات</string>

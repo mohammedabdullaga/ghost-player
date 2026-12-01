@@ -1,7 +1,10 @@
 package com.eliteprime.app.player
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.RectF
 import android.net.Uri
+import android.os.Handler
 import android.os.Build
 import android.util.Log
 import android.view.View
@@ -511,6 +514,22 @@ class VlcPlayerEngine @Inject constructor(
         Log.d(TAG, "clearRenderBinding")
         detachVlcViews()
         videoLayout = null
+    }
+
+    override suspend fun captureVideoRegion(
+        normalizedRect: RectF,
+        maxWidth: Int,
+        maxHeight: Int,
+        copyHandler: Handler?
+    ): Bitmap? {
+        val layout = attachedLayout ?: videoLayout
+        return com.eliteprime.app.player.sync.VideoSurfaceFrameCapturer.captureRegion(
+            renderView = layout,
+            normalizedRect = normalizedRect,
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            copyHandler = copyHandler
+        )
     }
 
     private fun attachVlcViews(layout: VLCVideoLayout) {

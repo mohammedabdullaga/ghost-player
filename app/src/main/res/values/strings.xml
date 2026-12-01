@@ -434,6 +434,18 @@
     <string name="match_sync_ram_synced">Audio + Video commentary synced (RAM 30s)</string>
     <string name="live_audio_hold_commentary">⏸ Holding commentary &amp; PiP: %1$ss</string>
     <string name="live_audio_hold_match">⏸ Holding match stream: %1$ss</string>
+    <string name="auto_sync_button">AUTO SYNC</string>
+    <string name="auto_sync_scanning_button">CANCEL</string>
+    <string name="auto_sync_scanning">Scanning match clocks…</string>
+    <string name="auto_sync_progress">Main %1$s | AR %2$s</string>
+    <string name="auto_sync_select_channel_first">Select a commentary channel first</string>
+    <string name="auto_sync_wait_hold">Wait for active hold to finish</string>
+    <string name="auto_sync_already_synced">Already synced! (%1$s / %2$s)</string>
+    <string name="auto_sync_applied">Auto-synced %1$ss (%2$s / %3$s)</string>
+    <string name="auto_sync_err_no_primary">Match clock not visible on main channel</string>
+    <string name="auto_sync_err_no_commentary">Match clock not visible on commentary preview</string>
+    <string name="auto_sync_err_not_ticking">Clock paused or added time — try again during live play</string>
+    <string name="auto_sync_err_offset_large">Offset %1$ss exceeds 30s buffer (%2$s vs %3$s)</string>
 
     <!-- Category Management Dialog -->
     <string name="cat_mgmt_back_save">Back &amp; save changes</string>

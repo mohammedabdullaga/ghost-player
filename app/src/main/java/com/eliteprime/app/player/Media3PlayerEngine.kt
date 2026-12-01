@@ -1,7 +1,9 @@
 package com.eliteprime.app.player
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import android.media.MediaFormat
 import android.util.Log
 import android.view.View
@@ -740,6 +742,22 @@ class Media3PlayerEngine @Inject constructor(
         boundPlayerView?.player = null
         boundPlayerView = null
         pendingRenderView = null
+    }
+
+    override suspend fun captureVideoRegion(
+        normalizedRect: RectF,
+        maxWidth: Int,
+        maxHeight: Int,
+        copyHandler: Handler?
+    ): Bitmap? {
+        val view = boundPlayerView ?: lastMountedPlayerView?.takeIf { it.isAttachedToWindow }
+        return com.eliteprime.app.player.sync.VideoSurfaceFrameCapturer.captureRegion(
+            renderView = view,
+            normalizedRect = normalizedRect,
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            copyHandler = copyHandler
+        )
     }
 
     private inner class PlayerListener : Player.Listener {

@@ -1,6 +1,9 @@
 package com.eliteprime.app.player
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.os.Handler
 import android.util.Log
 import android.view.View
 import com.eliteprime.app.data.repository.PreferenceRepository
@@ -174,5 +177,14 @@ class MasterPlayerEngine @Inject constructor(
 
     override fun clearRenderBinding() {
         _activePlayer.value.clearRenderBinding()
+    }
+
+    override suspend fun captureVideoRegion(
+        normalizedRect: RectF,
+        maxWidth: Int,
+        maxHeight: Int,
+        copyHandler: Handler?
+    ): Bitmap? {
+        return _activePlayer.value.captureVideoRegion(normalizedRect, maxWidth, maxHeight, copyHandler)
     }
 }

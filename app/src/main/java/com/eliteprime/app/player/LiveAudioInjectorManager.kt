@@ -24,9 +24,15 @@ import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.PlayerView
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
+import com.eliteprime.app.player.sync.MatchClockAutoSyncEngine
+import com.eliteprime.app.player.sync.ScoreboardCorner
+import com.eliteprime.app.player.sync.SyncCalculationResult
+import com.eliteprime.app.player.sync.SyncFailureReason
+import com.eliteprime.app.player.sync.VideoSurfaceFrameCapturer
 import com.eliteprime.app.util.VpnSecurityGuard
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +46,18 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
+
+sealed class AutoSyncUiState {
+    data object Idle : AutoSyncUiState()
+    data class Scanning(
+        val message: String,
+        val primaryClock: String? = null,
+        val primaryCorner: ScoreboardCorner? = null,
+        val commentaryClock: String? = null
+    ) : AutoSyncUiState()
+    data class Success(val message: String, val deltaMs: Long) : AutoSyncUiState()
+    data class Error(val message: String) : AutoSyncUiState()
+}
 
 @Singleton
 @OptIn(UnstableApi::class)
@@ -72,6 +90,9 @@ class LiveAudioInjectorManager @Inject constructor(
     private val _activeHoldStatus = MutableStateFlow<String?>(null)
     val activeHoldStatus: StateFlow<String?> = _activeHoldStatus.asStateFlow()
 
+    private val _autoSyncState = MutableStateFlow<AutoSyncUiState>(AutoSyncUiState.Idle)
+    val autoSyncState: StateFlow<AutoSyncUiState> = _autoSyncState.asStateFlow()
+
     private var currentPrimaryStreamUrl: String? = null
 
     private var commentaryHoldJob: Job? = null
@@ -80,6 +101,10 @@ class LiveAudioInjectorManager @Inject constructor(
     private var primaryHoldJob: Job? = null
     private var primaryHoldEndElapsedMs: Long = 0L
 
+    private var autoSyncJob: Job? = null
+    private var autoSyncClearJob: Job? = null
+    private val autoSyncEngine = MatchClockAutoSyncEngine()
+
     private val commentaryRamDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 30)
 
     init {
@@ -87,6 +112,9 @@ class LiveAudioInjectorManager @Inject constructor(
     }
 
     fun initSources(primaryStreamUrl: String?) {
+        if (currentPrimaryStreamUrl != primaryStreamUrl) {
+            autoSyncEngine.clearCornerHint()
+        }
         currentPrimaryStreamUrl = primaryStreamUrl
         _availableSources.value = CommentaryAudioSource.createTestSources(primaryStreamUrl)
     }
@@ -116,6 +144,7 @@ class LiveAudioInjectorManager @Inject constructor(
     }
 
     fun switchAudioSource(url: String) {
+        cancelAutoSync()
         cancelAllHoldJobs()
         commentaryRamDelayProcessor.setDelayMs(0L)
         playerEngine.setAudioDelay(0L)
@@ -329,6 +358,7 @@ class LiveAudioInjectorManager @Inject constructor(
      * Snaps both streams back to the live edge (0s offset).
      */
     fun resetSync() {
+        cancelAutoSync()
         cancelAllHoldJobs()
         commentaryRamDelayProcessor.setDelayMs(0L)
         playerEngine.setAudioDelay(0L)
@@ -390,6 +420,7 @@ class LiveAudioInjectorManager @Inject constructor(
     }
 
     fun resetAudioToOriginal() {
+        cancelAutoSync()
         cancelAllHoldJobs()
         commentaryRamDelayProcessor.setDelayMs(0L)
         stopSecondaryPlayer()
@@ -536,7 +567,166 @@ class LiveAudioInjectorManager @Inject constructor(
         secondaryExoPlayer?.volume = if (muted) 0f else 1.0f
     }
 
+    /**
+     * Toggles on-demand ML Kit match-clock Auto Sync.
+     * - If idle: runs a short 2-5s OCR burst across both video surfaces (with multi-corner
+     *   discovery for foreign primary channels and Top-Left priority for beIN/STARZPLAY),
+     *   verifies live second ticks, and applies the exact sub-second offset via [adjustAudioSync].
+     * - If already scanning: cancels immediately and releases all OCR resources.
+     */
+    fun toggleAutoSync() {
+        if (autoSyncJob?.isActive == true) {
+            cancelAutoSync()
+            return
+        }
+        startAutoSync()
+    }
+
+    fun startAutoSync() {
+        if (!_isInjecting.value || secondaryExoPlayer == null || boundPreviewView == null) {
+            showTransientAutoSyncState(
+                AutoSyncUiState.Error(context.getString(R.string.auto_sync_select_channel_first))
+            )
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        val hasActiveHold = (primaryHoldJob?.isActive == true && primaryHoldEndElapsedMs > now) ||
+            (commentaryHoldJob?.isActive == true && commentaryHoldEndElapsedMs > now)
+        if (hasActiveHold) {
+            showTransientAutoSyncState(
+                AutoSyncUiState.Error(context.getString(R.string.auto_sync_wait_hold))
+            )
+            return
+        }
+
+        autoSyncClearJob?.cancel()
+        autoSyncJob?.cancel()
+        _autoSyncState.value = AutoSyncUiState.Scanning(
+            message = context.getString(R.string.auto_sync_scanning)
+        )
+
+        autoSyncJob = managerScope.launch {
+            try {
+                val result = autoSyncEngine.runAutoSync(
+                    capturePrimary = { roi, maxW, maxH, copyHandler ->
+                        playerEngine.captureVideoRegion(roi, maxW, maxH, copyHandler)
+                    },
+                    captureCommentary = { roi, maxW, maxH, copyHandler ->
+                        VideoSurfaceFrameCapturer.captureRegion(
+                            renderView = boundPreviewView,
+                            normalizedRect = roi,
+                            maxWidth = maxW,
+                            maxHeight = maxH,
+                            copyHandler = copyHandler
+                        )
+                    },
+                    onProgress = { progress ->
+                        val pLabel = progress.primaryClock?.let { clock ->
+                            val cornerTag = progress.primaryCorner?.label?.let { " ($it)" } ?: ""
+                            "$clock$cornerTag"
+                        } ?: "…"
+                        val cLabel = progress.commentaryClock ?: "…"
+                        _autoSyncState.value = AutoSyncUiState.Scanning(
+                            message = context.getString(R.string.auto_sync_progress, pLabel, cLabel),
+                            primaryClock = progress.primaryClock,
+                            primaryCorner = progress.primaryCorner,
+                            commentaryClock = progress.commentaryClock
+                        )
+                    }
+                )
+
+                when (result) {
+                    is SyncCalculationResult.Success -> {
+                        if (result.alreadySynced) {
+                            showTransientAutoSyncState(
+                                AutoSyncUiState.Success(
+                                    message = context.getString(
+                                        R.string.auto_sync_already_synced,
+                                        result.primaryDisplay,
+                                        result.commentaryDisplay
+                                    ),
+                                    deltaMs = 0L
+                                )
+                            )
+                        } else {
+                            adjustAudioSync(result.deltaMs)
+                            val sign = if (result.deltaMs > 0L) "+" else ""
+                            val formattedSec = "$sign${String.format(java.util.Locale.US, "%.1f", result.deltaMs / 1000f)}"
+                            showTransientAutoSyncState(
+                                AutoSyncUiState.Success(
+                                    message = context.getString(
+                                        R.string.auto_sync_applied,
+                                        formattedSec,
+                                        result.primaryDisplay,
+                                        result.commentaryDisplay
+                                    ),
+                                    deltaMs = result.deltaMs
+                                )
+                            )
+                        }
+                    }
+
+                    is SyncCalculationResult.Failure -> {
+                        val errorMsg = when (result.reason) {
+                            SyncFailureReason.NO_PRIMARY_CLOCK ->
+                                context.getString(R.string.auto_sync_err_no_primary)
+                            SyncFailureReason.NO_COMMENTARY_CLOCK ->
+                                context.getString(R.string.auto_sync_err_no_commentary)
+                            SyncFailureReason.CLOCK_NOT_TICKING ->
+                                context.getString(R.string.auto_sync_err_not_ticking)
+                            SyncFailureReason.OFFSET_TOO_LARGE -> {
+                                val deltaSec = String.format(
+                                    java.util.Locale.US,
+                                    "%.1f",
+                                    kotlin.math.abs(result.measuredDeltaMs ?: 0L) / 1000f
+                                )
+                                context.getString(
+                                    R.string.auto_sync_err_offset_large,
+                                    deltaSec,
+                                    result.primaryDisplay ?: "?",
+                                    result.commentaryDisplay ?: "?"
+                                )
+                            }
+                        }
+                        showTransientAutoSyncState(AutoSyncUiState.Error(errorMsg))
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "AutoSync coroutine error", e)
+                FirebaseCrashlytics.getInstance().recordException(e)
+                showTransientAutoSyncState(
+                    AutoSyncUiState.Error(context.getString(R.string.auto_sync_err_no_primary))
+                )
+            }
+        }
+    }
+
+    fun cancelAutoSync() {
+        autoSyncJob?.cancel()
+        autoSyncJob = null
+        autoSyncClearJob?.cancel()
+        autoSyncClearJob = null
+        if (_autoSyncState.value !is AutoSyncUiState.Idle) {
+            _autoSyncState.value = AutoSyncUiState.Idle
+        }
+    }
+
+    private fun showTransientAutoSyncState(state: AutoSyncUiState) {
+        _autoSyncState.value = state
+        autoSyncClearJob?.cancel()
+        autoSyncClearJob = managerScope.launch {
+            delay(6_000L)
+            if (_autoSyncState.value === state) {
+                _autoSyncState.value = AutoSyncUiState.Idle
+            }
+        }
+    }
+
     fun release() {
+        cancelAutoSync()
         cancelAllHoldJobs()
         stopSecondaryPlayer()
         _selectedSource.value = CommentaryAudioSource.defaultOriginal()

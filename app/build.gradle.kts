@@ -160,6 +160,9 @@ dependencies {
     // QR Code
     implementation(libs.zxing.core)
 
+    // ML Kit Text Recognition (Bundled on-device Latin model for match clock Auto Sync)
+    implementation(libs.mlkit.text.recognition)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
