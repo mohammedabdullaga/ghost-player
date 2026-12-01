@@ -99,7 +99,7 @@ fun MobilePortraitDetailScreen(
                 // Genre Accent
                 Text(
                     text = stream.genre?.uppercase() ?: "ACTION / DRAMA",
-                    color = Color(0xFFFF6D00),
+                    color = Color(0xFFA855F7),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp

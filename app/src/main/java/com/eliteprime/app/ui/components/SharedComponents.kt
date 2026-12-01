@@ -714,7 +714,7 @@ private fun VodPosterCardContent(
             // Static Language Tag anchored to bottom-start corner with inverted curvature
             if (languageTag != null) {
                 Surface(
-                    color = Color(0xFFFF6D00),
+                    color = Color(0xFFA855F7),
                     shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
                 ) {
@@ -881,7 +881,7 @@ fun ContinueWatchingCard(
                 ) {
                     if (languageTag != null) {
                         Surface(
-                            color = Color(0xFFFF6D00),
+                            color = Color(0xFFA855F7),
                             shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.padding(end = 6.dp)
                         ) {
@@ -1092,7 +1092,7 @@ fun ContinueWatchingCard(
                     // Static Language Tag anchored to bottom-start corner with inverted curvature
                     if (languageTag != null) {
                         Surface(
-                            color = Color(0xFFFF6D00),
+                            color = Color(0xFFA855F7),
                             shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
                             modifier = Modifier.align(Alignment.BottomStart)
                         ) {

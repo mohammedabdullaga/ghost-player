@@ -53,7 +53,7 @@ import com.eliteprime.app.ui.components.ArenaLiveLogo
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
-private val ArenaOrange = Color(0xFFFF6029)
+private val ArenaOrange = Color(0xFFA855F7)
 
 @Composable
 fun LoginScreen(
@@ -226,9 +226,9 @@ private fun TvLoginLayout(
                         // Subscription info banner
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            color = Color(0xFFFF6029).copy(alpha = 0.08f),
+                            color = ArenaOrange.copy(alpha = 0.08f),
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color(0xFFFF6029).copy(alpha = 0.25f))
+                            border = BorderStroke(1.dp, ArenaOrange.copy(alpha = 0.28f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -238,7 +238,7 @@ private fun TvLoginLayout(
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
-                                        .background(Color(0xFFFF6029).copy(alpha = 0.15f), RoundedCornerShape(8.dp)),
+                                        .background(ArenaOrange.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -566,8 +566,8 @@ private fun MobileLoginLayout(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFFFF6029).copy(alpha = 0.08f),
-                                border = BorderStroke(1.dp, Color(0xFFFF6029).copy(alpha = 0.25f))
+                                color = ArenaOrange.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, ArenaOrange.copy(alpha = 0.28f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -577,7 +577,7 @@ private fun MobileLoginLayout(
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
-                                            .background(Color(0xFFFF6029).copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                                            .background(ArenaOrange.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(

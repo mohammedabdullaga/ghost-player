@@ -53,7 +53,7 @@ import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private val ArenaOrange = Color(0xFFFF6029)
+private val ArenaOrange = Color(0xFFA855F7)
 
 @Composable
 fun TvLoginScreen(
@@ -285,9 +285,9 @@ fun TvLoginScreen(
                             // Store Website Info Card - RTL with website badge placed below
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                color = Color(0xFFFF6029).copy(alpha = 0.10f),
+                                color = ArenaOrange.copy(alpha = 0.10f),
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, Color(0xFFFF6029).copy(alpha = 0.35f))
+                                border = BorderStroke(1.dp, ArenaOrange.copy(alpha = 0.35f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
@@ -297,7 +297,7 @@ fun TvLoginScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(32.dp)
-                                            .background(Color(0xFFFF6029).copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
+                                            .background(ArenaOrange.copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(

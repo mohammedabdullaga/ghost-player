@@ -702,14 +702,14 @@ private fun SmallStepButton(
         shape = RoundedCornerShape(6.dp),
         color = when {
             isFocused -> Color.White
-            isHighlight -> Color(0x33FF6D00)
+            isHighlight -> Color(0x33A855F7)
             else -> Color(0xFF1F293D)
         },
         border = BorderStroke(
             width = 1.dp,
             color = when {
                 isFocused -> Color.Yellow
-                isHighlight -> Color(0xFFFF6D00)
+                isHighlight -> Color(0xFFA855F7)
                 else -> Color(0x3300E5FF)
             }
         ),
@@ -728,7 +728,7 @@ private fun SmallStepButton(
                 text = label,
                 color = when {
                     isFocused -> Color.Black
-                    isHighlight -> Color(0xFFFF9100)
+                    isHighlight -> Color(0xFFC084FC)
                     else -> Color.White
                 },
                 fontSize = 9.5.sp,

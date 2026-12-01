@@ -56,12 +56,12 @@ import java.util.Date
 import java.util.Locale
 
 private object TvArchiveTheme {
-    val DeepVaultBg = Color(0xFF0A0912)
-    val CardBg = Color(0xFF151324)
-    val CardSelectedBg = Color(0xFF231D3A)
-    val AmberGold = Color(0xFFFF9800)
-    val AmberLight = Color(0xFFFFB74D)
-    val VioletGlow = Color(0xFF7C4DFF)
+    val DeepVaultBg = Color(0xFF090514)
+    val CardBg = Color(0xFF151026)
+    val CardSelectedBg = Color(0xFF241744)
+    val AmberGold = Color(0xFFC084FC)
+    val AmberLight = Color(0xFFD8B4FE)
+    val VioletGlow = Color(0xFFA855F7)
     val TextPrimary = Color(0xFFFFFFFF)
     val TextMuted = Color(0xFFA5A1B8)
 }

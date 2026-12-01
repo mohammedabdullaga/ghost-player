@@ -2413,8 +2413,8 @@ private fun TvPreviewActionButtons(
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                 colors = ClickableSurfaceDefaults.colors(
                     containerColor = AppColors.ArenaOrange,
-                    focusedContainerColor = Color(0xFFFF7A45),
-                    pressedContainerColor = Color(0xFFE6501B)
+                    focusedContainerColor = Color(0xFFC084FC),
+                    pressedContainerColor = Color(0xFF7E22CE)
                 ),
                 border = ClickableSurfaceDefaults.border(
                     focusedBorder = Border(BorderStroke(2.5.dp, Color.White)),

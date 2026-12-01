@@ -930,7 +930,7 @@ fun MobilePosterCardWithTag(
                 // Static Language Tag anchored to bottom-start corner with inverted curvature
                 if (languageTag != null) {
                     Surface(
-                        color = Color(0xFFFF6D00),
+                        color = Color(0xFFA855F7),
                         shape = RoundedCornerShape(bottomStart = 8.dp, topEnd = 6.dp),
                         modifier = Modifier.align(Alignment.BottomStart)
                     ) {

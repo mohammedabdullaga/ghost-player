@@ -334,7 +334,7 @@ class ProviderQrPairingManager @Inject constructor(
           <style>
             * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
             body {
-              background: #090B0E radial-gradient(circle at 50% 0%, rgba(255, 96, 41, 0.15) 0%, transparent 60%);
+              background: #090514 radial-gradient(circle at 50% 0%, rgba(168, 85, 247, 0.2) 0%, transparent 60%);
               color: #F8FAFC;
               min-height: 100vh;
               display: flex;
@@ -346,12 +346,12 @@ class ProviderQrPairingManager @Inject constructor(
             .card {
               width: 100%;
               max-width: 440px;
-              background: rgba(18, 20, 26, 0.92);
+              background: rgba(22, 13, 43, 0.92);
               backdrop-filter: blur(20px);
-              border: 1px solid rgba(255, 96, 41, 0.3);
+              border: 1px solid rgba(168, 85, 247, 0.35);
               border-radius: 28px;
               padding: 36px 30px;
-              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px rgba(255, 96, 41, 0.1);
+              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px rgba(168, 85, 247, 0.14);
               position: relative;
               overflow: hidden;
             }
@@ -360,7 +360,7 @@ class ProviderQrPairingManager @Inject constructor(
               position: absolute;
               top: 0; left: 0; right: 0;
               height: 3px;
-              background: linear-gradient(90deg, transparent, #FF6029, #FF9100, transparent);
+              background: linear-gradient(90deg, transparent, #A855F7, #C084FC, transparent);
             }
             .logo {
               font-size: 32px;
@@ -369,7 +369,7 @@ class ProviderQrPairingManager @Inject constructor(
               letter-spacing: 0.5px;
               margin-bottom: 4px;
             }
-            .logo span { color: #FF6029; }
+            .logo span { color: #A855F7; }
             .subtitle {
               font-size: 14px;
               color: rgba(255, 255, 255, 0.6);
@@ -403,9 +403,9 @@ class ProviderQrPairingManager @Inject constructor(
             }
             input:focus {
               outline: none;
-              border-color: #FF6029;
-              background: rgba(255, 96, 41, 0.05);
-              box-shadow: 0 0 15px rgba(255, 96, 41, 0.25);
+              border-color: #A855F7;
+              background: rgba(168, 85, 247, 0.08);
+              box-shadow: 0 0 15px rgba(168, 85, 247, 0.28);
             }
             .btn-submit {
               width: 100%;
@@ -413,16 +413,16 @@ class ProviderQrPairingManager @Inject constructor(
               padding: 16px;
               border: 0;
               border-radius: 14px;
-              background: linear-gradient(135deg, #FF6029 0%, #FF8A00 100%);
+              background: linear-gradient(135deg, #A855F7 0%, #7C3AED 100%);
               color: #fff;
               font-weight: 800;
               font-size: 16px;
               cursor: pointer;
               transition: transform 0.15s ease, box-shadow 0.2s ease;
-              box-shadow: 0 8px 24px rgba(255, 96, 41, 0.35);
+              box-shadow: 0 8px 24px rgba(168, 85, 247, 0.35);
             }
             .btn-submit:hover {
-              box-shadow: 0 10px 28px rgba(255, 96, 41, 0.5);
+              box-shadow: 0 10px 28px rgba(168, 85, 247, 0.5);
               transform: translateY(-1px);
             }
             .btn-submit:active {
@@ -439,8 +439,8 @@ class ProviderQrPairingManager @Inject constructor(
               margin-top: 28px;
               padding: 16px;
               border-radius: 18px;
-              background: rgba(255, 96, 41, 0.08);
-              border: 1px solid rgba(255, 96, 41, 0.25);
+              background: rgba(168, 85, 247, 0.1);
+              border: 1px solid rgba(168, 85, 247, 0.3);
               display: flex;
               align-items: center;
               justify-content: space-between;
@@ -461,7 +461,7 @@ class ProviderQrPairingManager @Inject constructor(
             }
             .store-btn {
               padding: 8px 14px;
-              background: #FF6029;
+              background: #A855F7;
               color: #fff;
               font-size: 12px;
               font-weight: 800;
@@ -471,7 +471,7 @@ class ProviderQrPairingManager @Inject constructor(
               transition: background 0.2s ease;
             }
             .store-btn:hover {
-              background: #FF7A00;
+              background: #9333EA;
             }
           </style>
         </head>
@@ -525,7 +525,7 @@ class ProviderQrPairingManager @Inject constructor(
           <style>
             * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
             body {
-              background: #090B0E radial-gradient(circle at 50% 0%, rgba(79, 211, 154, 0.15) 0%, transparent 60%);
+              background: #090514 radial-gradient(circle at 50% 0%, rgba(79, 211, 154, 0.15) 0%, transparent 60%);
               color: #F8FAFC;
               min-height: 100vh;
               display: flex;
@@ -537,7 +537,7 @@ class ProviderQrPairingManager @Inject constructor(
             .card {
               max-width: 420px;
               width: 100%;
-              background: rgba(18, 20, 26, 0.94);
+              background: rgba(22, 13, 43, 0.94);
               backdrop-filter: blur(20px);
               border: 1px solid rgba(79, 211, 154, 0.35);
               border-radius: 28px;
@@ -561,14 +561,14 @@ class ProviderQrPairingManager @Inject constructor(
             h1 { color: #4FD39A; margin-bottom: 12px; font-size: 24px; font-weight: 800; }
             p { color: rgba(255, 255, 255, 0.7); line-height: 1.7; font-size: 14.5px; font-weight: 600; }
             .logo { font-size: 22px; font-weight: 900; margin-bottom: 24px; }
-            .logo span { color: #FF6029; }
+            .logo span { color: #A855F7; }
             .store-link {
               display: inline-block;
               margin-top: 26px;
               padding: 10px 20px;
-              background: rgba(255, 96, 41, 0.12);
-              border: 1px solid rgba(255, 96, 41, 0.3);
-              color: #FF6029;
+              background: rgba(168, 85, 247, 0.12);
+              border: 1px solid rgba(168, 85, 247, 0.3);
+              color: #A855F7;
               font-size: 13px;
               font-weight: 700;
               text-decoration: none;
@@ -608,7 +608,7 @@ class ProviderQrPairingManager @Inject constructor(
           <style>
             * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
             body {
-              background: #090B0E radial-gradient(circle at 50% 0%, rgba(255, 82, 82, 0.15) 0%, transparent 60%);
+              background: #090514 radial-gradient(circle at 50% 0%, rgba(255, 82, 82, 0.15) 0%, transparent 60%);
               color: #F8FAFC;
               min-height: 100vh;
               display: flex;
@@ -620,7 +620,7 @@ class ProviderQrPairingManager @Inject constructor(
             .card {
               max-width: 420px;
               width: 100%;
-              background: rgba(18, 20, 26, 0.94);
+              background: rgba(22, 13, 43, 0.94);
               backdrop-filter: blur(20px);
               border: 1px solid rgba(255, 82, 82, 0.35);
               border-radius: 28px;
@@ -642,7 +642,7 @@ class ProviderQrPairingManager @Inject constructor(
               cursor: pointer;
             }
             .logo { font-size: 22px; font-weight: 900; margin-bottom: 24px; }
-            .logo span { color: #FF6029; }
+            .logo span { color: #A855F7; }
           </style>
         </head>
         <body>

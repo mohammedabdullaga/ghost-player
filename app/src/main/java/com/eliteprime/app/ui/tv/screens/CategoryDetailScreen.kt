@@ -448,7 +448,7 @@ private fun CategoryDetailMoviePosterCard(
             // Static Language Tag anchored to bottom-start corner with inverted curvature
             if (languageTag != null) {
                 Surface(
-                    color = Color(0xFFFF6D00),
+                    color = Color(0xFFA855F7),
                     shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
                 ) {

@@ -52,14 +52,14 @@ import java.util.Date
 import java.util.Locale
 
 private object MobileCatchUpTheme {
-    val BackgroundTop = Color(0xFF0A0812)
-    val BackgroundBottom = Color(0xFF130E21)
-    val PanelFill = Color(0xD9151125)
-    val PanelBorder = Color(0x28FFB300)
-    val CardFill = Color(0xCC1B162E)
-    val CardSelectedFill = Color(0x33FFB300)
-    val AccentAmber = Color(0xFFFFB300)
-    val AccentGold = Color(0xFFFFD54F)
+    val BackgroundTop = Color(0xFF090514)
+    val BackgroundBottom = Color(0xFF140C29)
+    val PanelFill = Color(0xD9160E2C)
+    val PanelBorder = Color(0x38A855F7)
+    val CardFill = Color(0xCC1E1438)
+    val CardSelectedFill = Color(0x38A855F7)
+    val AccentAmber = Color(0xFFC084FC)
+    val AccentGold = Color(0xFFD8B4FE)
     val TextPrimary = Color(0xFFFFFFFF)
     val TextSecondary = Color(0xFFB8B2C8)
     val TextMuted = Color(0xFF7C758E)

@@ -1028,7 +1028,7 @@ private fun MoviePosterCard(
             // Static Language Tag anchored to bottom-start corner with inverted curvature
             if (languageTag != null) {
                 Surface(
-                    color = Color(0xFFFF6D00),
+                    color = Color(0xFFA855F7),
                     shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
                 ) {
@@ -1370,7 +1370,7 @@ private fun ContinueWatchingCard(
             // Static Language Tag anchored to bottom-start corner with inverted curvature
             if (languageTag != null) {
                 Surface(
-                    color = Color(0xFFFF6D00),
+                    color = Color(0xFFA855F7),
                     shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
                 ) {

@@ -1001,14 +1001,14 @@ private fun AudioDelayStepButton(
         shape = RoundedCornerShape(10.dp),
         color = when {
             isFocused -> Color(0x3300E5FF)
-            isHighlight -> Color(0x33FF6D00)
+            isHighlight -> Color(0x33A855F7)
             else -> Color(0xFF131824)
         },
         border = BorderStroke(
             width = if (isFocused) 1.5.dp else 1.dp,
             color = when {
                 isFocused -> Color(0xFF00E5FF)
-                isHighlight -> Color(0xFFFF6D00)
+                isHighlight -> Color(0xFFA855F7)
                 else -> Color(0x3300E5FF)
             }
         ),
@@ -1024,7 +1024,7 @@ private fun AudioDelayStepButton(
                 text = label,
                 color = when {
                     isFocused -> Color(0xFF00E5FF)
-                    isHighlight -> Color(0xFFFF9100)
+                    isHighlight -> Color(0xFFC084FC)
                     else -> Color.White
                 },
                 fontWeight = FontWeight.Bold,

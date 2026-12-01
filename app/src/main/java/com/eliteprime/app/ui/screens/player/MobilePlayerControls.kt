@@ -826,9 +826,9 @@ private fun PlayerAudioStudioButton(
                 },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color(0xFFFF6029),
-                focusedContainerColor = Color(0xFFFF7A45),
-                pressedContainerColor = Color(0xFFE6501B)
+                containerColor = Color(0xFFA855F7),
+                focusedContainerColor = Color(0xFFC084FC),
+                pressedContainerColor = Color(0xFF7E22CE)
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             border = ClickableSurfaceDefaults.border(
@@ -859,7 +859,7 @@ private fun PlayerAudioStudioButton(
         Surface(
             onClick = onClick,
             modifier = modifier.height(40.dp),
-            color = Color(0xFFFF6029),
+            color = Color(0xFFA855F7),
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
             shadowElevation = 6.dp

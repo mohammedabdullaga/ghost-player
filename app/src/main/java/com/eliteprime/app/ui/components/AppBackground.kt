@@ -19,9 +19,9 @@ fun AppBackground(
     val cleanBackgroundBrush = remember {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF0E131F),
-                Color(0xFF0B0E14),
-                Color(0xFF080A0F)
+                Color(0xFF120A24),
+                Color(0xFF0B0718),
+                Color(0xFF07050F)
             )
         )
     }

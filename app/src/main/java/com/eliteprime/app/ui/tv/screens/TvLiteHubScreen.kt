@@ -170,12 +170,12 @@ fun TvLiteHubScreen(
                                 colors = if (isSportsFocused) {
                                     listOf(
                                         Color.White,
-                                        Color(0xFFFFF3E0)
+                                        Color(0xFFF3E8FF)
                                     )
                                 } else {
                                     listOf(
-                                        Color(0xFFFF7D00),
-                                        Color(0xFFFF3D00)
+                                        Color(0xFFA855F7),
+                                        Color(0xFF7C3AED)
                                     )
                                 }
                             )
@@ -494,7 +494,7 @@ private fun HubCard(
 
     val glassBorderBrush = Brush.linearGradient(
         colors = if (isFocused) {
-            listOf(Color(0xFFFFC107), Color(0xFFFF9800))
+            listOf(Color(0xFFC084FC), Color(0xFFA855F7))
         } else {
             listOf(
                 Color.White.copy(alpha = 0.45f),

@@ -110,7 +110,7 @@ fun MobileDetailScreen(
                 // Genre
                 Text(
                     text = item.genre?.uppercase() ?: "ACTION / DRAMA",
-                    color = Color(0xFFFF5722), // Energetic Orange
+                    color = Color(0xFFA855F7), // Electric Purple
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
