@@ -436,6 +436,8 @@
     <string name="live_audio_hold_match">⏸ Holding match stream: %1$ss</string>
     <string name="auto_sync_button">AUTO SYNC</string>
     <string name="auto_sync_scanning_button">CANCEL</string>
+    <string name="manual_sync_button">MANUAL SYNC</string>
+    <string name="manual_sync_hide_button">HIDE MANUAL</string>
     <string name="auto_sync_scanning">Scanning match clocks…</string>
     <string name="auto_sync_progress">Main %1$s | AR %2$s</string>
     <string name="auto_sync_select_channel_first">Select a commentary channel first</string>

@@ -436,6 +436,8 @@
     <string name="live_audio_hold_match">⏸ تثبيت بث المباراة الأصلي: %1$ss</string>
     <string name="auto_sync_button">مزامنة تلقائية</string>
     <string name="auto_sync_scanning_button">إلغاء</string>
+    <string name="manual_sync_button">مزامنة يدوية</string>
+    <string name="manual_sync_hide_button">إخفاء اليدوي</string>
     <string name="auto_sync_scanning">جاري قراءة ساعة المباراة…</string>
     <string name="auto_sync_progress">البث %1$s | التعليق %2$s</string>
     <string name="auto_sync_select_channel_first">اختر قناة التعليق أولاً</string>
