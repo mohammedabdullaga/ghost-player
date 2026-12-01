@@ -1,0 +1,98 @@
+package com.eliteprime.app.util
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import java.net.NetworkInterface
+import java.util.Collections
+
+object VpnSecurityGuard {
+
+    // Comprehensive list of known packet sniffers and MITM inspection apps
+    private val KNOWN_SNIFFER_PACKAGES = listOf(
+        "com.guoshi.httpcanary",          // HTTPCanary
+        "com.guoshi.httpcanary.premium",  // HTTPCanary Premium
+        "app.packetcapture",             // Packet Capture
+        "com.minhui.networkcapture",     // Network Capture / HttpCanary alternative
+        "com.evbadroid.proxyserver",      // Android Proxy Server
+        "com.charles.proxy",              // Charles Proxy Client
+        "com.proxyman.android",           // Proxyman
+        "com.fiddler.android",            // Fiddler
+        "org.pcap4j",                     // PCAP tools
+        "com.egorovandrey.pcapremote",    // PCAP Remote
+        "com.solons9.pcapdroid"           // PCAPdroid
+    )
+
+    private val FALLBACK_VPN_INTERFACE_REGEX = Regex("^(tun|tap|wg|utun)\\d+$")
+
+    /**
+     * Checks if an active system/app VPN transport is present via ConnectivityManager.
+     * Avoids false positives from Wi-Fi Direct (p2p0), VoWiFi, or ISP WAN adapters.
+     */
+    fun isVpnActive(context: Context): Boolean {
+        try {
+            val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (connectivityManager != null) {
+                val activeNetwork = connectivityManager.activeNetwork
+                if (activeNetwork != null) {
+                    val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
+                    if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                        return true
+                    }
+                }
+                @Suppress("DEPRECATION")
+                for (network in connectivityManager.allNetworks) {
+                    val capabilities = connectivityManager.getNetworkCapabilities(network)
+                    if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                        return true
+                    }
+                }
+                return false
+            }
+        } catch (_: Exception) {}
+
+        // Fallback only if ConnectivityManager is unavailable or failed
+        try {
+            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            for (networkInterface in interfaces) {
+                if (networkInterface.isUp && !networkInterface.isLoopback && networkInterface.interfaceAddresses.isNotEmpty()) {
+                    val name = networkInterface.name.lowercase()
+                    if (FALLBACK_VPN_INTERFACE_REGEX.matches(name)) {
+                        return true
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        return false
+    }
+
+    /**
+     * Checks if any known sniffing or traffic capture apps are installed on the device.
+     */
+    fun areSnifferToolsInstalled(context: Context): Boolean {
+        val pm = context.packageManager
+        for (packageName in KNOWN_SNIFFER_PACKAGES) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(packageName, 0)
+                }
+                return true
+            } catch (_: PackageManager.NameNotFoundException) {
+            } catch (_: Exception) {}
+        }
+        return false
+    }
+
+    /**
+     * Master security check to call before starting any stream connection.
+     */
+    fun isSecurityViolated(context: Context): Boolean {
+        return isVpnActive(context) || areSnifferToolsInstalled(context)
+    }
+}

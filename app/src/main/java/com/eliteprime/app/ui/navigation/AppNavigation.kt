@@ -1,0 +1,636 @@
+package com.eliteprime.app.ui.navigation
+
+import android.net.Uri
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import com.eliteprime.app.util.isTelevisionDevice
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.navArgument
+import com.eliteprime.app.player.GlobalPlayerState
+import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.player.PlayerViewMode
+import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
+import com.eliteprime.app.ui.components.ArenaMobileBottomBar
+import com.eliteprime.app.ui.components.edgeSwipeToBack
+import com.eliteprime.app.ui.screens.home.HomeScreen
+import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
+import com.eliteprime.app.ui.screens.catchup.MobileCatchUpScreen
+import com.eliteprime.app.ui.screens.live.MobileLiveTvScreen
+import com.eliteprime.app.ui.screens.live.LiveViewModel
+import com.eliteprime.app.ui.screens.login.LoginScreen
+import com.eliteprime.app.ui.screens.login.LoginViewModel
+import com.eliteprime.app.ui.screens.movies.MovieScreen
+import com.eliteprime.app.ui.screens.movies.MovieViewModel
+import com.eliteprime.app.ui.screens.series.SeriesScreen
+import com.eliteprime.app.ui.screens.series.SeriesViewModel
+import com.eliteprime.app.ui.screens.search.SearchScreen
+import com.eliteprime.app.ui.screens.search.SearchViewModel
+import com.eliteprime.app.ui.screens.player.PlayerScreen
+import com.eliteprime.app.ui.screens.player.PlayerViewModel
+import com.eliteprime.app.ui.screens.settings.SettingsScreen
+import com.eliteprime.app.ui.screens.settings.SettingsViewModel
+import com.eliteprime.app.ui.screens.details.MovieDetailsScreen
+import com.eliteprime.app.ui.screens.details.MovieDetailViewModel
+import com.eliteprime.app.ui.screens.details.SeriesDetailsScreen
+import com.eliteprime.app.ui.screens.details.SeriesDetailsViewModel
+import com.eliteprime.app.ui.screens.downloads.DownloadsScreen
+import com.eliteprime.app.ui.screens.favorites.FavoritesScreen
+import com.eliteprime.app.ui.screens.myarea.MyAreaScreen
+import com.eliteprime.app.ui.screens.myarea.MyAreaTab
+import com.eliteprime.app.ui.screens.category.VodCategoryDetailScreen
+import com.eliteprime.app.ui.screens.downloads.DownloadViewModel
+import com.eliteprime.app.domain.model.DownloadContentType
+import com.eliteprime.app.ui.screens.dashboard.ContinueWatchingGridScreen
+import com.eliteprime.app.ui.screens.trending.TrendingScreen
+import com.eliteprime.app.ui.tv.screens.TvLiteHubScreen
+import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.util.DeviceRenderProfile
+import com.google.firebase.crashlytics.FirebaseCrashlytics
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import io.objectbox.BoxStore
+import com.eliteprime.app.data.local.entity.Episode
+import com.eliteprime.app.data.local.entity.Episode_
+import com.eliteprime.app.data.local.entity.PlaybackHistory
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface AppNavigationEntryPoint {
+    fun boxStore(): BoxStore
+}
+
+@Composable
+fun AppNavigation(
+    navController: NavHostController,
+    playerEngine: PlayerEngine,
+    globalPlayerState: GlobalPlayerState,
+    preferenceRepository: PreferenceRepository,
+    modifier: Modifier = Modifier,
+    startDestination: String = "login"
+) {
+    val isLite = DeviceRenderProfile.isLiteMode()
+    val isTv = LocalContext.current.isTelevisionDevice()
+    val defaultLanding = if (isLite && isTv) "hub" else "home"
+
+    val navigateFromHubToLeaf = { leafRoute: String ->
+        FirebaseCrashlytics.getInstance().log("Nav: Hub -> $leafRoute")
+        globalPlayerState.hide()
+        playerEngine.stop()
+        navController.navigate(leafRoute) {
+            popUpTo("hub") { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
+    val stopPlayerAndNavigate = { route: String ->
+        FirebaseCrashlytics.getInstance().log("Nav: StopPlayer -> $route")
+        globalPlayerState.hide()
+        playerEngine.stop()
+        if (route in listOf("home", "live", "catchup", "movies", "series", "favorites")) {
+            navController.navigate(route) {
+                popUpTo(defaultLanding) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        } else {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val navigateToHome = {
+        FirebaseCrashlytics.getInstance().log("Nav: Home/Hub")
+        globalPlayerState.hide()
+        playerEngine.stop()
+        navController.navigate(defaultLanding) {
+            popUpTo(defaultLanding) { inclusive = false }
+            launchSingleTop = true
+        }
+    }
+
+    val context = LocalContext.current
+
+    val onResumeHistoryItem: (PlaybackHistory) -> Unit = { history ->
+        globalPlayerState.hide()
+        playerEngine.stop()
+        val cleanName = history.name.ifBlank { if (history.type == "movie") "Movie" else "Series" }
+        if (history.type == "movie") {
+            navController.navigate("player/${history.streamId}/movie/${Uri.encode(cleanName)}")
+        } else {
+            // Series: Smart continue watching
+            // Immediately open episode in player, but backstack takes user to series details
+            var targetSeriesId = history.seriesId ?: 0L
+            if (targetSeriesId == 0L) {
+                val boxStore = runCatching {
+                    EntryPointAccessors.fromApplication(context.applicationContext, AppNavigationEntryPoint::class.java).boxStore()
+                }.getOrNull()
+                if (boxStore != null) {
+                    val epBox = boxStore.boxFor(Episode::class.java)
+                    val ep = runCatching { epBox.get(history.streamId) }.getOrNull()
+                        ?: runCatching {
+                            epBox.query().equal(Episode_.streamId, history.streamId).build().use { it.findFirst() }
+                        }.getOrNull()
+                    if (ep != null && ep.seriesId != 0L) {
+                        targetSeriesId = ep.seriesId
+                    }
+                }
+            }
+            if (targetSeriesId == 0L) {
+                targetSeriesId = history.streamId
+            }
+            navController.navigate("series_details/$targetSeriesId")
+            navController.navigate("player/${history.streamId}/series/${Uri.encode(cleanName)}")
+        }
+    }
+    val activity = context as? Activity
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val isPlayerRoute = currentRoute?.startsWith("player/") == true
+    val showMobileShell = isPortrait && currentRoute != null && currentRoute != "login" && currentRoute != "hub" && !isPlayerRoute
+
+    // The video is drawn by GlobalPlayerHost which sits BEHIND this navigation layer (see MainShell).
+    // The Scaffold must be transparent whenever the global player is visible, otherwise its
+    // opaque container paints over the video surface (black screen with only controls/audio).
+    val globalPlayerMode by globalPlayerState.mode.collectAsState()
+    val isGlobalPlayerVisible = isPlayerRoute || globalPlayerMode != PlayerViewMode.HIDDEN
+
+    val navGraphBuilder: NavGraphBuilder.() -> Unit = {
+        composable("login") {
+            LoginScreen(viewModel = hiltViewModel<LoginViewModel>(), onLoginSuccess = {
+                navController.navigate(defaultLanding) {
+                    popUpTo("login") { inclusive = true }
+                }
+            })
+        }
+        composable("hub") {
+            TvLiteHubScreen(
+                onNavigateToLive = { navigateFromHubToLeaf("live") },
+                onNavigateToMovies = { navigateFromHubToLeaf("movies") },
+                onNavigateToSeries = { navigateFromHubToLeaf("series") },
+                onNavigateToSearch = { navigateFromHubToLeaf("search") },
+                onNavigateToSettings = { navigateFromHubToLeaf("settings") }
+            )
+        }
+        composable("home") {
+            HomeScreen(
+                viewModel = hiltViewModel<DashboardViewModel>(),
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToTrending = { navController.navigate("trending") },
+                onNavigateToDownloads = { stopPlayerAndNavigate("downloads") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onNavigateToContinueWatching = { navController.navigate("my_area?tab=continue_watching") },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onCategoryClick = { catId, catName, type ->
+                    navController.navigate("vod_category_detail/$type/$catId/${Uri.encode(catName)}")
+                },
+                onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable("trending") {
+            TrendingScreen(
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+            )
+        }
+        composable("live") {
+            MobileLiveTvScreen(
+                onBack = { navController.popBackStack() },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onPlayChannel = { channel, fromPortrait ->
+                    // Title is a required path segment; never navigate with an empty one
+                    val title = channel.name.ifBlank { "Live" }
+                    val fromParam = if (fromPortrait) "live_portrait" else "live_preview"
+                    navController.navigate("player/${channel.id}/live/${Uri.encode(title)}?from=$fromParam")
+                }
+            )
+        }
+        composable("catchup") {
+            MobileCatchUpScreen(
+                onBack = { navController.popBackStack() },
+                onPlayCatchUp = { channelId, title, primaryUrl, fromPortrait, startEpochSec, endEpochSec, rawServerStart ->
+                    val safeTitle = title.ifBlank { "Catch-Up" }
+                    val fromParam = if (fromPortrait) "catchup_portrait" else "catchup_landscape"
+                    val encRawStart = rawServerStart?.let { Uri.encode(it) } ?: ""
+                    navController.navigate("player/$channelId/catchup/${Uri.encode(safeTitle)}?url=${Uri.encode(primaryUrl)}&from=$fromParam&start=$startEpochSec&end=$endEpochSec&rawStart=$encRawStart")
+                },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+            )
+        }
+        composable("movies") {
+            MovieScreen(
+                onBack = { navController.popBackStack() },
+                onNavigateToHome = navigateToHome,
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onMovieClick = { movie ->
+                    navController.navigate("movie_details/${movie.id}")
+                },
+                onCategoryClick = { catId, catName ->
+                    navController.navigate("vod_category_detail/movie/$catId/${Uri.encode(catName)}")
+                },
+                onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable("series") {
+            SeriesScreen(
+                onBack = { navController.popBackStack() },
+                onNavigateToHome = navigateToHome,
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("my_area") },
+                onSeriesClick = { series ->
+                    navController.navigate("series_details/${series.id}")
+                },
+                onCategoryClick = { catId, catName ->
+                    navController.navigate("vod_category_detail/series/$catId/${Uri.encode(catName)}")
+                },
+                onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable(
+            route = "vod_category_detail/{type}/{catId}/{catName}",
+            arguments = listOf(
+                navArgument("type") { type = NavType.StringType },
+                navArgument("catId") { type = NavType.StringType },
+                navArgument("catName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val type = backStackEntry.arguments?.getString("type") ?: "movie"
+            val catId = backStackEntry.arguments?.getString("catId") ?: ""
+            val catName = backStackEntry.arguments?.getString("catName") ?: ""
+            VodCategoryDetailScreen(
+                contentType = type,
+                categoryId = catId,
+                categoryName = catName,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+            )
+        }
+        composable(
+            route = "movie_category_detail/{catId}/{catName}",
+            arguments = listOf(
+                navArgument("catId") { type = NavType.StringType },
+                navArgument("catName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val catId = backStackEntry.arguments?.getString("catId") ?: ""
+            val catName = backStackEntry.arguments?.getString("catName") ?: ""
+            VodCategoryDetailScreen(
+                contentType = "movie",
+                categoryId = catId,
+                categoryName = catName,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") }
+            )
+        }
+        composable(
+            route = "series_category_detail/{catId}/{catName}",
+            arguments = listOf(
+                navArgument("catId") { type = NavType.StringType },
+                navArgument("catName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val catId = backStackEntry.arguments?.getString("catId") ?: ""
+            val catName = backStackEntry.arguments?.getString("catName") ?: ""
+            VodCategoryDetailScreen(
+                contentType = "series",
+                categoryId = catId,
+                categoryName = catName,
+                onBack = { navController.popBackStack() },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") }
+            )
+        }
+        composable(
+            route = "my_area?tab={tab}",
+            arguments = listOf(
+                navArgument("tab") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = "favorites"
+                }
+            )
+        ) { backStackEntry ->
+            val tabParam = backStackEntry.arguments?.getString("tab")
+            val initialTab = if (tabParam == "continue_watching") MyAreaTab.CONTINUE_WATCHING else MyAreaTab.FAVORITES
+            MyAreaScreen(
+                initialTab = initialTab,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable("my_area") {
+            MyAreaScreen(
+                initialTab = MyAreaTab.FAVORITES,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable("favorites") {
+            MyAreaScreen(
+                initialTab = MyAreaTab.FAVORITES,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable(
+            "movie_details/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType })
+        ) {
+            MovieDetailsScreen(
+                onBack = { navController.popBackStack() },
+                onPlay = { m ->
+                    navController.navigate("player/${m.id}/movie/${Uri.encode(m.name)}")
+                },
+                onMovieClick = { m ->
+                    navController.navigate("movie_details/${m.id}")
+                },
+                onPlayLocal = { id, path, name ->
+                    val uri = if (path.contains("://")) path else "file://$path"
+                    navController.navigate("player/$id/movie/${Uri.encode(name)}?url=${Uri.encode(uri)}")
+                }
+            )
+        }
+        composable(
+            "series_details/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType })
+        ) { backStackEntry ->
+            SeriesDetailsScreen(
+                onBack = { navController.popBackStack() },
+                onPlayEpisode = { episode, title ->
+                    navController.navigate("player/${episode.id}/series/${Uri.encode(title)}")
+                },
+                onPlayLocal = { id, path, name ->
+                    val uri = if (path.contains("://")) path else "file://$path"
+                    navController.navigate("player/$id/series/${Uri.encode(name)}?url=${Uri.encode(uri)}")
+                },
+                onSeriesClick = { series ->
+                    navController.navigate("series_details/${series.id}")
+                }
+            )
+        }
+        composable("search") {
+            SearchScreen(
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") }
+            )
+        }
+        composable("downloads") {
+            DownloadsScreen(
+                onBack = { navController.popBackStack() },
+                onPlayDownload = { download ->
+                    val path = download.outputUri ?: download.outputDisplayPath ?: ""
+                    if (path.isNotEmpty()) {
+                        val uri = if (path.contains("://")) path else "file://$path"
+                        val pType = if (download.contentType == DownloadContentType.MOVIE) "movie" else "series"
+                        navController.navigate("player/${download.contentId}/$pType/${Uri.encode(download.contentName)}?url=${Uri.encode(uri)}")
+                    }
+                }
+            )
+        }
+        composable("continue_watching") {
+            MyAreaScreen(
+                initialTab = MyAreaTab.CONTINUE_WATCHING,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
+                onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel -> navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}") },
+                onNavigateToMovieDetails = { id -> navController.navigate("movie_details/$id") },
+                onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
+                onNavigateToHome = navigateToHome,
+                onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = {},
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable("settings") {
+            SettingsScreen(
+                onBack = navigateToHome,
+                onLogout = {
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+        composable(
+            "player/{id}/{type}/{title}?url={url}&from={from}&start={start}&end={end}&rawStart={rawStart}",
+            arguments = listOf(
+                navArgument("id") { type = NavType.LongType },
+                navArgument("type") { type = NavType.StringType },
+                navArgument("title") { type = NavType.StringType },
+                navArgument("url") { 
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("from") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("start") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+                navArgument("end") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
+                navArgument("rawStart") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            val playerViewModel: PlayerViewModel = hiltViewModel()
+            PlayerScreen(
+                viewModel = playerViewModel, 
+                playerEngine = playerViewModel.playerEngine,
+                onBack = { navController.popBackStack() }
+            )
+        }
+    }
+
+    val hideTopBar = currentRoute == "live" || 
+        currentRoute == "catchup" ||
+        currentRoute == "settings" ||
+        currentRoute == "search" || 
+        currentRoute == "favorites" || 
+        currentRoute == "continue_watching" ||
+        currentRoute?.startsWith("my_area") == true ||
+        currentRoute == "downloads" || 
+        currentRoute?.startsWith("movie_details") == true || 
+        currentRoute?.startsWith("series_details") == true ||
+        currentRoute?.startsWith("vod_category_detail") == true ||
+        currentRoute?.startsWith("movie_category_detail") == true ||
+        currentRoute?.startsWith("series_category_detail") == true
+    val isHomeRoute = currentRoute == "home" || currentRoute == defaultLanding
+
+    Scaffold(
+        containerColor = if (isGlobalPlayerVisible) Color.Transparent else Color(0xFF0B0E14),
+        topBar = {
+            if (showMobileShell && !hideTopBar) {
+                ArenaCleanMobileTopBar(
+                    onBack = if (!isHomeRoute) {
+                        {
+                            if (!navController.popBackStack()) {
+                                navigateToHome()
+                            }
+                        }
+                    } else null,
+                    onSearchClick = { stopPlayerAndNavigate("search") }
+                )
+            }
+        },
+        bottomBar = {
+            if (showMobileShell) {
+                ArenaMobileBottomBar(
+                    currentTab = currentRoute ?: "home",
+                    onTabSelected = { route ->
+                        if (currentRoute != route) {
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                    onToggleOrientation = {
+                        val targetOrientation = if (isPortrait) "LANDSCAPE" else "PORTRAIT"
+                        preferenceRepository.setPreferredOrientation(targetOrientation)
+                        activity?.requestedOrientation = if (isPortrait) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        }
+                    }
+                )
+            }
+        }
+    ) { innerPadding ->
+        val canSwipeBack = isPortrait && !isHomeRoute && currentRoute != "login" && currentRoute != "hub" && currentRoute != null
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    bottom = if (showMobileShell) innerPadding.calculateBottomPadding() else 0.dp,
+                    top = if (showMobileShell && !hideTopBar) innerPadding.calculateTopPadding() else 0.dp
+                )
+                .edgeSwipeToBack(
+                    enabled = canSwipeBack,
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navigateToHome()
+                        }
+                    }
+                )
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = startDestination,
+                modifier = modifier.fillMaxSize(),
+                builder = navGraphBuilder
+            )
+        }
+    }
+}

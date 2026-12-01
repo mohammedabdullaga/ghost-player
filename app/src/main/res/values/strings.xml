@@ -1,9 +1,26 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">GHOST TV</string>
+    <string name="startup_updating_title">Updating the app...</string>
+    <string name="startup_updating_subtitle">Connecting to secure servers and preparing streams</string>
 
     <string name="nav_home">Home</string>
     <string name="nav_live_tv">Live TV</string>
+    <string name="nav_catch_up">Catch-Up</string>
+    <string name="nav_catch_up_subtitle">Replay past broadcasts &amp; matches</string>
+    <string name="catchup_header_badge">TIME-MACHINE ARCHIVE</string>
+    <string name="catchup_header_title">TV Catch-Up &amp; Replay</string>
+    <string name="catchup_header_subtitle">Select a channel and date to replay past programs with full seek controls</string>
+    <string name="catchup_days_badge">%1$dD ARCHIVE</string>
+    <string name="catchup_today">Today</string>
+    <string name="catchup_yesterday">Yesterday</string>
+    <string name="catchup_replay_btn">REPLAY</string>
+    <string name="catchup_empty_channels">No Catch-Up channels found in this category</string>
+    <string name="catchup_empty_programs">No archived programs available for this date</string>
+    <string name="catchup_loading_schedule">Loading archived schedule...</string>
+    <string name="catchup_search_channels">Search archive channels...</string>
+    <string name="catchup_channels_count">%1$d Channels</string>
+    <string name="catchup_programs_count">%1$d Programs</string>
     <string name="nav_movies">Movies</string>
     <string name="nav_series">Series</string>
     <string name="nav_recently_added">🕒 Recently Added</string>
@@ -20,7 +37,7 @@
     <string name="settings_network">Network</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_about">About</string>
-    <string name="settings_language">Language / اللغة</string>
+    <string name="settings_language">Language</string>
     <string name="settings_secure_connection">Secure Streaming (Fast VPN)</string>
     <string name="hub_fast_vpn">Fast VPN</string>
     <string name="settings_secure_connection_desc">Enable this mode if you experience any connection blocks or slow streaming performance.</string>
@@ -50,19 +67,21 @@
     <string name="hub_sync_failed">Catalog update failed</string>
     <string name="hub_expires_format">Expires: %1$s</string>
 
-    <string name="login_title">تسجيل الدخول</string>
-    <string name="login_subtitle">أدخل بيانات الاعتماد الخاصة بك للبدء</string>
-    <string name="login_username">اسم المستخدم</string>
-    <string name="login_password">كلمة المرور</string>
-    <string name="login_btn">دخول</string>
-    <string name="login_error_invalid">بيانات الاعتماد غير صالحة أو خطأ في الخادم</string>
-    <string name="login_qr_title">تسجيل الدخول عبر الهاتف</string>
-    <string name="login_qr_msg">امسح الرمز لادخال البيانات بسرعة وسهولة من هاتفك المحمول</string>
-    <string name="login_qr_footer">يجب ان يكون الهاتف على نفس شبكة الواي فاي</string>
-    <string name="login_qr_generating">جاري إنشاء رمز QR...</string>
-    <string name="login_secure_vpn">اتصال آمن (VPN)</string>
-    <string name="login_sync_finishing">إنهاء الإعداد...</string>
-    <string name="login_sync_preparing">تحضير المحتوى...</string>
+    <string name="login_title">Sign In</string>
+    <string name="login_subtitle">Enter your credentials to get started</string>
+    <string name="login_username">Username</string>
+    <string name="login_password">Password</string>
+    <string name="login_btn">Sign In</string>
+    <string name="login_error_invalid">Invalid credentials or server error</string>
+    <string name="login_error_service_init">Service initialization failed. Please check your internet connection.</string>
+    <string name="login_error_vpn_detected">Active VPN or traffic inspection tool detected. Please disable it to continue.</string>
+    <string name="login_qr_title">Sign In via Phone</string>
+    <string name="login_qr_msg">Scan the QR code to enter your credentials quickly from your phone</string>
+    <string name="login_qr_footer">Your phone must be on the same Wi-Fi network</string>
+    <string name="login_qr_generating">Generating QR code...</string>
+    <string name="login_secure_vpn">Secure Connection (VPN)</string>
+    <string name="login_sync_finishing">Finalizing setup...</string>
+    <string name="login_sync_preparing">Preparing content...</string>
 
     <string name="dashboard_expires">EXPIRES ON</string>
     <string name="dashboard_live_desc">Watch live channels from around the world</string>
@@ -71,9 +90,26 @@
 
     <string name="player_audio">Audio</string>
     <string name="player_subs">Subs</string>
+    <string name="player_subtitles_off">OFF (Disable Subtitles)</string>
+    <string name="player_subs_tracks">Tracks</string>
+    <string name="player_subs_sync">Subtitle Sync</string>
+    <string name="player_aspect_fit">Fit (Original)</string>
+    <string name="player_aspect_fill">Fill (Stretch)</string>
+    <string name="player_aspect_zoom">Zoom (Crop)</string>
     <string name="player_audio_sync">Audio Sync</string>
+    <string name="player_audio_studio">Audio Studio</string>
+    <string name="player_vod_audio_sync_title">Audio &amp; Subtitle Sync</string>
+    <string name="player_audio_delayed">Audio is delayed</string>
+    <string name="player_audio_advanced">Audio is forwarded</string>
+    <string name="player_audio_synced">Audio and Video in sync</string>
     <string name="player_audio_sync_reset">Reset</string>
     <string name="player_audio_sync_ms">%1$+d ms</string>
+    <string name="player_hold_video_only">HOLD VIDEO (AUDIO KEEPS PLAYING)</string>
+    <string name="player_hold_video_1s">Hold 1s</string>
+    <string name="player_hold_video_2s">Hold 2s</string>
+    <string name="player_hold_video_3s">Hold 3s</string>
+    <string name="player_hold_video_5s">Hold 5s</string>
+    <string name="player_hold_video_clear">Clear</string>
     <string name="player_live_now">Now Playing</string>
     <string name="player_resume_title">Resume Playback</string>
     <string name="player_resume_at_format">Resume at %1$s</string>
@@ -81,6 +117,7 @@
     <string name="player_resume_btn">Resume</string>
     <string name="player_buffering">Buffering...</string>
     <string name="player_error_title">Playback Error</string>
+    <string name="player_retry">Retry</string>
 
     <!-- Generic / Shared -->
     <string name="generic_yes">YES</string>
@@ -202,7 +239,7 @@
     <string name="diag_audio_decoder">Audio Decoder</string>
 
     <!-- Search -->
-    <string name="search_placeholder">Search your library / ابحث في مكتبتك</string>
+    <string name="search_placeholder">Search your library</string>
     <string name="search_idle_title">Search your library</string>
     <string name="search_idle_desc">Find movies, series, and live channels by title</string>
     <string name="search_no_results">No results found</string>
@@ -310,4 +347,325 @@
     <string name="settings_subtitle_background_dim">Dim</string>
     <string name="settings_subtitle_background_black">Black</string>
     <string name="settings_subtitle_background_blue">Blue</string>
+
+    <!-- Navigation / Drawer / More -->
+    <string name="nav_live_short">Live</string>
+    <string name="nav_my_area">My Area</string>
+    <string name="nav_more">More</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_downloads_subtitle">Offline saved content</string>
+    <string name="nav_my_area_subtitle">Favorites &amp; continue watching</string>
+    <string name="nav_search_subtitle">Find channels, movies &amp; series</string>
+    <string name="nav_settings_subtitle">Player &amp; display preferences</string>
+    <string name="nav_rotate_screen">Rotate Screen</string>
+    <string name="nav_rotate_screen_subtitle">Switch portrait / landscape</string>
+    <string name="nav_quick_access">Quick Access</string>
+    <string name="nav_subscription_info">Subscription Info</string>
+    <string name="nav_xtream_account">Xtream Account</string>
+    <string name="nav_expiry_date">Expiry Date</string>
+    <string name="nav_connections">Connections</string>
+    <string name="nav_connections_format">%1$d concurrent</string>
+    <string name="nav_not_specified">Not set</string>
+    <string name="nav_refresh_content">Refresh Content</string>
+    <string name="nav_refreshing">Updating...</string>
+    <string name="nav_refresh_subtitle">Sync channels, movies &amp; series</string>
+    <string name="nav_refreshing_subtitle">Fetching data from server...</string>
+
+    <!-- Sync & Progress -->
+    <string name="sync_started_toast">Syncing channels and content...</string>
+    <string name="sync_success_toast">Channels and content updated</string>
+    <string name="sync_failed_toast">Update failed, please try again</string>
+    <string name="sync_failed_reason_toast">Update failed: %1$s</string>
+    <string name="sync_completed">Completed</string>
+    <string name="sync_completed_fem">Completed</string>
+    <string name="sync_in_progress">Syncing</string>
+    <string name="sync_processing_fallback">Processing and updating content...</string>
+    <string name="sync_elapsed_time">Elapsed time: %1$s</string>
+    <string name="sync_stage_categories">Categories</string>
+    <string name="sync_stage_live">Live TV</string>
+    <string name="sync_stage_movies">Movies</string>
+    <string name="sync_stage_series">Series</string>
+    <string name="sync_init_categories">Initializing and updating categories...</string>
+    <string name="sync_loading_categories">Loading categories and playlists...</string>
+    <string name="sync_live_channels">Syncing live TV channels...</string>
+    <string name="sync_movies_vod">Syncing movies &amp; VOD library...</string>
+    <string name="sync_series_episodes">Syncing series &amp; episodes...</string>
+    <string name="sync_done_preparing">Sync complete! Preparing content...</string>
+
+    <!-- Login & VPN -->
+    <string name="login_no_subscription">Don\'t have a subscription?</string>
+    <string name="login_get_subscription">Get your subscription now from our store</string>
+    <string name="login_vpn_title">Secure Encrypted Connection (VPN)</string>
+    <string name="login_vpn_unavailable">Unavailable on this device</string>
+    <string name="login_vpn_enabled">Enabled &amp; protected</string>
+    <string name="login_vpn_disabled">Tap to enable if blocked</string>
+    <string name="login_count_live">Live Channels</string>
+    <string name="login_count_movies">Movies</string>
+    <string name="login_count_series">Series</string>
+
+    <!-- App Update Dialog -->
+    <string name="update_mandatory_title">Mandatory App Update</string>
+    <string name="update_available_title">New Update Available</string>
+    <string name="update_version_format">Version v%1$s (Current: v%2$s)</string>
+    <string name="update_whats_new">What\'s new in this update:</string>
+    <string name="update_later">Later</string>
+    <string name="update_now">Update Now</string>
+    <string name="update_downloading_percent">Downloading update... %1$d%%</string>
+    <string name="update_verifying_pkg">Verifying package integrity...</string>
+    <string name="update_install_perm_title">Install Permission Required</string>
+    <string name="update_install_perm_msg">Permission is required to install updates. Enable \'Allow from this source\' in system settings, then return to continue.</string>
+    <string name="update_open_settings">Open System Settings</string>
+    <string name="update_ready_msg">Download complete, ready to install.</string>
+    <string name="update_install_now">Install Now</string>
+
+    <!-- Audio Sync & Match Time-Shift -->
+    <string name="audio_sync_sheet_title">Audio &amp; Commentary Delay</string>
+    <string name="audio_sync_sources">Audio &amp; Alternate Commentary:</string>
+    <string name="audio_sync_delay_control">Commentary Sync &amp; Delay:</string>
+    <string name="audio_sync_delay_sec">Delay: %1$s s</string>
+    <string name="audio_sync_delay_positive">Delaying audio to match video</string>
+    <string name="audio_sync_delay_negative">Advancing audio to match video</string>
+    <string name="audio_sync_delay_zero">Audio is perfectly synced (0s)</string>
+    <string name="audio_sync_save">Save Delay</string>
+    <string name="match_sync_studio_title">Live Time-Shift Studio</string>
+    <string name="match_sync_studio_desc">Welcome to the Time-Shift Studio for live commentary control. Exclusively available for VIP channels to align live video with your commentator.</string>
+    <string name="match_sync_ready">Ready - Start Sync</string>
+    <string name="match_sync_select_channel">Select commentary channel (beIN 1-4) to preview match clock &amp; sync audio/video</string>
+    <string name="match_sync_ram_synced">Audio + Video commentary synced (RAM 30s)</string>
+    <string name="live_audio_hold_commentary">⏸ Holding commentary &amp; PiP: %1$ss</string>
+    <string name="live_audio_hold_match">⏸ Holding match stream: %1$ss</string>
+
+    <!-- Category Management Dialog -->
+    <string name="cat_mgmt_back_save">Back &amp; save changes</string>
+    <string name="cat_mgmt_title">Reorder &amp; Hide Categories</string>
+    <string name="cat_mgmt_subtitle_portrait">Select a category to reorder or hide</string>
+    <string name="cat_mgmt_subtitle_landscape">Select one or more categories to reorder or hide</string>
+    <string name="cat_mgmt_selected_count">Selected: %1$d</string>
+    <string name="cat_mgmt_none_selected">None selected</string>
+    <string name="cat_mgmt_up">Up</string>
+    <string name="cat_mgmt_down">Down</string>
+    <string name="cat_mgmt_top">Top</string>
+    <string name="cat_mgmt_bottom">Bottom</string>
+    <string name="cat_mgmt_hide_show">Hide/Show</string>
+    <string name="cat_mgmt_select_all">Select All</string>
+    <string name="cat_mgmt_deselect_all">Deselect</string>
+    <string name="cat_mgmt_save_back">Save Order &amp; Back</string>
+    <string name="cat_mgmt_controls">Controls</string>
+    <string name="cat_mgmt_send_top">Move to Top</string>
+    <string name="cat_mgmt_move_up">Move Up</string>
+    <string name="cat_mgmt_move_down">Move Down</string>
+    <string name="cat_mgmt_send_bottom">Move to Bottom</string>
+    <string name="cat_mgmt_save_order">Save Order</string>
+    <string name="cat_mgmt_hidden">Hidden</string>
+    <string name="cat_mgmt_visible">Visible</string>
+    <string name="cat_mgmt_pinned">Pinned</string>
+    <string name="settings_manage_categories">Reorder &amp; Hide Categories</string>
+    <string name="settings_manage_categories_desc">Customize order and visibility for Live TV, Movies &amp; Series</string>
+    <string name="cat_mgmt_content_categories">CONTENT CATEGORIES</string>
+    <string name="cat_mgmt_empty">No categories available yet</string>
+    <string name="cat_mgmt_tv_hint">OK to select • Use Controls panel to reorder or hide</string>
+    <string name="cat_mgmt_hidden_count">%1$d hidden</string>
+
+    <!-- Details / Home / Movies / Series / VOD -->
+    <string name="action_play_now">Play Now</string>
+    <string name="action_details">Details</string>
+    <string name="action_more_details">More Details</string>
+    <string name="action_watch_series">View Series</string>
+    <string name="action_play">Play</string>
+    <string name="action_see_more">See More</string>
+    <string name="action_browse_all">Browse All</string>
+    <string name="action_show_all">Show All</string>
+    <string name="action_options">Options</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_remove_continue">Remove from Continue Watching</string>
+    <string name="detail_director_label">Director</string>
+    <string name="detail_director_prefix">Director: </string>
+    <string name="detail_director_format">Director: %1$s</string>
+    <string name="detail_cast_label">Cast</string>
+    <string name="detail_cast_prefix">Cast: </string>
+    <string name="detail_cast_format">Cast: %1$s</string>
+    <string name="detail_episodes_upper">EPISODES</string>
+    <string name="detail_episode_num">Episode %1$d</string>
+    <string name="detail_play_downloaded">Play Downloaded</string>
+    <string name="detail_continue_at">Resume (%1$s)</string>
+    <string name="detail_downloading">Downloading</string>
+    <string name="detail_downloaded">Downloaded</string>
+    <string name="detail_download">Download</string>
+    <string name="detail_story">Story</string>
+    <string name="detail_seasons_count">•  %1$d Seasons</string>
+    <string name="detail_continue_episode">Resume Ep %1$d</string>
+    <string name="detail_play_episode_1">Play Episode 1</string>
+    <string name="detail_seasons_episodes">Seasons &amp; Episodes</string>
+    <string name="detail_episodes_count">%1$d eps</string>
+    <string name="detail_watched_until">Watched to %1$s</string>
+    <string name="home_recently_added">Recently Added</string>
+    <string name="home_recently_added_movies">Recently Added Movies</string>
+    <string name="home_recently_added_series">Recently Added Series</string>
+    <string name="home_top_rated_movies">Top Rated Movies</string>
+    <string name="home_top_rated_series">Top Rated Series</string>
+    <string name="home_movie_categories">Movie Categories</string>
+    <string name="home_series_categories">Series Categories</string>
+    <string name="home_all_movie_categories">All Movie Categories</string>
+    <string name="home_all_series_categories">All Series Categories</string>
+    <string name="home_categories_available">%1$d categories available</string>
+    <string name="home_movie_count">%1$d movies</string>
+    <string name="home_series_count">%1$d series</string>
+    <string name="home_downloads_titles_count">%1$d downloaded</string>
+    <string name="home_tap_to_browse">Tap to open &amp; browse</string>
+
+    <!-- Live TV -->
+    <string name="live_search_in_cat">Search in %1$s...</string>
+    <string name="live_search_in_cat_prefix">Search in: %1$s...</string>
+    <string name="live_default_category">Category</string>
+    <string name="live_scope_category">Cat</string>
+    <string name="live_scope_all">All</string>
+    <string name="live_channels_count">%1$d ch.</string>
+    <string name="live_categories_count">%1$d cats</string>
+    <string name="live_tap_to_preview">Tap any channel for instant preview</string>
+    <string name="live_current_program">Current Program</string>
+    <string name="live_stream_ready">Stream quality excellent &amp; ready</string>
+    <string name="live_select_channel_info">Select a channel to view stream info</string>
+    <string name="live_now_playing_prefix">Now: %1$s</string>
+    <string name="live_select_channel_play">Select a channel</string>
+    <string name="live_collapse_all">Collapse</string>
+    <string name="live_search_channels">Search</string>
+    <string name="live_reorder_hide">Reorder</string>
+    <string name="live_no_fav_channels">No favorite channels yet</string>
+    <string name="live_no_cat_channels">No channels in this category</string>
+    <string name="live_search_in_this_cat">Search this category</string>
+    <string name="live_search_any_channel">Search any channel by name...</string>
+    <string name="live_close_search">Close search</string>
+    <string name="live_cat_prefix">Cat: %1$s</string>
+    <string name="live_all_channels">All Channels</string>
+    <string name="live_tap_preview_above">Tap any channel to preview above</string>
+    <string name="live_no_matching_results">No matching results</string>
+
+    <!-- Category Detail / Continue Watching / My Area / Downloads -->
+    <string name="badge_movie">Movie</string>
+    <string name="badge_series">Series</string>
+    <string name="badge_live">Live</string>
+    <string name="cat_detail_search_hint">Search in this category...</string>
+    <string name="cat_detail_search_short">Search...</string>
+    <string name="cat_detail_no_results">No matching results</string>
+    <string name="cat_detail_empty">No content in this category yet</string>
+    <string name="cat_detail_try_other_words">Try different keywords</string>
+    <string name="cat_detail_check_other_cats">Check other categories</string>
+    <string name="cat_detail_no_results_query">No results for \"%1$s\" in this category</string>
+    <string name="items_count">%1$d items</string>
+    <string name="cw_empty_title">Nothing to continue watching</string>
+    <string name="cw_empty_desc">Start watching movies or series and your progress will appear here</string>
+    <string name="cw_clear_title">Clear Watch History</string>
+    <string name="cw_clear_msg">Are you sure you want to clear all Continue Watching items? This cannot be undone.</string>
+    <string name="cw_cleared_toast">Watch history cleared</string>
+    <string name="cw_clear_all">Clear All</string>
+    <string name="cw_season_episode">Season %1$d • Episode %2$d</string>
+    <string name="cw_season_ep_short">S%1$d • E%2$d</string>
+    <string name="cw_new_badge">NEW</string>
+    <string name="cw_remaining_min">%1$dm left</string>
+    <string name="my_area_fav_empty_title">No favorite items</string>
+    <string name="my_area_fav_empty_desc">Add favorite channels, movies or series to see them here</string>
+    <string name="my_area_fav_movies">Favorite Movies</string>
+    <string name="my_area_fav_series">Favorite Series</string>
+    <string name="my_area_live_channels">Live Channels</string>
+    <string name="tv_my_area_header">My Area • Favorites</string>
+    <string name="tv_my_area_stats">%1$d Favorites • %2$d History</string>
+    <string name="tv_my_area_main_sections">Main Sections</string>
+    <string name="tv_my_area_filter_fav">Filter Favorites</string>
+    <string name="tv_my_area_filter_hist">Filter History</string>
+    <string name="tv_my_area_all_fav">All Favorites</string>
+    <string name="tv_my_area_all_hist">All History</string>
+    <string name="tv_my_area_cw_movies">Movies in Progress</string>
+    <string name="tv_my_area_cw_series">Series in Progress</string>
+    <string name="tv_my_area_header_all_fav">All Favorite Items</string>
+    <string name="tv_my_area_header_fav_channels">Favorite Live Channels</string>
+    <string name="tv_my_area_header_cw_all">Continue Watching • All</string>
+    <string name="tv_my_area_header_cw_movies">Continue Watching Movies</string>
+    <string name="tv_my_area_header_cw_series">Continue Watching Series</string>
+    <string name="tv_my_area_long_press_hint">Long press item to remove</string>
+    <string name="tv_my_area_empty_fav_desc">Add your favorite channels, movies and series for quick access</string>
+    <string name="tv_my_area_empty_cw_desc">Start watching any movie or series and it will appear here automatically</string>
+    <string name="tv_my_area_clear_confirm">Are you sure you want to clear your entire watch history?</string>
+
+    <!-- Player / Track Selection -->
+    <string name="player_reconnecting">Reconnecting... (%1$d/%2$d)</string>
+    <string name="player_next_episode_in">Next episode in %1$ds</string>
+    <string name="subs_select_first_sync">Select a subtitle track first to enable sync</string>
+    <string name="subs_disabled_now">Subtitles currently disabled</string>
+    <string name="subs_delayed">Subtitles delayed</string>
+    <string name="subs_advanced">Subtitles advanced</string>
+    <string name="subs_perfectly_synced">Subtitles perfectly synced</string>
+    <string name="subs_disable_on_screen">Disable subtitles on screen</string>
+
+    <!-- Search (Mobile & TV) -->
+    <string name="search_all_hint">Search movies, series, or channels...</string>
+    <string name="search_movies_hint">Search movie library...</string>
+    <string name="search_series_hint">Search series library...</string>
+    <string name="search_live_hint">Search live channels...</string>
+    <string name="search_movies_short_hint">Search movies...</string>
+    <string name="search_series_short_hint">Search series...</string>
+    <string name="search_live_short_hint">Search live TV...</string>
+    <string name="search_live_channels_title">Live Channels</string>
+    <string name="search_idle_all_title">Explore Library</string>
+    <string name="search_idle_all_desc">Search by title for movies, series, or live channels</string>
+    <string name="search_idle_movies_title">Search Movies</string>
+    <string name="search_idle_movies_desc">Movies selected — search your favorite film</string>
+    <string name="search_idle_series_title">Search Series</string>
+    <string name="search_idle_series_desc">Series selected — search your favorite show</string>
+    <string name="search_idle_live_title">Search Live Channels</string>
+    <string name="search_idle_live_desc">Live TV selected — search your favorite channel</string>
+    <string name="tv_search_title">Smart Search</string>
+    <string name="tv_search_subtitle">Movies • Series • Live Channels</string>
+    <string name="tv_search_results_count">%1$d results</string>
+    <string name="tv_search_input_placeholder">Type movie, series, or channel name...</string>
+    <string name="tv_key_space">Space</string>
+    <string name="tv_key_del">Del</string>
+    <string name="tv_key_clear">Clear</string>
+    <string name="tv_search_quick_suggestions">Quick Search &amp; Suggestions</string>
+    <string name="tv_search_header_all">All results for \"%1$s\"</string>
+    <string name="tv_search_header_movies">Movie results for \"%1$s\"</string>
+    <string name="tv_search_header_series">Series results for \"%1$s\"</string>
+    <string name="tv_search_header_live">Live TV results for \"%1$s\"</string>
+    <string name="tv_search_pick_type_title">Choose Content Type</string>
+    <string name="tv_search_pick_type_desc">Select a category to start searching &amp; filtering instantly</string>
+    <string name="tv_search_type_all_title">All (Everything)</string>
+    <string name="tv_search_type_all_sub">Movies, series &amp; live TV</string>
+    <string name="tv_search_type_movies_title">Movies (VOD)</string>
+    <string name="tv_search_type_movies_sub">Search movie library only</string>
+    <string name="tv_search_type_series_title">Series</string>
+    <string name="tv_search_type_series_sub">Search seasons &amp; episodes only</string>
+    <string name="tv_search_type_live_title">Live TV Channels</string>
+    <string name="tv_search_type_live_sub">Search live channels only</string>
+    <string name="tv_search_keyboard_hint">After choosing a category, use the keyboard to type &amp; search</string>
+    <string name="tv_search_searching">Searching movies, series &amp; channels...</string>
+    <string name="tv_search_no_match">No matching results for \"%1$s\"</string>
+    <string name="tv_search_other_sections_hint">%1$d results in other sections — choose \"All\" from the filter</string>
+    <string name="tv_search_try_different_hint">Try typing part of the name or changing letters</string>
+    <string name="tv_search_selected">Selected</string>
+
+    <!-- TV Lite Hub & TV Settings -->
+    <string name="hub_live_desc">Browse all live TV channels</string>
+    <string name="hub_movies_desc">Watch latest &amp; best movies</string>
+    <string name="hub_series_desc">Huge collection of series</string>
+    <string name="hub_sports_desc">Watch live events &amp; matches</string>
+    <string name="hub_search_desc">Search any content</string>
+    <string name="hub_channels_unit">channels</string>
+    <string name="hub_movies_unit">movies</string>
+    <string name="hub_series_unit">series</string>
+    <string name="tv_settings_subtitle">App &amp; Account Settings</string>
+    <string name="settings_hide_password">Hide password</string>
+    <string name="settings_show_password">Show password</string>
+    <string name="my_area_favorites">Favorites</string>
+    <string name="search_type_all_short">Entire library</string>
+    <string name="search_type_movies_short">Movies only</string>
+    <string name="search_type_series_short">Series only</string>
+    <string name="search_type_live_short">Channels only</string>
+    <string name="search_searching">Searching...</string>
+
+    <!-- Content Filter (Non-AR Filter) -->
+    <string name="settings_content_filter">CONTENT FILTER</string>
+    <string name="settings_hide_non_ar_title">Hide Non-AR Content</string>
+    <string name="settings_hide_non_ar_desc">Hide movies, series &amp; channels with non-Arabic tags (EN, FR, TR, etc.). Content without language tags remains visible.</string>
+    <string name="settings_content_filter_hide_non_ar">Hide Non-AR</string>
+    <string name="settings_content_filter_show_all">Show All Content</string>
 </resources>

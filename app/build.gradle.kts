@@ -12,15 +12,15 @@ plugins {
 }
 
 android {
-    namespace = "com.ghost.tv"
+    namespace = "com.eliteprime.app"
     compileSdk = 37
 
     defaultConfig {
         applicationId = "com.ghost.tv"
         minSdk = 25
         targetSdk = 37
-        versionCode = 15
-        versionName = "1.1.5"
+        versionCode = 30
+        versionName = "3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
