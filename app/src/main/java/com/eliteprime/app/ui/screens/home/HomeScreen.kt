@@ -505,13 +505,14 @@ private fun MobileHomeScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
-                        itemsIndexed(uiState.appTrendingItems, key = { idx, item ->
-                            when (item) {
-                                is Movie -> "trend_m_${item.id}"
-                                is Series -> "trend_s_${item.id}"
+                        itemsIndexed(uiState.appTrendingItems, key = { idx, entry ->
+                            when (val media = entry.media) {
+                                is Movie -> "trend_m_${media.id}"
+                                is Series -> "trend_s_${media.id}"
                                 else -> "trend_$idx"
                             }
-                        }) { _, item ->
+                        }) { _, entry ->
+                            val item = entry.media
                             val title = when (item) {
                                 is Movie -> item.name
                                 is Series -> item.name
@@ -555,7 +556,8 @@ private fun MobileHomeScreenContent(
                                         is Movie -> viewModel.toggleFavorite(item)
                                         is Series -> viewModel.toggleFavorite(item)
                                     }
-                                }
+                                },
+                                trendingViewsCount = entry.viewsCount
                             )
                         }
                     }
@@ -876,7 +878,8 @@ fun MobilePosterCardWithTag(
     modifier: Modifier = Modifier,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    trendingViewsCount: Long? = null
 ) {
     val context = LocalContext.current
     val favAddedMsg = stringResource(R.string.fav_added)
@@ -962,6 +965,26 @@ fun MobilePosterCardWithTag(
                             contentDescription = "Favorite",
                             tint = Color.White,
                             modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
+
+                // Trending Fire Counter Badge (Bottom-Start)
+                if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xDD1A1108),
+                        border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(4.dp)
+                    ) {
+                        Text(
+                            text = "🔥 $trendingViewsCount",
+                            color = Color(0xFFFFCA28),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }

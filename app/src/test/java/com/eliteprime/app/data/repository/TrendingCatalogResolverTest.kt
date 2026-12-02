@@ -63,6 +63,25 @@ class TrendingCatalogResolverTest {
     }
 
     @Test
+    fun `qualifiesAsTrending requires at least 3 distinct viewers within the last 7 days`() {
+        val nowMs = 1_750_000_000_000L
+        val oneHourAgo = nowMs - 3_600_000L
+        val eightDaysAgo = nowMs - (8L * 24L * 60L * 60L * 1000L)
+
+        // Fewer than 3 unique viewers should NEVER appear as trending
+        assertFalse(TrendingMediaRepository.qualifiesAsTrending(0, oneHourAgo, nowMs))
+        assertFalse(TrendingMediaRepository.qualifiesAsTrending(1, oneHourAgo, nowMs))
+        assertFalse(TrendingMediaRepository.qualifiesAsTrending(2, oneHourAgo, nowMs))
+
+        // 3 or more distinct viewers within 7 days qualifies
+        assertTrue(TrendingMediaRepository.qualifiesAsTrending(3, oneHourAgo, nowMs))
+        assertTrue(TrendingMediaRepository.qualifiesAsTrending(12, oneHourAgo, nowMs))
+
+        // Even 10 viewers expires after 7 days of inactivity
+        assertFalse(TrendingMediaRepository.qualifiesAsTrending(10, eightDaysAgo, nowMs))
+    }
+
+    @Test
     fun `movie and series resolvers strictly separate types and preserve ranking order`() {
         val trendingItems = listOf(
             TrendingMediaItem(
@@ -113,10 +132,12 @@ class TrendingCatalogResolverTest {
         )
 
         val moviesOnly = TrendingMediaRepository.resolveLocalMoviesFromList(trendingItems, localMovies)
-        assertEquals(listOf(10L, 11L), moviesOnly.map { it.id })
+        assertEquals(listOf(10L, 11L), moviesOnly.map { it.media.id })
+        assertEquals(listOf(95L, 60L), moviesOnly.map { it.viewsCount })
 
         val seriesOnly = TrendingMediaRepository.resolveLocalSeriesFromList(trendingItems, localSeries)
-        assertEquals(listOf(20L, 21L), seriesOnly.map { it.id })
+        assertEquals(listOf(20L, 21L), seriesOnly.map { it.media.id })
+        assertEquals(listOf(120L, 45L), seriesOnly.map { it.viewsCount })
 
         val combinedHome = TrendingMediaRepository.resolveLocalHomeItemsFromLists(
             trendingItems,
@@ -124,9 +145,13 @@ class TrendingCatalogResolverTest {
             localSeries
         )
         assertEquals(4, combinedHome.size)
-        assertTrue(combinedHome[0] is Series && (combinedHome[0] as Series).id == 20L)
-        assertTrue(combinedHome[1] is Movie && (combinedHome[1] as Movie).id == 10L)
-        assertTrue(combinedHome[2] is Movie && (combinedHome[2] as Movie).id == 11L)
-        assertTrue(combinedHome[3] is Series && (combinedHome[3] as Series).id == 21L)
+        assertTrue(combinedHome[0].media is Series && (combinedHome[0].media as Series).id == 20L)
+        assertEquals(120L, combinedHome[0].viewsCount)
+        assertTrue(combinedHome[1].media is Movie && (combinedHome[1].media as Movie).id == 10L)
+        assertEquals(95L, combinedHome[1].viewsCount)
+        assertTrue(combinedHome[2].media is Movie && (combinedHome[2].media as Movie).id == 11L)
+        assertEquals(60L, combinedHome[2].viewsCount)
+        assertTrue(combinedHome[3].media is Series && (combinedHome[3].media as Series).id == 21L)
+        assertEquals(45L, combinedHome[3].viewsCount)
     }
 }

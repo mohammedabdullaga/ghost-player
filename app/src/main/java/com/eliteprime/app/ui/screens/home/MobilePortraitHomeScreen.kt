@@ -368,13 +368,14 @@ fun MobilePortraitHomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            itemsIndexed(uiState.appTrendingItems, key = { idx, item ->
-                                when (item) {
-                                    is Movie -> "trend_m_${item.id}"
-                                    is Series -> "trend_s_${item.id}"
+                            itemsIndexed(uiState.appTrendingItems, key = { idx, entry ->
+                                when (val media = entry.media) {
+                                    is Movie -> "trend_m_${media.id}"
+                                    is Series -> "trend_s_${media.id}"
                                     else -> "trend_$idx"
                                 }
-                            }) { _, item ->
+                            }) { _, entry ->
+                                val item = entry.media
                                 val title = when (item) {
                                     is Movie -> item.name
                                     is Series -> item.name
@@ -418,7 +419,8 @@ fun MobilePortraitHomeScreen(
                                             is Movie -> viewModel.toggleFavorite(item)
                                             is Series -> viewModel.toggleFavorite(item)
                                         }
-                                    }
+                                    },
+                                    trendingViewsCount = entry.viewsCount
                                 )
                             }
                         }

@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
@@ -113,8 +114,8 @@ class SeriesViewModel @Inject constructor(
     private val _continueWatchingSeries = MutableStateFlow<List<PlaybackHistory>>(emptyList())
     val continueWatchingSeries: StateFlow<List<PlaybackHistory>> = _continueWatchingSeries.asStateFlow()
 
-    private val _trendingOnAppSeries = MutableStateFlow<List<Series>>(emptyList())
-    val trendingOnAppSeries: StateFlow<List<Series>> = _trendingOnAppSeries.asStateFlow()
+    private val _trendingOnAppSeries = MutableStateFlow<List<LocalTrendingMedia<Series>>>(emptyList())
+    val trendingOnAppSeries: StateFlow<List<LocalTrendingMedia<Series>>> = _trendingOnAppSeries.asStateFlow()
 
     private var shelvesJob: Job? = null
     private var trendingSeriesJob: Job? = null
@@ -145,7 +146,7 @@ class SeriesViewModel @Inject constructor(
                 forceRefresh = forceRefresh
             )
             _trendingOnAppSeries.value = if (hideNonAr) {
-                seriesList.filter { shouldShowByContentFilter(it.name, true) }
+                seriesList.filter { shouldShowByContentFilter(it.media.name, true) }
             } else {
                 seriesList
             }

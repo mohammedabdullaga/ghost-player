@@ -7,7 +7,8 @@ data class TrendingMediaItem(
     val title: String,
     val posterPath: String,
     val viewsCount: Long,
-    val lastWatchedAtMs: Long
+    val lastWatchedAtMs: Long,
+    val uniqueViewersCount: Int = 0
 ) {
     val isMovie: Boolean get() = type == "movie"
     val isSeries: Boolean get() = type == "tv"
@@ -36,3 +37,13 @@ data class ResolvedTrendingMedia(
     val displayPosterUrl: String
         get() = item.resolvedPosterUrl(localPosterUrl)
 }
+
+/**
+ * Pairs a resolved local catalog entity (Movie or Series) with its weekly trending counts
+ * so Home, Movies, and Series rows can display the fire view counter badge.
+ */
+data class LocalTrendingMedia<T>(
+    val media: T,
+    val viewsCount: Long,
+    val uniqueViewersCount: Int = 0
+)

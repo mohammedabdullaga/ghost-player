@@ -508,7 +508,8 @@ private fun MobileSeriesScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
-                        itemsIndexed(trendingSeries, key = { _, s -> "trend_series_${s.id}" }) { _, series ->
+                        itemsIndexed(trendingSeries, key = { _, entry -> "trend_series_${entry.media.id}" }) { _, entry ->
+                            val series = entry.media
                             val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
                             MobilePosterCardWithTag(
                                 title = series.name,
@@ -517,7 +518,8 @@ private fun MobileSeriesScreenContent(
                                 year = series.releaseDate?.take(4),
                                 onClick = { onSeriesClick(series) },
                                 isFavorite = series.isFavorite,
-                                onToggleFavorite = { viewModel.toggleFavorite(series) }
+                                onToggleFavorite = { viewModel.toggleFavorite(series) },
+                                trendingViewsCount = entry.viewsCount
                             )
                         }
                     }

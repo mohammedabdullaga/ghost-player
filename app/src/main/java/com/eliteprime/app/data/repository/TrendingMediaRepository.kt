@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
 import com.eliteprime.app.data.model.TrendingMediaItem
 import com.google.firebase.Timestamp
@@ -41,6 +42,8 @@ class TrendingMediaRepository @Inject constructor(
         const val WEEKLY_ACTIVE_WINDOW_MS = 7L * 24L * 60L * 60L * 1000L // 7-day rolling window
         const val MEMORY_CACHE_TTL_MS = 15L * 60L * 1000L          // 15 minutes shared cache
         const val CONTINUOUS_WATCH_THRESHOLD_SECONDS = 180         // 3 minutes
+        const val MIN_UNIQUE_VIEWERS_FOR_TRENDING = 3              // At least 3 different people must watch
+        const val MAX_TRACKED_VIEWER_UIDS = 200
         private const val FIRESTORE_FETCH_LIMIT = 100L
         private const val FIRESTORE_TIMEOUT_MS = 4_000L
 
@@ -56,6 +59,20 @@ class TrendingMediaRepository @Inject constructor(
             return (nowMs - lastWatchedAtMs) < WEEKLY_ACTIVE_WINDOW_MS
         }
 
+        /**
+         * A title only counts as Trending when:
+         *  1. At least [MIN_UNIQUE_VIEWERS_FOR_TRENDING] (3) different users watched it, AND
+         *  2. It was watched within the active 7-day rolling window.
+         */
+        fun qualifiesAsTrending(
+            uniqueViewersCount: Int,
+            lastWatchedAtMs: Long,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean {
+            return uniqueViewersCount >= MIN_UNIQUE_VIEWERS_FOR_TRENDING &&
+                isWithinWeeklyWindow(lastWatchedAtMs, nowMs)
+        }
+
         internal fun normalizeTitleKey(rawTitle: String): String {
             val (cleaned, _) = TheIntroDbRepository.cleanTitleForTmdbSearch(rawTitle)
             return cleaned.lowercase(Locale.US)
@@ -66,28 +83,40 @@ class TrendingMediaRepository @Inject constructor(
         internal fun resolveLocalMoviesFromList(
             items: List<TrendingMediaItem>,
             movies: List<Movie>
-        ): List<Movie> {
+        ): List<LocalTrendingMedia<Movie>> {
             val moviesByTmdb = movies.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
             val moviesByCleanTitle by lazy { movies.associateBy { normalizeTitleKey(it.name) } }
             val seenIds = HashSet<Long>()
             return items.filter { it.isMovie }.mapNotNull { item ->
                 val matched = moviesByTmdb[item.tmdbId.toLong()]
                     ?: moviesByCleanTitle[normalizeTitleKey(item.title)]
-                if (matched != null && seenIds.add(matched.id)) matched else null
+                if (matched != null && seenIds.add(matched.id)) {
+                    LocalTrendingMedia(
+                        media = matched,
+                        viewsCount = item.viewsCount,
+                        uniqueViewersCount = item.uniqueViewersCount
+                    )
+                } else null
             }
         }
 
         internal fun resolveLocalSeriesFromList(
             items: List<TrendingMediaItem>,
             seriesList: List<Series>
-        ): List<Series> {
+        ): List<LocalTrendingMedia<Series>> {
             val seriesByTmdb = seriesList.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
             val seriesByCleanTitle by lazy { seriesList.associateBy { normalizeTitleKey(it.name) } }
             val seenIds = HashSet<Long>()
             return items.filter { !it.isMovie }.mapNotNull { item ->
                 val matched = seriesByTmdb[item.tmdbId.toLong()]
                     ?: seriesByCleanTitle[normalizeTitleKey(item.title)]
-                if (matched != null && seenIds.add(matched.id)) matched else null
+                if (matched != null && seenIds.add(matched.id)) {
+                    LocalTrendingMedia(
+                        media = matched,
+                        viewsCount = item.viewsCount,
+                        uniqueViewersCount = item.uniqueViewersCount
+                    )
+                } else null
             }
         }
 
@@ -95,7 +124,7 @@ class TrendingMediaRepository @Inject constructor(
             items: List<TrendingMediaItem>,
             movies: List<Movie>,
             seriesList: List<Series>
-        ): List<Any> {
+        ): List<LocalTrendingMedia<Any>> {
             val moviesByTmdb = movies.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
             val seriesByTmdb = seriesList.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
             val moviesByCleanTitle by lazy { movies.associateBy { normalizeTitleKey(it.name) } }
@@ -107,11 +136,23 @@ class TrendingMediaRepository @Inject constructor(
                 if (item.isMovie) {
                     val matched = moviesByTmdb[item.tmdbId.toLong()]
                         ?: moviesByCleanTitle[normalizeTitleKey(item.title)]
-                    if (matched != null && seenMovieIds.add(matched.id)) matched else null
+                    if (matched != null && seenMovieIds.add(matched.id)) {
+                        LocalTrendingMedia<Any>(
+                            media = matched,
+                            viewsCount = item.viewsCount,
+                            uniqueViewersCount = item.uniqueViewersCount
+                        )
+                    } else null
                 } else {
                     val matched = seriesByTmdb[item.tmdbId.toLong()]
                         ?: seriesByCleanTitle[normalizeTitleKey(item.title)]
-                    if (matched != null && seenSeriesIds.add(matched.id)) matched else null
+                    if (matched != null && seenSeriesIds.add(matched.id)) {
+                        LocalTrendingMedia<Any>(
+                            media = matched,
+                            viewsCount = item.viewsCount,
+                            uniqueViewersCount = item.uniqueViewersCount
+                        )
+                    } else null
                 }
             }
         }
@@ -219,6 +260,8 @@ class TrendingMediaRepository @Inject constructor(
             if (firebaseAuth.currentUser == null) {
                 firebaseAuth.signInAnonymously().await()
             }
+            val currentUid = firebaseAuth.currentUser?.uid?.takeIf { it.isNotBlank() }
+                ?: return@withContext false
 
             val docRef = firestore.collection(COLLECTION_TRENDING).document(mediaId)
             firestore.runTransaction { transaction ->
@@ -230,6 +273,8 @@ class TrendingMediaRepository @Inject constructor(
                         "title" to cleanTitle,
                         "poster_path" to cleanPoster,
                         "views_count" to 1,
+                        "unique_viewers_count" to 1,
+                        "viewer_uids" to listOf(currentUid),
                         "last_watched_at" to FieldValue.serverTimestamp()
                     )
                     transaction.set(docRef, createPayload)
@@ -239,24 +284,44 @@ class TrendingMediaRepository @Inject constructor(
                         is Number -> rawTs.toLong()
                         else -> 0L
                     }
-                    val nextCountValue: Any = if (isWithinWeeklyWindow(existingLastWatchedMs, nowMs)) {
-                        FieldValue.increment(1)
-                    } else {
-                        1
-                    }
-                    transaction.update(
-                        docRef,
-                        mapOf(
-                            "views_count" to nextCountValue,
-                            "last_watched_at" to FieldValue.serverTimestamp()
+                    if (isWithinWeeklyWindow(existingLastWatchedMs, nowMs)) {
+                        @Suppress("UNCHECKED_CAST")
+                        val existingUids = (snapshot.get("viewer_uids") as? List<*>)
+                            ?.mapNotNull { it as? String }
+                            ?.filter { it.isNotBlank() }
+                            .orEmpty()
+                        val updatedUids = if (currentUid !in existingUids && existingUids.size < MAX_TRACKED_VIEWER_UIDS) {
+                            existingUids + currentUid
+                        } else {
+                            existingUids
+                        }
+                        transaction.update(
+                            docRef,
+                            mapOf(
+                                "views_count" to FieldValue.increment(1),
+                                "unique_viewers_count" to updatedUids.size,
+                                "viewer_uids" to updatedUids,
+                                "last_watched_at" to FieldValue.serverTimestamp()
+                            )
                         )
-                    )
+                    } else {
+                        // Inactive for 7+ days -> reset weekly counters and distinct viewer set
+                        transaction.update(
+                            docRef,
+                            mapOf(
+                                "views_count" to 1,
+                                "unique_viewers_count" to 1,
+                                "viewer_uids" to listOf(currentUid),
+                                "last_watched_at" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
                 }
             }.await()
 
             markWatchViewLogged(mediaId, nowMs)
             invalidateMemoryCache()
-            Log.i(TAG, "Recorded weekly trending watch view for $mediaId ('$cleanTitle')")
+            Log.i(TAG, "Recorded weekly trending watch view for $mediaId ('$cleanTitle', uid=${currentUid.take(6)}…)")
             true
         } catch (ce: CancellationException) {
             throw ce
@@ -276,7 +341,9 @@ class TrendingMediaRepository @Inject constructor(
             val nowMs = System.currentTimeMillis()
             val existing = cachedWeeklyRawItems
             if (!forceRefresh && existing != null && (nowMs - cachedWeeklyFetchedAtMs) < MEMORY_CACHE_TTL_MS) {
-                return@withContext existing.filter { isWithinWeeklyWindow(it.lastWatchedAtMs, nowMs) }
+                return@withContext existing.filter {
+                    qualifiesAsTrending(it.uniqueViewersCount, it.lastWatchedAtMs, nowMs)
+                }
             }
 
             val cutoffTimestamp = Timestamp(Date(nowMs - WEEKLY_ACTIVE_WINDOW_MS))
@@ -308,12 +375,17 @@ class TrendingMediaRepository @Inject constructor(
                     }
                     val posterPath = doc.getString("poster_path").orEmpty()
                     val viewsCount = doc.getLong("views_count") ?: 0L
+                    val viewerUidsSize = (doc.get("viewer_uids") as? List<*>)?.size ?: 0
+                    val uniqueViewers = maxOf(
+                        (doc.getLong("unique_viewers_count") ?: 0L).toInt(),
+                        viewerUidsSize
+                    )
                     val lastWatchedMs = when (val rawTs = doc.get("last_watched_at")) {
                         is Timestamp -> rawTs.toDate().time
                         is Number -> rawTs.toLong()
                         else -> 0L
                     }
-                    if (!isWithinWeeklyWindow(lastWatchedMs, nowMs)) {
+                    if (!qualifiesAsTrending(uniqueViewers, lastWatchedMs, nowMs)) {
                         return@mapNotNull null
                     }
                     TrendingMediaItem(
@@ -323,10 +395,12 @@ class TrendingMediaRepository @Inject constructor(
                         title = title,
                         posterPath = posterPath,
                         viewsCount = viewsCount,
-                        lastWatchedAtMs = lastWatchedMs
+                        lastWatchedAtMs = lastWatchedMs,
+                        uniqueViewersCount = uniqueViewers
                     )
                 }.sortedWith(
-                    compareByDescending<TrendingMediaItem> { it.viewsCount }
+                    compareByDescending<TrendingMediaItem> { it.uniqueViewersCount }
+                        .thenByDescending { it.viewsCount }
                         .thenByDescending { it.lastWatchedAtMs }
                 )
             } catch (ce: CancellationException) {
@@ -356,12 +430,12 @@ class TrendingMediaRepository @Inject constructor(
 
     /**
      * Returns weekly trending Movies resolved directly to local [Movie] entities
-     * for the Movies page row (ordered by weekly views descending).
+     * paired with their view counts for the Movies page row.
      */
     suspend fun getTopTrendingLocalMovies(
         limit: Int = 20,
         forceRefresh: Boolean = false
-    ): List<Movie> = withContext(Dispatchers.IO) {
+    ): List<LocalTrendingMedia<Movie>> = withContext(Dispatchers.IO) {
         val movieItems = fetchActiveWeeklyRawItems(forceRefresh = forceRefresh)
             .filter { it.isMovie }
         if (movieItems.isEmpty()) return@withContext emptyList()
@@ -376,12 +450,12 @@ class TrendingMediaRepository @Inject constructor(
 
     /**
      * Returns weekly trending Series resolved directly to local [Series] entities
-     * for the Series page row (ordered by weekly views descending).
+     * paired with their view counts for the Series page row.
      */
     suspend fun getTopTrendingLocalSeries(
         limit: Int = 20,
         forceRefresh: Boolean = false
-    ): List<Series> = withContext(Dispatchers.IO) {
+    ): List<LocalTrendingMedia<Series>> = withContext(Dispatchers.IO) {
         val seriesItems = fetchActiveWeeklyRawItems(forceRefresh = forceRefresh)
             .filter { !it.isMovie }
         if (seriesItems.isEmpty()) return@withContext emptyList()
@@ -396,12 +470,12 @@ class TrendingMediaRepository @Inject constructor(
 
     /**
      * Returns combined weekly trending Movies & Series resolved to local [Movie] / [Series]
-     * entities for the Home screen quick-access row (ordered by weekly views descending).
+     * entities paired with their view counts for the Home screen quick-access row.
      */
     suspend fun getTopTrendingLocalHomeItems(
         limit: Int = 20,
         forceRefresh: Boolean = false
-    ): List<Any> = withContext(Dispatchers.IO) {
+    ): List<LocalTrendingMedia<Any>> = withContext(Dispatchers.IO) {
         val items = fetchActiveWeeklyRawItems(forceRefresh = forceRefresh)
         if (items.isEmpty()) return@withContext emptyList()
 

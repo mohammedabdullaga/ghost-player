@@ -441,10 +441,12 @@ fun TvMovieScreen(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(start = 54.dp, end = 54.dp)
                         ) {
-                            itemsIndexed(trendingMovies, key = { _, m -> "tv_trend_movie_${m.id}" }) { _, movie ->
+                            itemsIndexed(trendingMovies, key = { _, entry -> "tv_trend_movie_${entry.media.id}" }) { _, entry ->
+                                val movie = entry.media
                                 MoviePosterCard(
                                     movie = movie,
-                                    onClick = { onMovieClick(movie) }
+                                    onClick = { onMovieClick(movie) },
+                                    trendingViewsCount = entry.viewsCount
                                 )
                             }
                         }
@@ -1155,7 +1157,8 @@ private fun TvContentRowSection(
 @Composable
 private fun MoviePosterCard(
     movie: Movie,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trendingViewsCount: Long? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -1242,6 +1245,26 @@ private fun MoviePosterCard(
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            // Trending Fire Counter Badge (Bottom-Start)
+            if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color(0xDD1A1108),
+                    border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = "🔥 $trendingViewsCount",
+                        color = Color(0xFFFFCA28),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }

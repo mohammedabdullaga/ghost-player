@@ -37,9 +37,11 @@ rules_version = '2';
 //    - type: string ("movie" or "tv", immutable after creation)
 //    - title: string (1..200 chars, immutable after creation)
 //    - poster_path: string (0..500 chars, immutable after creation)
-//    - views_count: int (starts at 1 on create; strictly increments by +1 on update)
+//    - views_count: int (starts at 1; increments by +1 on active update; resets to 1 after 7d)
+//    - unique_viewers_count: int (number of distinct viewers in the weekly window; >= 3 required to show)
+//    - viewer_uids: list<string> (distinct anonymous auth UIDs up to 200; prevents same user counting twice)
 //    - last_watched_at: timestamp (must equal request.time)
-//    Access: Public read; authenticated controlled create / +1 increment only;
+//    Access: Public get & bounded list (<= 100); authenticated controlled create / update only;
 //            no client deletes.
 // ============================================================================
 
@@ -187,6 +189,8 @@ service cloud.firestore {
                'title',
                'poster_path',
                'views_count',
+               'unique_viewers_count',
+               'viewer_uids',
                'last_watched_at'
              ])
           && data.keys().hasAll([
@@ -195,6 +199,8 @@ service cloud.firestore {
                'title',
                'poster_path',
                'views_count',
+               'unique_viewers_count',
+               'viewer_uids',
                'last_watched_at'
              ])
           && data.tmdb_id is int
@@ -210,6 +216,10 @@ service cloud.firestore {
           && data.poster_path.size() <= 500
           && data.views_count is int
           && data.views_count == 1
+          && data.unique_viewers_count is int
+          && data.unique_viewers_count == 1
+          && data.viewer_uids is list
+          && data.viewer_uids == [request.auth.uid]
           && data.last_watched_at is timestamp
           && data.last_watched_at == request.time;
     }
@@ -219,20 +229,59 @@ service cloud.firestore {
           || request.time >= existing.last_watched_at + duration.value(7, 'd');
     }
 
+    function isValidActiveViewerUpdate(existing, incoming) {
+      let existingUids = (existing.keys().hasAny(['viewer_uids']) && existing.viewer_uids is list)
+          ? existing.viewer_uids
+          : [];
+      let isNewViewer = !(request.auth.uid in existingUids);
+      return incoming.viewer_uids is list
+          && incoming.unique_viewers_count is int
+          && (
+               // Case 1: New distinct viewer and under 200-UID cap -> appends ONLY request.auth.uid
+               (isNewViewer
+                && existingUids.size() < 200
+                && incoming.viewer_uids.size() == existingUids.size() + 1
+                && incoming.viewer_uids.hasAll(existingUids)
+                && request.auth.uid in incoming.viewer_uids
+                && incoming.unique_viewers_count == existingUids.size() + 1)
+               // Case 2: Same viewer returning -> cannot inflate unique_viewers_count or viewer_uids
+               || (!isNewViewer
+                   && incoming.viewer_uids == existingUids
+                   && incoming.unique_viewers_count == existingUids.size())
+               // Case 3: Already at 200+ distinct viewers -> keep list capped, preserve unique count
+               || (isNewViewer
+                   && existingUids.size() >= 200
+                   && incoming.viewer_uids == existingUids
+                   && incoming.unique_viewers_count == existingUids.size())
+             );
+    }
+
     function isValidTrendingMediaUpdate(existing, incoming) {
-      return incoming.diff(existing).affectedKeys().hasOnly(['views_count', 'last_watched_at'])
+      return incoming.diff(existing).affectedKeys().hasOnly([
+               'views_count',
+               'unique_viewers_count',
+               'viewer_uids',
+               'last_watched_at'
+             ])
           && incoming.tmdb_id == existing.tmdb_id
           && incoming.type == existing.type
           && incoming.title == existing.title
           && incoming.poster_path == existing.poster_path
           && existing.views_count is int
           && incoming.views_count is int
-          && (
-               (!isTrendingDocStaleWeekly(existing) && incoming.views_count == existing.views_count + 1)
-               || (isTrendingDocStaleWeekly(existing) && incoming.views_count == 1)
-             )
           && incoming.last_watched_at is timestamp
-          && incoming.last_watched_at == request.time;
+          && incoming.last_watched_at == request.time
+          && (
+               (!isTrendingDocStaleWeekly(existing)
+                && incoming.views_count == existing.views_count + 1
+                && isValidActiveViewerUpdate(existing, incoming))
+               || (isTrendingDocStaleWeekly(existing)
+                   && incoming.views_count == 1
+                   && incoming.unique_viewers_count is int
+                   && incoming.unique_viewers_count == 1
+                   && incoming.viewer_uids is list
+                   && incoming.viewer_uids == [request.auth.uid])
+             );
     }
 
     // Sports Radar daily fixtures cache: public single-doc get, authenticated write-through

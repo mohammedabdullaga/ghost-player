@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
@@ -110,8 +111,8 @@ class MovieViewModel @Inject constructor(
     private val _continueWatchingMovies = MutableStateFlow<List<PlaybackHistory>>(emptyList())
     val continueWatchingMovies: StateFlow<List<PlaybackHistory>> = _continueWatchingMovies.asStateFlow()
 
-    private val _trendingOnAppMovies = MutableStateFlow<List<Movie>>(emptyList())
-    val trendingOnAppMovies: StateFlow<List<Movie>> = _trendingOnAppMovies.asStateFlow()
+    private val _trendingOnAppMovies = MutableStateFlow<List<LocalTrendingMedia<Movie>>>(emptyList())
+    val trendingOnAppMovies: StateFlow<List<LocalTrendingMedia<Movie>>> = _trendingOnAppMovies.asStateFlow()
 
     private var shelvesJob: Job? = null
     private var trendingMoviesJob: Job? = null
@@ -142,7 +143,7 @@ class MovieViewModel @Inject constructor(
                 forceRefresh = forceRefresh
             )
             _trendingOnAppMovies.value = if (hideNonAr) {
-                movies.filter { shouldShowByContentFilter(it.name, true) }
+                movies.filter { shouldShowByContentFilter(it.media.name, true) }
             } else {
                 movies
             }

@@ -3,6 +3,7 @@ package com.eliteprime.app.ui.screens.dashboard
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.LocalTrendingMedia
 
 data class HomeCategoryRow(
     val categoryId: String,
@@ -24,7 +25,7 @@ data class DashboardUiState(
     val continueWatching: List<PlaybackHistory> = emptyList(),
     val trendingMovies: List<TrendingItem<Movie>> = emptyList(),
     val trendingSeries: List<TrendingItem<Series>> = emptyList(),
-    val appTrendingItems: List<Any> = emptyList(), // Weekly top trending Movies & Series on the app (Firestore)
+    val appTrendingItems: List<LocalTrendingMedia<Any>> = emptyList(), // Weekly top trending Movies & Series on the app (Firestore)
     val recentlyAdded: List<Any> = emptyList(),
     val categoryRows: List<HomeCategoryRow> = emptyList()
 )

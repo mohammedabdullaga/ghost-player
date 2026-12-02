@@ -517,7 +517,8 @@ private fun MobileMovieScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
-                        itemsIndexed(trendingMovies, key = { _, m -> "trend_movie_${m.id}" }) { _, movie ->
+                        itemsIndexed(trendingMovies, key = { _, entry -> "trend_movie_${entry.media.id}" }) { _, entry ->
+                            val movie = entry.media
                             val rating = if (movie.rating > 0) String.format("%.1f", movie.rating) else null
                             MobilePosterCardWithTag(
                                 title = movie.name,
@@ -526,7 +527,8 @@ private fun MobileMovieScreenContent(
                                 year = movie.releaseDate?.take(4),
                                 onClick = { onMovieClick(movie) },
                                 isFavorite = movie.isFavorite,
-                                onToggleFavorite = { viewModel.toggleFavorite(movie) }
+                                onToggleFavorite = { viewModel.toggleFavorite(movie) },
+                                trendingViewsCount = entry.viewsCount
                             )
                         }
                     }
@@ -899,7 +901,8 @@ fun MobilePosterCardWithTag(
     modifier: Modifier = Modifier,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    trendingViewsCount: Long? = null
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -981,6 +984,26 @@ fun MobilePosterCardWithTag(
                             contentDescription = "Favorite",
                             tint = Color.White,
                             modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
+
+                // Trending Fire Counter Badge (Bottom-Start)
+                if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xDD1A1108),
+                        border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(4.dp)
+                    ) {
+                        Text(
+                            text = "🔥 $trendingViewsCount",
+                            color = Color(0xFFFFCA28),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }

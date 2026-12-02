@@ -142,10 +142,10 @@ class DashboardViewModel @Inject constructor(
                 forceRefresh = forceRefresh
             )
             val filtered = if (hideNonAr) {
-                resolved.filter { item ->
-                    when (item) {
-                        is Movie -> shouldShowByContentFilter(item.name, true)
-                        is Series -> shouldShowByContentFilter(item.name, true)
+                resolved.filter { entry ->
+                    when (val media = entry.media) {
+                        is Movie -> shouldShowByContentFilter(media.name, true)
+                        is Series -> shouldShowByContentFilter(media.name, true)
                         else -> true
                     }
                 }
