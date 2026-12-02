@@ -145,6 +145,7 @@ fun TvMovieScreen(
     onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -195,6 +196,7 @@ fun TvMovieScreen(
     }
 
     val recentlyAdded by viewModel.recentlyAddedMovies.collectAsState()
+    val trendingMovies by viewModel.trendingOnAppMovies.collectAsState()
     val topRated by viewModel.topRatedMovies.collectAsState()
     val categoryRows by viewModel.movieCategoryRows.collectAsState()
     val movieCategories by viewModel.movieCategories.collectAsState()
@@ -335,6 +337,7 @@ fun TvMovieScreen(
                         when (tab) {
                             TvNavTab.HOME -> onNavigateToHome()
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.RADAR -> onNavigateToRadar()
                             TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                             TvNavTab.MOVIES -> {}
                             TvNavTab.SERIES -> onNavigateToSeries()
@@ -426,6 +429,26 @@ fun TvMovieScreen(
                         onCategoryClick = onCategoryClick,
                         onShowAllClick = { showCategoriesPopup = true }
                     )
+                }
+            }
+
+            if (trendingMovies.isNotEmpty()) {
+                item(key = "tv_trending_movies_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.trending_row_movies_title)
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp)
+                        ) {
+                            itemsIndexed(trendingMovies, key = { _, m -> "tv_trend_movie_${m.id}" }) { _, movie ->
+                                MoviePosterCard(
+                                    movie = movie,
+                                    onClick = { onMovieClick(movie) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

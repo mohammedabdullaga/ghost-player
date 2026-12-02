@@ -24,6 +24,7 @@ data class DashboardUiState(
     val continueWatching: List<PlaybackHistory> = emptyList(),
     val trendingMovies: List<TrendingItem<Movie>> = emptyList(),
     val trendingSeries: List<TrendingItem<Series>> = emptyList(),
+    val appTrendingItems: List<Any> = emptyList(), // Weekly top trending Movies & Series on the app (Firestore)
     val recentlyAdded: List<Any> = emptyList(),
     val categoryRows: List<HomeCategoryRow> = emptyList()
 )

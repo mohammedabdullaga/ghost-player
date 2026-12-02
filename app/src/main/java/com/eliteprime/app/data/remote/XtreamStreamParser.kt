@@ -169,6 +169,9 @@ class XtreamStreamParser @Inject constructor(
                             newMovie.watchProgress = old.watchProgress
                             newMovie.totalDuration = old.totalDuration
                             newMovie.lastWatchedAt = old.lastWatchedAt
+                            if (newMovie.tmdbId == 0L && old.tmdbId > 0L) {
+                                newMovie.tmdbId = old.tmdbId
+                            }
                         }
                     }
                     movieBox.put(batch)
@@ -194,8 +197,12 @@ class XtreamStreamParser @Inject constructor(
 
                 try {
                     if (element.isJsonObject) {
-                        val movie: Movie? = gson.fromJson(element, Movie::class.java)
+                        val jsonObj = element.asJsonObject
+                        val movie: Movie? = gson.fromJson(jsonObj, Movie::class.java)
                         if (movie != null && movie.id != 0L) {
+                            if (movie.tmdbId == 0L) {
+                                movie.tmdbId = extractTmdbId(jsonObj)
+                            }
                             movie.order = count
                             if (categoryId == null || movie.remoteCategoryId == categoryId) {
                                 batch.add(movie)
@@ -259,6 +266,9 @@ class XtreamStreamParser @Inject constructor(
                         newSeries.isFavorite = isFav
                         existingMap[newSeries.id]?.let { old ->
                             newSeries.lastWatchedAt = old.lastWatchedAt
+                            if (newSeries.tmdbId == 0L && old.tmdbId > 0L) {
+                                newSeries.tmdbId = old.tmdbId
+                            }
                         }
                     }
                     seriesBox.put(batch)
@@ -284,8 +294,12 @@ class XtreamStreamParser @Inject constructor(
 
                 try {
                     if (element.isJsonObject) {
-                        val series: Series? = gson.fromJson(element, Series::class.java)
+                        val jsonObj = element.asJsonObject
+                        val series: Series? = gson.fromJson(jsonObj, Series::class.java)
                         if (series != null && series.id != 0L) {
+                            if (series.tmdbId == 0L) {
+                                series.tmdbId = extractTmdbId(jsonObj)
+                            }
                             series.order = count
                             if (categoryId == null || series.remoteCategoryId == categoryId) {
                                 batch.add(series)
@@ -318,5 +332,14 @@ class XtreamStreamParser @Inject constructor(
             try { reader.close() } catch (_: Exception) {}
             trace.stop()
         }
+    }
+
+    private fun extractTmdbId(obj: com.google.gson.JsonObject): Long {
+        val raw = obj.get("tmdb_id") ?: obj.get("tmdb") ?: return 0L
+        if (raw.isJsonNull || !raw.isJsonPrimitive) return 0L
+        return runCatching {
+            val str = raw.asString.trim()
+            str.toLongOrNull() ?: str.toDoubleOrNull()?.toLong() ?: 0L
+        }.getOrDefault(0L).coerceAtLeast(0L)
     }
 }

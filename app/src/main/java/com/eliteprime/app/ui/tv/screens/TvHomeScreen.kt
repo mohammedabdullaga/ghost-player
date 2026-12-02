@@ -346,6 +346,7 @@ private fun Any.toHeroDetails(): TvHeroDetails? {
 @Composable
 fun TvHomeScreen(
     onNavigateToLive: () -> Unit = {},
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
@@ -538,6 +539,7 @@ fun TvHomeScreen(
                         when (tab) {
                             TvNavTab.HOME -> {}
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.RADAR -> onNavigateToRadar()
                             TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                             TvNavTab.MOVIES -> onNavigateToMovies()
                             TvNavTab.SERIES -> onNavigateToSeries()
@@ -639,6 +641,40 @@ fun TvHomeScreen(
                         }
                     }
                 } ?: Spacer(modifier = Modifier.height(160.dp))
+            }
+
+            if (uiState.appTrendingItems.isNotEmpty()) {
+                item(key = "tv_home_app_trending_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.trending_row_home_title)
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(horizontal = 44.dp)
+                        ) {
+                            itemsIndexed(
+                                uiState.appTrendingItems,
+                                key = { idx, item ->
+                                    when (item) {
+                                        is Movie -> "tv_trend_m_${item.id}"
+                                        is Series -> "tv_trend_s_${item.id}"
+                                        else -> "tv_trend_$idx"
+                                    }
+                                }
+                            ) { _, item ->
+                                MoviePosterCard(
+                                    item = item,
+                                    onClick = {
+                                        when (item) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (uiState.recentlyAdded.isNotEmpty()) {

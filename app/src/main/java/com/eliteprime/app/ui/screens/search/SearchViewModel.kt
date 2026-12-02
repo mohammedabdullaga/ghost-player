@@ -35,6 +35,7 @@ class SearchViewModel @Inject constructor(
     val query: StateFlow<String> = _query.asStateFlow()
 
     private var searchJob: Job? = null
+    private var hasAppliedInitialSearch: Boolean = false
 
     init {
         preferenceRepository.hideNonArContent
@@ -46,6 +47,24 @@ class SearchViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
+    }
+
+    fun applyInitialSearch(initialQuery: String?, initialFilter: SearchResultFilter) {
+        if (hasAppliedInitialSearch) return
+        val clean = initialQuery?.trim().orEmpty()
+        if (clean.isEmpty() && initialFilter == SearchResultFilter.ALL) return
+        hasAppliedInitialSearch = true
+
+        _uiState.value = _uiState.value.copy(
+            activeFilter = initialFilter,
+            query = clean
+        )
+        if (clean.isNotEmpty()) {
+            _query.value = clean
+            if (clean.length >= 2) {
+                executeSearch(clean, debounce = false)
+            }
+        }
     }
 
     fun onQueryChange(query: String) {

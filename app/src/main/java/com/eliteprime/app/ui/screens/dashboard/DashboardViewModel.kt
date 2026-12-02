@@ -8,6 +8,7 @@ import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.remote.TmdbGenreResponse
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.DownloadStatus
 import com.eliteprime.app.domain.repository.DownloadManager
@@ -40,7 +41,8 @@ class DashboardViewModel @Inject constructor(
     private val tmdbApiService: TmdbApiService,
     private val configRepository: ConfigRepository,
     private val preferenceRepository: PreferenceRepository,
-    private val xtreamRepository: XtreamRepository
+    private val xtreamRepository: XtreamRepository,
+    private val trendingMediaRepository: TrendingMediaRepository
 ) : ViewModel() {
 
     private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
@@ -58,6 +60,7 @@ class DashboardViewModel @Inject constructor(
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private var homeSwimlanesJob: Job? = null
+    private var appTrendingJob: Job? = null
 
     fun syncCatalog(onComplete: (Boolean) -> Unit = {}) {
         if (_isSyncing.value) return
@@ -67,6 +70,7 @@ class DashboardViewModel @Inject constructor(
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
                 preferenceRepository.setLastSyncTimestamp(System.currentTimeMillis())
+                loadAppTrending(forceRefresh = true)
                 onComplete(true)
             } catch (e: Exception) {
                 Log.e("DashboardVM", "Manual sync failed", e)
@@ -84,8 +88,9 @@ class DashboardViewModel @Inject constructor(
         // Always load trending — TMDB API call is lightweight
         loadTrendingFromCache()
 
-        // Load dynamic home swimlanes (Recently Added & Xtream API Categories)
+        // Load dynamic home swimlanes (Recently Added & Xtream API Categories) + Weekly App Trending
         loadHomeSwimlanes()
+        loadAppTrending()
         observeCategoryChanges()
 
         // Background Silent Sync check (every 12 hours) - Delayed to prevent launch frame drops
@@ -121,8 +126,34 @@ class DashboardViewModel @Inject constructor(
         // Reload home swimlanes when Content Filter (hideNonArContent) changes
         preferenceRepository.hideNonArContent
             .drop(1)
-            .onEach { loadHomeSwimlanes() }
+            .onEach {
+                loadHomeSwimlanes()
+                loadAppTrending()
+            }
             .launchIn(viewModelScope)
+    }
+
+    fun loadAppTrending(forceRefresh: Boolean = false) {
+        appTrendingJob?.cancel()
+        appTrendingJob = viewModelScope.launch(Dispatchers.IO) {
+            val hideNonAr = preferenceRepository.hideNonArContent.value
+            val resolved = trendingMediaRepository.getTopTrendingLocalHomeItems(
+                limit = 20,
+                forceRefresh = forceRefresh
+            )
+            val filtered = if (hideNonAr) {
+                resolved.filter { item ->
+                    when (item) {
+                        is Movie -> shouldShowByContentFilter(item.name, true)
+                        is Series -> shouldShowByContentFilter(item.name, true)
+                        else -> true
+                    }
+                }
+            } else {
+                resolved
+            }
+            _uiState.update { it.copy(appTrendingItems = filtered) }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -189,7 +220,10 @@ class DashboardViewModel @Inject constructor(
             awaitClose { subscription.cancel() }
         }
             .conflate()
-            .onEach { loadHomeSwimlanes() }
+            .onEach {
+                loadHomeSwimlanes()
+                loadAppTrending()
+            }
             .launchIn(viewModelScope)
     }
 

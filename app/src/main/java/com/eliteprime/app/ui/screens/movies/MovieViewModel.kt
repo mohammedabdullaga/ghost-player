@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.player.GlobalPlayerState
@@ -43,7 +44,8 @@ class MovieViewModel @Inject constructor(
     val globalPlayerState: GlobalPlayerState,
     private val savedHandle: SavedStateHandle,
     private val xtreamRepository: XtreamRepository,
-    private val preferenceRepository: PreferenceRepository
+    private val preferenceRepository: PreferenceRepository,
+    private val trendingMediaRepository: TrendingMediaRepository
 ) : AndroidViewModel(application) {
 
     private val _isSyncing = MutableStateFlow(false)
@@ -56,6 +58,7 @@ class MovieViewModel @Inject constructor(
             try {
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
+                loadTrendingMovies(forceRefresh = true)
                 onComplete(true)
             } catch (e: Exception) {
                 Log.e("MovieVM", "Sync failed", e)
@@ -107,10 +110,15 @@ class MovieViewModel @Inject constructor(
     private val _continueWatchingMovies = MutableStateFlow<List<PlaybackHistory>>(emptyList())
     val continueWatchingMovies: StateFlow<List<PlaybackHistory>> = _continueWatchingMovies.asStateFlow()
 
+    private val _trendingOnAppMovies = MutableStateFlow<List<Movie>>(emptyList())
+    val trendingOnAppMovies: StateFlow<List<Movie>> = _trendingOnAppMovies.asStateFlow()
+
     private var shelvesJob: Job? = null
+    private var trendingMoviesJob: Job? = null
 
     init {
         loadMovieShelves()
+        loadTrendingMovies()
         observeCategoryChanges()
         observeMovieHistory()
 
@@ -120,8 +128,25 @@ class MovieViewModel @Inject constructor(
                 loadedCountIds.clear()
                 _categoryCounts.value = emptyMap()
                 loadMovieShelves(forceRefresh = true)
+                loadTrendingMovies()
             }
             .launchIn(viewModelScope)
+    }
+
+    fun loadTrendingMovies(forceRefresh: Boolean = false) {
+        trendingMoviesJob?.cancel()
+        trendingMoviesJob = viewModelScope.launch(Dispatchers.IO) {
+            val hideNonAr = preferenceRepository.hideNonArContent.value
+            val movies = trendingMediaRepository.getTopTrendingLocalMovies(
+                limit = 20,
+                forceRefresh = forceRefresh
+            )
+            _trendingOnAppMovies.value = if (hideNonAr) {
+                movies.filter { shouldShowByContentFilter(it.name, true) }
+            } else {
+                movies
+            }
+        }
     }
 
     private fun observeCategoryChanges() {
@@ -131,7 +156,10 @@ class MovieViewModel @Inject constructor(
             awaitClose { subscription.cancel() }
         }
             .conflate()
-            .onEach { loadMovieShelves(forceRefresh = true) }
+            .onEach {
+                loadMovieShelves(forceRefresh = true)
+                loadTrendingMovies()
+            }
             .launchIn(viewModelScope)
     }
 

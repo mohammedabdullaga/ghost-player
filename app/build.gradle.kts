@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android) // ADDED: Core Kotlin plugin
@@ -11,6 +13,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization") version "2.2.0"
 }
 
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val theSportsDbApiKey: String = (localProps.getProperty("THESPORTSDB_API_KEY") ?: "").trim()
+
 android {
     namespace = "com.eliteprime.app"
     compileSdk = 37
@@ -23,6 +31,8 @@ android {
         versionName = "3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "THESPORTSDB_API_KEY", "\"$theSportsDbApiKey\"")
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -87,6 +97,8 @@ dependencies {
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.perf)
     implementation(libs.firebase.config)
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.auth)
 
     // Core
     implementation(libs.androidx.core.ktx)

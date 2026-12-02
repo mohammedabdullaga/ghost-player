@@ -38,6 +38,7 @@ import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlaybackState
+import com.eliteprime.app.player.intro.ActiveSkipOverlay
 import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
@@ -68,6 +69,8 @@ fun PlayerScreen(
     val hasPreviousEpisode by viewModel.hasPreviousEpisode.collectAsStateWithLifecycle()
     val nextEpisode by viewModel.nextEpisode.collectAsStateWithLifecycle()
     val autoNextCountdownSec by viewModel.autoNextCountdownSec.collectAsStateWithLifecycle()
+    val activeSkipOverlay by viewModel.activeSkipOverlay.collectAsStateWithLifecycle()
+    val skipOverlayCountdownSec by viewModel.skipOverlayCountdownSec.collectAsStateWithLifecycle()
     val seekAccumulator by viewModel.seekAccumulator.collectAsStateWithLifecycle()
     val preventStandby by viewModel.preventStandby.collectAsStateWithLifecycle()
     val channelLogoUrl by viewModel.channelLogoUrl.collectAsStateWithLifecycle()
@@ -132,20 +135,29 @@ fun PlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     val isAutoNextOverlayVisible = viewModel.type == "series" && autoNextCountdownSec != null && nextEpisode != null && !resumePrompt.show
+    val isSkipActionOverlayVisible = activeSkipOverlay != null && !isAutoNextOverlayVisible && !resumePrompt.show
     val isAnyDialogOpen = showAudioDialog || showSubtitleDialog || showTimeshiftWelcomeStudio || showAudioSyncDialog
     val autoNextPlayFocusRequester = remember { FocusRequester() }
+    val skipActionFocusRequester = remember { FocusRequester() }
 
     // Auto-focus logic for TV (only when no dialog or overlay is open)
-    LaunchedEffect(showControls, resumePrompt.show, isAnyDialogOpen, isAutoNextOverlayVisible) {
+    LaunchedEffect(
+        showControls,
+        resumePrompt.show,
+        isAnyDialogOpen,
+        isAutoNextOverlayVisible,
+        isSkipActionOverlayVisible,
+        activeSkipOverlay?.segmentId
+    ) {
         if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen) {
             delay(100) // Ensure UI has settled
             try {
-                if (isAutoNextOverlayVisible) {
-                    autoNextPlayFocusRequester.requestFocus()
-                } else {
-                    trapFocusRequester.requestFocus()
+                when {
+                    isAutoNextOverlayVisible -> autoNextPlayFocusRequester.requestFocus()
+                    isSkipActionOverlayVisible -> skipActionFocusRequester.requestFocus()
+                    else -> trapFocusRequester.requestFocus()
                 }
-            } catch (e: Exception) {}
+            } catch (_: Exception) {}
         }
     }
 
@@ -195,6 +207,8 @@ fun PlayerScreen(
     BackHandler {
         if (isAutoNextOverlayVisible) {
             viewModel.cancelAutoNextEpisode()
+        } else if (isSkipActionOverlayVisible && isTv && !showControls) {
+            viewModel.dismissActiveSkipOverlay()
         } else if (!isTv) {
             exitPlayer()
         } else if (showControls) {
@@ -242,7 +256,7 @@ fun PlayerScreen(
 
         // 1. Background Key Trap (TV only, when UI and dialogs are hidden)
         // D-pad Left/Right: seek, Center: show controls, Up/Down/CH+/CH-: channel switch for live
-        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen && !isAutoNextOverlayVisible) {
+        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen && !isAutoNextOverlayVisible && !isSkipActionOverlayVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -433,6 +447,37 @@ fun PlayerScreen(
                 )
             }
 
+            // TheIntroDB v4 Skip Action Overlay (Skip Intro / Skip Recap / Skip Credits / Movie Back-Exit)
+            val currentSkipOverlay = activeSkipOverlay
+            AnimatedVisibility(
+                visible = isSkipActionOverlayVisible && currentSkipOverlay != null,
+                enter = fadeIn() + slideInHorizontally(initialOffsetX = { it / 2 }),
+                exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it / 2 }),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 28.dp, bottom = if (showControls) 114.dp else 32.dp)
+            ) {
+                if (currentSkipOverlay != null) {
+                    SkipSegmentActionButton(
+                        overlay = currentSkipOverlay,
+                        onClick = {
+                            if (currentSkipOverlay is ActiveSkipOverlay.MovieEndExit) {
+                                viewModel.performActiveSkipAction()
+                                exitPlayer()
+                            } else {
+                                viewModel.performActiveSkipAction()
+                            }
+                        },
+                        focusRequester = skipActionFocusRequester,
+                        countdownSec = skipOverlayCountdownSec,
+                        onDismiss = { viewModel.dismissActiveSkipOverlay() },
+                        onDpadLeft = { viewModel.accumulateSeek(-10) },
+                        onDpadRight = { viewModel.accumulateSeek(10) },
+                        onDpadUpOrDown = { viewModel.toggleControls() }
+                    )
+                }
+            }
+
             // Auto Next Episode Countdown Card (Series VOD)
             val upcomingEp = nextEpisode
             val countdown = autoNextCountdownSec
@@ -442,88 +487,85 @@ fun PlayerScreen(
                 exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it / 2 }),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 28.dp, bottom = if (showControls) 110.dp else 32.dp)
+                    .padding(end = 28.dp, bottom = if (showControls) 114.dp else 32.dp)
             ) {
                 if (upcomingEp != null && countdown != null) {
                     val episodeBadge = if (upcomingEp.seasonNumber > 0 || upcomingEp.episodeNumber > 0) {
                         java.lang.String.format(java.util.Locale.US, "S%02dE%02d • ", upcomingEp.seasonNumber.coerceAtLeast(1), upcomingEp.episodeNumber.coerceAtLeast(1))
                     } else ""
-                    Surface(
-                        color = Color(0xE610141D),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.6f)),
-                        shadowElevation = 12.dp,
-                        modifier = Modifier.widthIn(min = 280.dp, max = 380.dp)
+                    AutoNextEpisodeOverlayCard(
+                        episodeTitle = upcomingEp.title,
+                        episodeBadge = episodeBadge,
+                        countdownSec = countdown,
+                        playNowFocusRequester = autoNextPlayFocusRequester,
+                        onPlayNow = { viewModel.playNextEpisode() },
+                        onCancel = { viewModel.cancelAutoNextEpisode() }
+                    )
+                }
+            }
+
+            // Non-intrusive Foreign Sports Channel -> Auto Arabic Commentary Sync prompt
+            val showForeignCommentaryBanner by viewModel.showForeignCommentaryBanner.collectAsState()
+            AnimatedVisibility(
+                visible = showForeignCommentaryBanner && viewModel.type == "live" && !showAudioSyncDialog,
+                enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 24.dp, start = 20.dp, end = 20.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xEB0F141F),
+                    border = BorderStroke(1.2.dp, Color(0xAAFFB300)),
+                    tonalElevation = 10.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Icon(
+                            imageVector = Icons.Default.Audiotrack,
+                            contentDescription = null,
+                            tint = Color(0xFFFFB300),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.player_foreign_commentary_prompt),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Button(
+                            onClick = {
+                                viewModel.dismissForeignCommentaryBanner()
+                                showAudioSyncDialog = true
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFFB300),
+                                contentColor = Color(0xFF0B0E14)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipNext,
-                                    contentDescription = null,
-                                    tint = Color(0xFF00E5FF),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.player_next_episode_in, countdown),
-                                    color = Color(0xFF00E5FF),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                             Text(
-                                text = "$episodeBadge${upcomingEp.title}",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2
+                                text = stringResource(R.string.player_foreign_commentary_enable),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    onClick = { viewModel.playNextEpisode() },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF00E5FF),
-                                        contentColor = Color.Black
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .focusRequester(autoNextPlayFocusRequester)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(R.string.action_play_now),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = { viewModel.cancelAutoNextEpisode() },
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.generic_cancel),
-                                        fontSize = 13.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissForeignCommentaryBanner() },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.generic_close),
+                                tint = Color(0xFF9AA3B5),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }

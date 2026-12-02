@@ -105,7 +105,7 @@ class LiveAudioInjectorManager @Inject constructor(
     private var autoSyncClearJob: Job? = null
     private val autoSyncEngine = MatchClockAutoSyncEngine()
 
-    private val commentaryRamDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 30)
+    private val commentaryRamDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 300)
 
     init {
         initSources(null)
@@ -184,7 +184,7 @@ class LiveAudioInjectorManager @Inject constructor(
     /**
      * Relative Live Syncing with RAM Buffer & Cumulative Coalesced Hold:
      * - When Original Audio is active (!_isInjecting.value):
-     *   Delegates directly to [playerEngine.setAudioDelay], which uses the 30-second PCM RAM ring-buffer
+     *   Delegates directly to [playerEngine.setAudioDelay], which uses the PCM RAM ring-buffer
      *   for negative offsets (Delay `-`) and instant RAM pointer skip when advancing back (`+`),
      *   or holds the video clock for positive offsets (`+` beyond 0s) while audio continues playing!
      * - When External Commentary Stream is active (_isInjecting.value):
@@ -200,7 +200,7 @@ class LiveAudioInjectorManager @Inject constructor(
      */
     fun adjustAudioSync(deltaMs: Long, scope: CoroutineScope = managerScope) {
         if (deltaMs == 0L) return
-        val newTotalDelay = (_audioDelayMs.value + deltaMs).coerceIn(-30_000L, 30_000L)
+        val newTotalDelay = _audioDelayMs.value + deltaMs
         _audioDelayMs.value = newTotalDelay
 
         val player = secondaryExoPlayer
@@ -271,10 +271,10 @@ class LiveAudioInjectorManager @Inject constructor(
                 return
             }
 
-            // 2. Next, jump forward inside the commentary ExoPlayer's 30-second RAM media buffer!
-            // Because DefaultLoadControl has minBufferMs = 30_000, ExoPlayer continuously buffers the live HTTP
-            // commentary stream into RAM while paused during a "-" hold, so bufferedAheadMs holds the entire
-            // delayed video+audio in RAM and we can seek forward immediately!
+            // 2. Next, jump forward inside the commentary ExoPlayer's 3-minute RAM media buffer!
+            // Because DefaultLoadControl has minBufferMs = 180_000, ExoPlayer continuously buffers the live HTTP
+            // commentary stream into RAM while paused during a "-" hold (even > 1-3 minutes), so bufferedAheadMs
+            // holds the delayed video+audio in RAM and we can seek forward immediately!
             val bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
             val availableRamJumpMs = (bufferedAheadMs - 100L).coerceAtLeast(0L)
             if (availableRamJumpMs > 0L) {
@@ -444,7 +444,7 @@ class LiveAudioInjectorManager @Inject constructor(
             return
         }
 
-        Log.i(TAG, "Initializing unified secondary commentary player (Audio + Preview Video) with 30s RAM buffer: $url")
+        Log.i(TAG, "Initializing unified secondary commentary player (Audio + Preview Video) with 180s RAM buffer: $url")
         try {
             val renderersFactory = object : DefaultRenderersFactory(context) {
                 override fun buildAudioSink(
@@ -470,20 +470,20 @@ class LiveAudioInjectorManager @Inject constructor(
                     .build()
             }
 
-            // Continuous 30-second RAM buffer (minBufferMs = 30_000, maxBufferMs = 30_000):
+            // Continuous 3-minute RAM buffer (minBufferMs = 180_000, maxBufferMs = 180_000):
             // Crucial! In Media3 DefaultLoadControl, when a player is paused (during a `-` delay hold),
             // it ONLY continues downloading the live stream into RAM up to `minBufferMs`!
-            // Setting `minBufferMs = 30_000` guarantees ExoPlayer continuously buffers up to 30 seconds
-            // of commentary video+audio into RAM while paused, so clicking `+` to advance back can
-            // seek forward inside the RAM buffer immediately!
+            // Live football streams frequently differ by 60-120s+ across broadcasters, so keeping a
+            // 180s SD buffer keeps the commentary socket alive across long holds and lets `+` seek
+            // forward instantly inside RAM while preserving 1.0s startup speed.
             val loadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                    30_000,  // Min buffer: 30s so ExoPlayer continues buffering into RAM while paused!
-                    30_000,  // Max buffer: 30s for generous in-memory timeshift holding
+                    180_000, // Min buffer: 3 min so ExoPlayer continues buffering into RAM while paused on >1m holds
+                    180_000, // Max buffer: 3 min for multi-minute in-memory timeshift holding
                     1_000,   // Playback start buffer: 1.0s for fast channel start
                     1_500    // Re-buffer duration: 1.5s
                 )
-                .setBackBuffer(15_000, true)
+                .setBackBuffer(30_000, true)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 

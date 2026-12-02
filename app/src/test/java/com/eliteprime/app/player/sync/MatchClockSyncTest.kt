@@ -127,7 +127,41 @@ class MatchClockSyncTest {
     }
 
     @Test
-    fun calculate_differentMatchesExceeding30s_failsWithOffsetTooLarge() {
+    fun calculate_commentaryAheadByOverOneMinute_succeedsWithout30sLimit() {
+        // Primary ticks 34:14 -> 34:15, Commentary ticks 35:29 -> 35:30 (75s ahead -> -75_000ms)
+        val primary = listOf(
+            ClockObservation(34 * 60 + 14, 900L, "34:14"),
+            ClockObservation(34 * 60 + 15, 1100L, "34:15")
+        )
+        val commentary = listOf(
+            ClockObservation(35 * 60 + 29, 900L, "35:29"),
+            ClockObservation(35 * 60 + 30, 1100L, "35:30")
+        )
+
+        val result = MatchClockSyncCalculator.calculate(primary, commentary) as SyncCalculationResult.Success
+        assertEquals(-75_000L, result.deltaMs)
+        assertEquals(false, result.alreadySynced)
+    }
+
+    @Test
+    fun calculate_commentaryBehindByOverTwoMinutes_succeedsWithout30sLimit() {
+        // Primary ticks 62:04 -> 62:05, Commentary ticks 59:59 -> 60:00 (125s behind -> +125_000ms)
+        val primary = listOf(
+            ClockObservation(62 * 60 + 4, 900L, "62:04"),
+            ClockObservation(62 * 60 + 5, 1100L, "62:05")
+        )
+        val commentary = listOf(
+            ClockObservation(59 * 60 + 59, 900L, "59:59"),
+            ClockObservation(60 * 60 + 0, 1100L, "60:00")
+        )
+
+        val result = MatchClockSyncCalculator.calculate(primary, commentary) as SyncCalculationResult.Success
+        assertEquals(125_000L, result.deltaMs)
+        assertEquals(false, result.alreadySynced)
+    }
+
+    @Test
+    fun calculate_explicitMaxAllowedOffset_enforcesCallerCap() {
         val primary = listOf(
             ClockObservation(12 * 60 + 0, 900L, "12:00"),
             ClockObservation(12 * 60 + 1, 1100L, "12:01")
@@ -137,7 +171,11 @@ class MatchClockSyncTest {
             ClockObservation(42 * 60 + 1, 1100L, "42:01")
         )
 
-        val result = MatchClockSyncCalculator.calculate(primary, commentary) as SyncCalculationResult.Failure
+        val result = MatchClockSyncCalculator.calculate(
+            primaryObservations = primary,
+            commentaryObservations = commentary,
+            maxAllowedOffsetMs = 300_000L
+        ) as SyncCalculationResult.Failure
         assertEquals(SyncFailureReason.OFFSET_TOO_LARGE, result.reason)
     }
 }

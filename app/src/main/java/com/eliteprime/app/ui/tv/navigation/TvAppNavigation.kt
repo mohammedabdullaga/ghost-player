@@ -25,6 +25,7 @@ import com.eliteprime.app.ui.screens.login.LoginViewModel
 import com.eliteprime.app.ui.screens.myarea.MyAreaTab
 import com.eliteprime.app.ui.screens.player.PlayerScreen
 import com.eliteprime.app.ui.screens.player.PlayerViewModel
+import com.eliteprime.app.ui.screens.search.SearchResultFilter
 import com.eliteprime.app.ui.tv.screens.*
 import com.eliteprime.app.ui.tv.screens.sports.SportsScreen
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -163,6 +164,7 @@ fun TvAppNavigation(
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") },
                 onNavigateToLiveTv = { stopPlayerAndNavigate("live") },
+                onNavigateToRadar = { stopPlayerAndNavigate("radar") },
                 onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
@@ -196,6 +198,7 @@ fun TvAppNavigation(
                 onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToRadar = { stopPlayerAndNavigate("radar") },
                 onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
@@ -224,11 +227,35 @@ fun TvAppNavigation(
                 },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToRadar = { stopPlayerAndNavigate("radar") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
                 onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+            )
+        }
+
+        composable("radar") {
+            TvRadarScreen(
+                onPlayChannel = { matched ->
+                    val title = matched.stream.name.ifBlank { "Live" }
+                    val autoPrompt = !matched.isArabicChannel
+                    navController.navigate("player/${matched.stream.id}/live/${Uri.encode(title)}?from=radar&autoPromptSync=$autoPrompt")
+                },
+                onMovieClick = { movieId -> navController.navigate("movie_details/$movieId") },
+                onSeriesClick = { seriesId -> navController.navigate("series_details/$seriesId") },
+                onNavigateToHome = navigateToHomeOrHub,
+                onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
+                onNavigateToMovies = { stopPlayerAndNavigate("movies") },
+                onNavigateToSeries = { stopPlayerAndNavigate("series") },
+                onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
+                onNavigateToSearch = { stopPlayerAndNavigate("search") },
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onSearchTeam = { team ->
+                    stopPlayerAndNavigate("search?query=${Uri.encode(team)}&filter=LIVE_TV")
+                }
             )
         }
 
@@ -246,6 +273,7 @@ fun TvAppNavigation(
                 },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToRadar = { stopPlayerAndNavigate("radar") },
                 onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
@@ -297,6 +325,7 @@ fun TvAppNavigation(
                 },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToRadar = { stopPlayerAndNavigate("radar") },
                 onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToFavorites = { stopPlayerAndNavigate("trending") },
@@ -364,8 +393,26 @@ fun TvAppNavigation(
             )
         }
 
-        composable("search") {
+        composable(
+            route = "search?query={query}&filter={filter}",
+            arguments = listOf(
+                navArgument("query") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("filter") {
+                    type = NavType.StringType
+                    defaultValue = "ALL"
+                }
+            )
+        ) { backStackEntry ->
+            val initialQuery = backStackEntry.arguments?.getString("query").orEmpty()
+            val filterArg = backStackEntry.arguments?.getString("filter").orEmpty()
+            val initialFilter = runCatching { SearchResultFilter.valueOf(filterArg) }
+                .getOrDefault(SearchResultFilter.ALL)
             TvSearchScreen(
+                initialQuery = initialQuery,
+                initialFilter = initialFilter,
                 onBack = { navController.popBackStack() },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
@@ -417,6 +464,7 @@ fun TvAppNavigation(
                 onNavigateToSeriesDetails = { id -> navController.navigate("series_details/$id") },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
+                onNavigateToRadar = { stopPlayerAndNavigate("radar") },
                 onNavigateToCatchUp = { stopPlayerAndNavigate("catchup") },
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
@@ -426,7 +474,7 @@ fun TvAppNavigation(
         }
 
         composable(
-            "player/{id}/{type}/{title}?url={url}&from={from}&start={start}&end={end}&rawStart={rawStart}",
+            "player/{id}/{type}/{title}?url={url}&from={from}&start={start}&end={end}&rawStart={rawStart}&autoPromptSync={autoPromptSync}",
             arguments = listOf(
                 navArgument("id") { type = NavType.LongType },
                 navArgument("type") { type = NavType.StringType },
@@ -453,6 +501,10 @@ fun TvAppNavigation(
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                navArgument("autoPromptSync") {
+                    type = NavType.BoolType
+                    defaultValue = false
                 }
             )
         ) {

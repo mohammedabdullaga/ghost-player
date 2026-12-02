@@ -131,6 +131,7 @@ fun TvSeriesScreen(
     onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -181,6 +182,7 @@ fun TvSeriesScreen(
     }
 
     val recentlyAdded by viewModel.recentlyAddedSeries.collectAsState()
+    val trendingSeries by viewModel.trendingOnAppSeries.collectAsState()
     val topRated by viewModel.topRatedSeries.collectAsState()
     val categoryRows by viewModel.seriesCategoryRows.collectAsState()
     val seriesCategories by viewModel.seriesCategories.collectAsState()
@@ -321,6 +323,7 @@ fun TvSeriesScreen(
                         when (tab) {
                             TvNavTab.HOME -> onNavigateToHome()
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.RADAR -> onNavigateToRadar()
                             TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                             TvNavTab.MOVIES -> onNavigateToMovies()
                             TvNavTab.SERIES -> {}
@@ -412,6 +415,26 @@ fun TvSeriesScreen(
                         onCategoryClick = onCategoryClick,
                         onShowAllClick = { showCategoriesPopup = true }
                     )
+                }
+            }
+
+            if (trendingSeries.isNotEmpty()) {
+                item(key = "tv_trending_series_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.trending_row_series_title)
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp)
+                        ) {
+                            itemsIndexed(trendingSeries, key = { _, s -> "tv_trend_series_${s.id}" }) { _, series ->
+                                SeriesPosterCard(
+                                    series = series,
+                                    onClick = { onSeriesClick(series) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

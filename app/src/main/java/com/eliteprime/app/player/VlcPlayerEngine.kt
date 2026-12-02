@@ -116,6 +116,8 @@ class VlcPlayerEngine @Inject constructor(
         }
         Log.d(TAG, "prepare: ${streamInfo.url}")
         currentStreamInfo = streamInfo
+        _duration.value = 0L
+        _currentPosition.value = if (!streamInfo.isLive && streamInfo.startPositionMs > 1000L) streamInfo.startPositionMs else 0L
         _prepareStatus.value = streamInfo
         _playbackState.value = PlaybackState.BUFFERING
         

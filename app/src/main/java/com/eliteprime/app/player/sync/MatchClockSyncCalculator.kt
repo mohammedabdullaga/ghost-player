@@ -64,7 +64,6 @@ sealed class SyncCalculationResult {
  * - If Commentary shows 34:15 and Primary shows 34:18 -> `deltaMs = +3000ms` (advance commentary / hold primary 3s).
  */
 object MatchClockSyncCalculator {
-    const val MAX_ALLOWED_OFFSET_MS = 30_000L
     const val ALREADY_SYNCED_THRESHOLD_MS = 250L
 
     /**
@@ -110,11 +109,15 @@ object MatchClockSyncCalculator {
 
     /**
      * Computes the sync adjustment from collected observations of both channels.
+     *
+     * By default [maxAllowedOffsetMs] is `null` (unlimited), because live football IPTV streams
+     * frequently differ by over 1 minute across broadcasters. Pass a non-null cap only when an
+     * explicit upper bound is desired.
      */
     fun calculate(
         primaryObservations: List<ClockObservation>,
         commentaryObservations: List<ClockObservation>,
-        maxAllowedOffsetMs: Long = MAX_ALLOWED_OFFSET_MS
+        maxAllowedOffsetMs: Long? = null
     ): SyncCalculationResult {
         val latestPrimary = primaryObservations.maxByOrNull { it.capturedAtMs }
         val latestCommentary = commentaryObservations.maxByOrNull { it.capturedAtMs }
@@ -150,7 +153,7 @@ object MatchClockSyncCalculator {
         // Round to nearest 100ms for clean, crisp adjustments
         val roundedDeltaMs = ((rawDeltaMs / 100.0).roundToLong()) * 100L
 
-        if (abs(roundedDeltaMs) > maxAllowedOffsetMs) {
+        if (maxAllowedOffsetMs != null && abs(roundedDeltaMs) > maxAllowedOffsetMs) {
             return SyncCalculationResult.Failure(
                 reason = SyncFailureReason.OFFSET_TOO_LARGE,
                 primaryDisplay = latestPrimary.displayText,

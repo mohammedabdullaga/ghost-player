@@ -78,6 +78,7 @@ private object LivePalette {
 fun MobileLiveTvScreen(
     onBack: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
@@ -186,6 +187,7 @@ fun MobileLiveTvScreen(
                     when (tab) {
                         MobileNavTab.HOME -> onBack()
                         MobileNavTab.LIVE -> {}
+                        MobileNavTab.RADAR -> onNavigateToRadar()
                         MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                         MobileNavTab.MOVIES -> onNavigateToMovies()
                         MobileNavTab.SERIES -> onNavigateToSeries()

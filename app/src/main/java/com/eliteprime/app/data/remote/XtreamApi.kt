@@ -89,7 +89,9 @@ data class XtreamMovieInfo(
     val rating: String?,
     @SerializedName("backdrop_path") val backdropUrl: List<String>?,
     @SerializedName("movie_image") val movieImage: String?,
-    @SerializedName("youtube_trailer") val youtubeTrailer: String?
+    @SerializedName("youtube_trailer") val youtubeTrailer: String?,
+    @SerializedName("tmdb_id") val tmdbId: String? = null,
+    @SerializedName("tmdb") val tmdb: String? = null
 )
 
 data class XtreamSeriesInfoResponse(
@@ -109,7 +111,9 @@ data class XtreamSeriesMetadata(
     val rating: String?,
     @SerializedName("backdrop_path") val backdropPath: List<String>?,
     val cover: String?,
-    @SerializedName("movie_image") val movieImage: String?
+    @SerializedName("movie_image") val movieImage: String?,
+    @SerializedName("tmdb_id") val tmdbId: String? = null,
+    @SerializedName("tmdb") val tmdb: String? = null
 )
 
 data class XtreamEpisodeDto(

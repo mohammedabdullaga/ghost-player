@@ -1,0 +1,302 @@
+rules_version = '2';
+
+// ============================================================================
+// Assumed Firestore Data Models (Standard Edition - me-central1)
+//
+// 1. sports_radar/{date}   (Document ID: YYYY-MM-DD in UTC)
+//    - date: string (must equal document ID, YYYY-MM-DD)
+//    - provider: string ("thesportsdb_v2" or "espn")
+//    - updated_at: timestamp (must equal request.time)
+//    - match_count: int (0..150, must equal matches.size())
+//    - matches: list<map> (<= 150 normalized fixtures)
+//    Access: Public read (non-PII match schedule); authenticated write-through
+//            cache with strict schema validation and 15-minute refresh cooldown;
+//            no client deletes.
+//
+// 2. sports_radar_tv/{eventId}  (Document ID: numeric TheSportsDB idEvent, 4..12 digits)
+//    - idEvent: string (must equal document ID)
+//    - provider: string ("thesportsdb_v2" or "thesportsdb_v1")
+//    - updated_at: timestamp (must equal request.time)
+//    - channel_count: int (0..120, must equal tvChannels.size())
+//    - tvChannels: list<map> (<= 120 official TV broadcasters)
+//    Access: Public read (non-PII broadcaster list); authenticated write-through
+//            cache with strict schema validation and 6-hour refresh cooldown
+//            (15-minute retry when previous channel_count == 0); no client deletes.
+//
+// 3. sports_radar_timeline/{eventId} (Document ID: numeric TheSportsDB idEvent, 4..12 digits)
+//    - idEvent: string (must equal document ID)
+//    - provider: string ("thesportsdb_v2")
+//    - updated_at: timestamp (must equal request.time)
+//    - goal_count: int (0..60, must equal goals.size())
+//    - goals: list<map> (<= 60 goal scorer events)
+//    Access: Public read; authenticated write-through cache with 24-hour cooldown
+//            (15-minute retry when previous goal_count == 0); no client deletes.
+//
+// 4. trending_media/{mediaId}  (Document ID: "{type}_{tmdb_id}", e.g., "movie_550")
+//    - tmdb_id: int (> 0, immutable after creation)
+//    - type: string ("movie" or "tv", immutable after creation)
+//    - title: string (1..200 chars, immutable after creation)
+//    - poster_path: string (0..500 chars, immutable after creation)
+//    - views_count: int (starts at 1 on create; strictly increments by +1 on update)
+//    - last_watched_at: timestamp (must equal request.time)
+//    Access: Public read; authenticated controlled create / +1 increment only;
+//            no client deletes.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidDateDocId(dateId) {
+      return dateId.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isWithinAllowedDateWindow(dateId) {
+      let parts = dateId.split('-');
+      let docTs = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]));
+      return docTs >= request.time - duration.value(2, 'd')
+          && docTs <= request.time + duration.value(2, 'd');
+    }
+
+    function isValidEventId(eventId) {
+      return eventId.matches('^[0-9]{4,12}$');
+    }
+
+    function isValidSportsRadarDoc(dateId, data) {
+      return data.keys().hasOnly([
+               'date',
+               'provider',
+               'updated_at',
+               'match_count',
+               'matches'
+             ])
+          && data.keys().hasAll([
+               'date',
+               'provider',
+               'updated_at',
+               'match_count',
+               'matches'
+             ])
+          && data.date is string
+          && data.date == dateId
+          && data.provider is string
+          && data.provider in ['thesportsdb_v2', 'espn']
+          && data.updated_at is timestamp
+          && data.updated_at == request.time
+          && data.matches is list
+          && data.matches.size() <= 150
+          && data.match_count is int
+          && data.match_count >= 0
+          && data.match_count <= 150
+          && data.match_count == data.matches.size();
+    }
+
+    // Live match window: 13:00 GMT to 04:00 GMT (5-minute live score refresh);
+    // outside match hours (04:00 GMT to 13:00 GMT): 60-minute schedule cooldown.
+    function isLiveScoreWindowUtc() {
+      return request.time.hours() >= 13 || request.time.hours() < 4;
+    }
+
+    function isRadarDocStale(existing) {
+      return !(existing.updated_at is timestamp)
+          || (isLiveScoreWindowUtc()
+              && request.time >= existing.updated_at + duration.value(5, 'm'))
+          || (!isLiveScoreWindowUtc()
+              && request.time >= existing.updated_at + duration.value(60, 'm'));
+    }
+
+    function isValidSportsRadarTvDoc(eventId, data) {
+      return data.keys().hasOnly([
+               'idEvent',
+               'provider',
+               'updated_at',
+               'channel_count',
+               'tvChannels'
+             ])
+          && data.keys().hasAll([
+               'idEvent',
+               'provider',
+               'updated_at',
+               'channel_count',
+               'tvChannels'
+             ])
+          && data.idEvent is string
+          && data.idEvent == eventId
+          && data.provider is string
+          && data.provider in ['thesportsdb_v2', 'thesportsdb_v1']
+          && data.updated_at is timestamp
+          && data.updated_at == request.time
+          && data.tvChannels is list
+          && data.tvChannels.size() <= 120
+          && data.channel_count is int
+          && data.channel_count >= 0
+          && data.channel_count <= 120
+          && data.channel_count == data.tvChannels.size();
+    }
+
+    function isTvCacheStale(existing) {
+      return !(existing.updated_at is timestamp)
+          || request.time >= existing.updated_at + duration.value(6, 'h')
+          || (existing.channel_count == 0
+              && request.time >= existing.updated_at + duration.value(15, 'm'));
+    }
+
+    function isValidSportsRadarTimelineDoc(eventId, data) {
+      return data.keys().hasOnly([
+               'idEvent',
+               'provider',
+               'updated_at',
+               'goal_count',
+               'goals'
+             ])
+          && data.keys().hasAll([
+               'idEvent',
+               'provider',
+               'updated_at',
+               'goal_count',
+               'goals'
+             ])
+          && data.idEvent is string
+          && data.idEvent == eventId
+          && data.provider is string
+          && data.provider == 'thesportsdb_v2'
+          && data.updated_at is timestamp
+          && data.updated_at == request.time
+          && data.goals is list
+          && data.goals.size() <= 60
+          && data.goal_count is int
+          && data.goal_count >= 0
+          && data.goal_count <= 60
+          && data.goal_count == data.goals.size();
+    }
+
+    function isTimelineCacheStale(existing) {
+      return !(existing.updated_at is timestamp)
+          || request.time >= existing.updated_at + duration.value(24, 'h')
+          || (existing.goal_count == 0
+              && request.time >= existing.updated_at + duration.value(15, 'm'));
+    }
+
+    function isValidTrendingMediaCreate(mediaId, data) {
+      return data.keys().hasOnly([
+               'tmdb_id',
+               'type',
+               'title',
+               'poster_path',
+               'views_count',
+               'last_watched_at'
+             ])
+          && data.keys().hasAll([
+               'tmdb_id',
+               'type',
+               'title',
+               'poster_path',
+               'views_count',
+               'last_watched_at'
+             ])
+          && data.tmdb_id is int
+          && data.tmdb_id > 0
+          && data.tmdb_id <= 99999999
+          && data.type is string
+          && data.type in ['movie', 'tv']
+          && mediaId == data.type + '_' + string(data.tmdb_id)
+          && data.title is string
+          && data.title.size() >= 1
+          && data.title.size() <= 200
+          && data.poster_path is string
+          && data.poster_path.size() <= 500
+          && data.views_count is int
+          && data.views_count == 1
+          && data.last_watched_at is timestamp
+          && data.last_watched_at == request.time;
+    }
+
+    function isTrendingDocStaleWeekly(existing) {
+      return !(existing.last_watched_at is timestamp)
+          || request.time >= existing.last_watched_at + duration.value(7, 'd');
+    }
+
+    function isValidTrendingMediaUpdate(existing, incoming) {
+      return incoming.diff(existing).affectedKeys().hasOnly(['views_count', 'last_watched_at'])
+          && incoming.tmdb_id == existing.tmdb_id
+          && incoming.type == existing.type
+          && incoming.title == existing.title
+          && incoming.poster_path == existing.poster_path
+          && existing.views_count is int
+          && incoming.views_count is int
+          && (
+               (!isTrendingDocStaleWeekly(existing) && incoming.views_count == existing.views_count + 1)
+               || (isTrendingDocStaleWeekly(existing) && incoming.views_count == 1)
+             )
+          && incoming.last_watched_at is timestamp
+          && incoming.last_watched_at == request.time;
+    }
+
+    // Sports Radar daily fixtures cache: public single-doc get, authenticated write-through
+    // restricted to valid dates within +/-2 days of server time (5-min live / 60-min off-peak cooldown)
+    match /sports_radar/{date} {
+      allow get: if isValidDateDocId(date);
+      allow list: if false;
+      allow create: if isAuthenticated()
+                    && isValidDateDocId(date)
+                    && isWithinAllowedDateWindow(date)
+                    && isValidSportsRadarDoc(date, request.resource.data);
+      allow update: if isAuthenticated()
+                    && isValidDateDocId(date)
+                    && isWithinAllowedDateWindow(date)
+                    && isValidSportsRadarDoc(date, request.resource.data)
+                    && isRadarDocStale(resource.data);
+      allow delete: if false;
+    }
+
+    // Sports Radar per-event TV broadcasters cache (TheSportsDB API v2): public single-doc get, 6-hour shared cache
+    match /sports_radar_tv/{eventId} {
+      allow get: if isValidEventId(eventId);
+      allow list: if false;
+      allow create: if isAuthenticated()
+                    && isValidEventId(eventId)
+                    && isValidSportsRadarTvDoc(eventId, request.resource.data);
+      allow update: if isAuthenticated()
+                    && isValidEventId(eventId)
+                    && isValidSportsRadarTvDoc(eventId, request.resource.data)
+                    && isTvCacheStale(resource.data);
+      allow delete: if false;
+    }
+
+    // Sports Radar finished match goal scorers timeline cache (TheSportsDB API v2): public single-doc get, 24-hour shared cache
+    match /sports_radar_timeline/{eventId} {
+      allow get: if isValidEventId(eventId);
+      allow list: if false;
+      allow create: if isAuthenticated()
+                    && isValidEventId(eventId)
+                    && isValidSportsRadarTimelineDoc(eventId, request.resource.data);
+      allow update: if isAuthenticated()
+                    && isValidEventId(eventId)
+                    && isValidSportsRadarTimelineDoc(eventId, request.resource.data)
+                    && isTimelineCacheStale(resource.data);
+      allow delete: if false;
+    }
+
+    // Trending Media: public get & bounded list (<= 100), authenticated +1 increment (or weekly reset after 7d)
+    match /trending_media/{mediaId} {
+      allow get: if true;
+      allow list: if request.query.limit != null && request.query.limit <= 100;
+      allow create: if isSignedInCreate(mediaId, request.resource.data);
+      allow update: if isAuthenticated()
+                    && isValidTrendingMediaUpdate(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    function isSignedInCreate(mediaId, data) {
+      return isAuthenticated() && isValidTrendingMediaCreate(mediaId, data);
+    }
+
+    // Explicit default deny for all other collections/documents
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -167,6 +167,7 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
@@ -186,6 +187,7 @@ fun HomeScreen(
     if (isTv) {
         TvHomeScreen(
             onNavigateToLive = onNavigateToLiveTv,
+            onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToSeries = onNavigateToSeries,
@@ -223,6 +225,7 @@ fun HomeScreen(
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToRadar = onNavigateToRadar,
                 onNavigateToCatchUp = onNavigateToCatchUp,
                 onNavigateToMovies = onNavigateToMovies,
                 onNavigateToSeries = onNavigateToSeries,
@@ -245,6 +248,7 @@ private fun MobileHomeScreenContent(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
@@ -332,6 +336,7 @@ private fun MobileHomeScreenContent(
                     when (tab) {
                         MobileNavTab.HOME -> {}
                         MobileNavTab.LIVE -> onNavigateToLiveTv()
+                        MobileNavTab.RADAR -> onNavigateToRadar()
                         MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                         MobileNavTab.MOVIES -> onNavigateToMovies()
                         MobileNavTab.SERIES -> onNavigateToSeries()
@@ -490,6 +495,72 @@ private fun MobileHomeScreenContent(
         // 3. ROW SPACER
         item {
             Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // 3.5 WEEKLY TRENDING ON APP SHELF (Movies & Series watched this week)
+        if (uiState.appTrendingItems.isNotEmpty()) {
+            item(key = "home_app_trending_row") {
+                MobileSectionHeader(title = stringResource(R.string.trending_row_home_title)) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(uiState.appTrendingItems, key = { idx, item ->
+                            when (item) {
+                                is Movie -> "trend_m_${item.id}"
+                                is Series -> "trend_s_${item.id}"
+                                else -> "trend_$idx"
+                            }
+                        }) { _, item ->
+                            val title = when (item) {
+                                is Movie -> item.name
+                                is Series -> item.name
+                                else -> ""
+                            }
+                            val posterUrl = when (item) {
+                                is Movie -> item.streamIcon ?: item.backdropUrl
+                                is Series -> item.cover ?: item.backdropUrl
+                                else -> null
+                            }
+                            val rating = when (item) {
+                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                else -> null
+                            }
+                            val year = when (item) {
+                                is Movie -> item.releaseDate?.take(4)
+                                is Series -> item.releaseDate?.take(4)
+                                else -> null
+                            }
+                            val isFav = when (item) {
+                                is Movie -> item.isFavorite
+                                is Series -> item.isFavorite
+                                else -> false
+                            }
+
+                            MobilePosterCardWithTag(
+                                title = title,
+                                posterUrl = posterUrl,
+                                rating = rating,
+                                year = year,
+                                onClick = {
+                                    when (item) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                    }
+                                },
+                                isFavorite = isFav,
+                                onToggleFavorite = {
+                                    when (item) {
+                                        is Movie -> viewModel.toggleFavorite(item)
+                                        is Series -> viewModel.toggleFavorite(item)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // 4. RECENTLY ADDED SHELF WITH TITLE TAGS

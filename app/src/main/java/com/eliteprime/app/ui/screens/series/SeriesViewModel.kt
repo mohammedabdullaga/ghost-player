@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.player.GlobalPlayerState
@@ -43,7 +44,8 @@ class SeriesViewModel @Inject constructor(
     val globalPlayerState: GlobalPlayerState,
     private val savedHandle: SavedStateHandle,
     private val xtreamRepository: XtreamRepository,
-    private val preferenceRepository: PreferenceRepository
+    private val preferenceRepository: PreferenceRepository,
+    private val trendingMediaRepository: TrendingMediaRepository
 ) : AndroidViewModel(application) {
 
     private val _isSyncing = MutableStateFlow(false)
@@ -56,6 +58,7 @@ class SeriesViewModel @Inject constructor(
             try {
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
+                loadTrendingSeries(forceRefresh = true)
                 onComplete(true)
             } catch (e: Exception) {
                 Log.e("SeriesVM", "Sync failed", e)
@@ -110,10 +113,15 @@ class SeriesViewModel @Inject constructor(
     private val _continueWatchingSeries = MutableStateFlow<List<PlaybackHistory>>(emptyList())
     val continueWatchingSeries: StateFlow<List<PlaybackHistory>> = _continueWatchingSeries.asStateFlow()
 
+    private val _trendingOnAppSeries = MutableStateFlow<List<Series>>(emptyList())
+    val trendingOnAppSeries: StateFlow<List<Series>> = _trendingOnAppSeries.asStateFlow()
+
     private var shelvesJob: Job? = null
+    private var trendingSeriesJob: Job? = null
 
     init {
         loadSeriesShelves()
+        loadTrendingSeries()
         observeCategoryChanges()
         observeSeriesHistory()
 
@@ -123,8 +131,25 @@ class SeriesViewModel @Inject constructor(
                 loadedCountIds.clear()
                 _categoryCounts.value = emptyMap()
                 loadSeriesShelves(forceRefresh = true)
+                loadTrendingSeries()
             }
             .launchIn(viewModelScope)
+    }
+
+    fun loadTrendingSeries(forceRefresh: Boolean = false) {
+        trendingSeriesJob?.cancel()
+        trendingSeriesJob = viewModelScope.launch(Dispatchers.IO) {
+            val hideNonAr = preferenceRepository.hideNonArContent.value
+            val seriesList = trendingMediaRepository.getTopTrendingLocalSeries(
+                limit = 20,
+                forceRefresh = forceRefresh
+            )
+            _trendingOnAppSeries.value = if (hideNonAr) {
+                seriesList.filter { shouldShowByContentFilter(it.name, true) }
+            } else {
+                seriesList
+            }
+        }
     }
 
     private fun observeCategoryChanges() {
@@ -134,7 +159,10 @@ class SeriesViewModel @Inject constructor(
             awaitClose { subscription.cancel() }
         }
             .conflate()
-            .onEach { loadSeriesShelves(forceRefresh = true) }
+            .onEach {
+                loadSeriesShelves(forceRefresh = true)
+                loadTrendingSeries()
+            }
             .launchIn(viewModelScope)
     }
 

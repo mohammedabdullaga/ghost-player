@@ -30,6 +30,9 @@ class PreferenceRepository @Inject constructor(
     private val _autoPlayNextEpisode = MutableStateFlow(prefs.getBoolean("auto_play_next_episode", true))
     val autoPlayNextEpisode: StateFlow<Boolean> = _autoPlayNextEpisode
 
+    private val _autoSkipIntroAndNext = MutableStateFlow(prefs.getBoolean("auto_skip_intro_next", true))
+    val autoSkipIntroAndNext: StateFlow<Boolean> = _autoSkipIntroAndNext
+
     private val _zapAutoRevert = MutableStateFlow(prefs.getBoolean("zap_auto_revert", false))
     val zapAutoRevert: StateFlow<Boolean> = _zapAutoRevert
 
@@ -137,6 +140,11 @@ class PreferenceRepository @Inject constructor(
     fun setAutoPlayNextEpisode(enabled: Boolean) {
         prefs.edit().putBoolean("auto_play_next_episode", enabled).apply()
         _autoPlayNextEpisode.value = enabled
+    }
+
+    fun setAutoSkipIntroAndNext(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_skip_intro_next", enabled).apply()
+        _autoSkipIntroAndNext.value = enabled
     }
 
     fun setZapAutoRevert(enabled: Boolean) {

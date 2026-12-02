@@ -360,6 +360,72 @@ fun MobilePortraitHomeScreen(
                 }
             }
 
+            // 1.5 WEEKLY TRENDING ON APP SHELF (Movies & Series watched this week)
+            if (uiState.appTrendingItems.isNotEmpty()) {
+                item(key = "portrait_app_trending_row") {
+                    PortraitSectionHeader(title = stringResource(R.string.trending_row_home_title)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(uiState.appTrendingItems, key = { idx, item ->
+                                when (item) {
+                                    is Movie -> "trend_m_${item.id}"
+                                    is Series -> "trend_s_${item.id}"
+                                    else -> "trend_$idx"
+                                }
+                            }) { _, item ->
+                                val title = when (item) {
+                                    is Movie -> item.name
+                                    is Series -> item.name
+                                    else -> ""
+                                }
+                                val posterUrl = when (item) {
+                                    is Movie -> item.streamIcon ?: item.backdropUrl
+                                    is Series -> item.cover ?: item.backdropUrl
+                                    else -> null
+                                }
+                                val rating = when (item) {
+                                    is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    else -> null
+                                }
+                                val year = when (item) {
+                                    is Movie -> item.releaseDate?.take(4)
+                                    is Series -> item.releaseDate?.take(4)
+                                    else -> null
+                                }
+                                val isFav = when (item) {
+                                    is Movie -> item.isFavorite
+                                    is Series -> item.isFavorite
+                                    else -> false
+                                }
+
+                                MobilePosterCardWithTag(
+                                    title = title,
+                                    posterUrl = posterUrl,
+                                    rating = rating,
+                                    year = year,
+                                    onClick = {
+                                        when (item) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    },
+                                    isFavorite = isFav,
+                                    onToggleFavorite = {
+                                        when (item) {
+                                            is Movie -> viewModel.toggleFavorite(item)
+                                            is Series -> viewModel.toggleFavorite(item)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 2. RECENTLY ADDED SHELF WITH TITLE TAGS
             if (uiState.recentlyAdded.isNotEmpty()) {
                 item {

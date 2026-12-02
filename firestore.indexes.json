@@ -1,0 +1,19 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "trending_media",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "views_count",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "last_watched_at",
+          "order": "DESCENDING"
+        }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

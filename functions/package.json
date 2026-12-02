@@ -1,0 +1,19 @@
+{
+  "name": "elitprime-sports-radar-functions",
+  "description": "Cloud Functions v2 scheduled sync for Sports Radar (TheSportsDB -> Cloud Firestore)",
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "shell": "firebase functions:shell",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^13.0.1",
+    "firebase-functions": "^6.1.0"
+  },
+  "private": true
+}
