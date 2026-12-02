@@ -735,4 +735,5 @@
     <string name="radar_goal_assist_format">Assist: %1$s</string>
     <string name="radar_goal_penalty">PEN</string>
     <string name="radar_goal_own_goal">OG</string>
+    <string name="home_top_matches_title">Top Matches • Today &amp; Tomorrow</string>
 </resources>

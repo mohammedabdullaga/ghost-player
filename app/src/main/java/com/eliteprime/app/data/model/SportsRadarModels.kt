@@ -1,6 +1,7 @@
 package com.eliteprime.app.data.model
 
 import com.eliteprime.app.data.local.entity.LiveStream
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -163,10 +164,10 @@ enum class RadarMatchStatus {
             val s = raw?.trim()?.uppercase(Locale.US).orEmpty()
             return when {
                 s.isEmpty() || s == "NS" || s == "NOT STARTED" || s == "SCHEDULED" || s == "TIME TO BE DEFINED" || s == "TBD" -> NOT_STARTED
-                s == "HT" || s == "HALF TIME" || s == "HALFTIME" -> HALFTIME
+                s == "HT" || s == "HALF TIME" || s == "HALFTIME" || s == "BT" || s == "BREAK TIME" -> HALFTIME
                 s == "FT" || s == "AET" || s == "PEN" || s == "FT-PENS" || s == "FINAL" || s == "FULL TIME" || s == "MATCH FINISHED" -> FINISHED
                 s == "PST" || s == "CANC" || s == "ABD" || s == "POSTPONED" || s == "CANCELED" -> POSTPONED
-                s == "1H" || s == "2H" || s == "ET" || s == "LIVE" || s == "IN PLAY" || s.endsWith("'") -> LIVE
+                s == "1H" || s == "2H" || s == "ET" || s == "P" || s == "PENALTIES" || s == "LIVE" || s == "IN PLAY" || s.endsWith("'") -> LIVE
                 else -> NOT_STARTED
             }
         }
@@ -351,4 +352,153 @@ data class MatchedRadarChannel(
 ) {
     val hasMultipleVariants: Boolean
         get() = variants.size > 1
+}
+
+/**
+ * Compact, PII-free representation of a matched logical channel group stored in shared
+ * Cloud Firestore (`sports_radar_channels/{eventId}`) so subsequent TV/mobile users resolve
+ * matched channels in <100ms via primary-key ObjectBox lookup instead of scanning the full playlist.
+ */
+data class CachedMatchedChannelGroup(
+    val primaryStreamId: Long,
+    val variantStreamIds: List<Long>,
+    val matchedLabel: String,
+    val displayName: String,
+    val isArabicChannel: Boolean,
+    val score: Int,
+    val broadcasterLogoUrl: String = "",
+    val countryCode: String = ""
+)
+
+/**
+ * Curated Top 5 clubs from each of Europe's Top 5 leagues (25 elite clubs total:
+ * England, Spain, Italy, Germany, France) used to spotlight marquee Today/Tomorrow
+ * fixtures on the Home screen across all whitelisted competitions.
+ */
+object TopEuropeanClubs {
+    private val DIACRITICS_REGEX = Regex("\\p{Mn}+")
+    private val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
+
+    private val CLUB_ALIASES: Set<String> = setOf(
+        // England (Premier League) — Top 5
+        "manchester city", "man city",
+        "arsenal",
+        "liverpool",
+        "chelsea",
+        "manchester united", "man united", "man utd", "manchester utd",
+
+        // Spain (La Liga) — Top 5
+        "real madrid",
+        "barcelona", "fc barcelona",
+        "atletico madrid", "atletico de madrid", "club atletico de madrid", "atl madrid",
+        "athletic bilbao", "athletic club", "athletic club bilbao",
+        "villarreal",
+
+        // Italy (Serie A) — Top 5
+        "inter", "inter milan", "internazionale", "fc internazionale", "fc internazionale milano", "inter milano",
+        "milan", "ac milan",
+        "juventus", "juve",
+        "napoli", "ssc napoli",
+        "roma", "as roma",
+
+        // Germany (Bundesliga) — Top 5
+        "bayern munich", "bayern munchen", "fc bayern munich", "fc bayern munchen", "fc bayern",
+        "borussia dortmund", "dortmund", "bvb", "bvb dortmund",
+        "bayer leverkusen", "bayer 04 leverkusen", "leverkusen",
+        "rb leipzig", "leipzig", "rasenballsport leipzig",
+        "eintracht frankfurt", "sg eintracht frankfurt", "frankfurt",
+
+        // France (Ligue 1) — Top 5
+        "paris saint germain", "paris sg", "psg",
+        "marseille", "olympique marseille", "olympique de marseille", "om",
+        "monaco", "as monaco",
+        "lyon", "olympique lyon", "olympique lyonnais", "ol",
+        "lille", "losc", "losc lille", "lille osc"
+    )
+
+    internal fun normalizeTeamName(raw: String): String {
+        if (raw.isBlank()) return ""
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        val withoutAccents = DIACRITICS_REGEX.replace(decomposed, "")
+        return NON_ALNUM_REGEX.replace(withoutAccents.lowercase(Locale.US), " ").trim()
+    }
+
+    fun isTopClub(teamName: String): Boolean {
+        val norm = normalizeTeamName(teamName)
+        if (norm.isEmpty()) return false
+        if (norm in CLUB_ALIASES) return true
+        // Handle common trailing club suffixes like "Arsenal FC", "Real Madrid CF", "Villarreal CF"
+        val strippedSuffix = norm
+            .removeSuffix(" fc")
+            .removeSuffix(" cf")
+            .trim()
+        if (strippedSuffix != norm && strippedSuffix in CLUB_ALIASES) return true
+        val strippedPrefix = norm
+            .removePrefix("fc ")
+            .removePrefix("cf ")
+            .trim()
+        return strippedPrefix != norm && strippedPrefix in CLUB_ALIASES
+    }
+
+    fun isTopClubMatch(match: RadarMatch): Boolean =
+        isTopClub(match.homeTeam) || isTopClub(match.awayTeam)
+
+    /**
+     * Filters matches to Today/Tomorrow fixtures featuring at least one Top-5×5 European club,
+     * sorted by: LIVE/HT first -> UPCOMING (soonest kickoff first, double-top-club tie-break)
+     * -> POSTPONED -> FINISHED (most recent first), capped to [limit] cards.
+     *
+     * Accepts matches within either the local Today/Tomorrow window OR the active UTC sports
+     * matchday window (`todayUtc..todayUtc+1`), and NEVER drops a currently LIVE/HT fixture
+     * across local midnight (e.g., 00:00–03:00 AM in UTC+3 while European evening games are
+     * still in progress or just finished).
+     */
+    fun filterHomeMatches(
+        matches: List<RadarMatch>,
+        limit: Int = 20,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        todayLocal: LocalDate = LocalDate.now(zoneId),
+        todayUtc: LocalDate = LocalDate.now(ZoneOffset.UTC)
+    ): List<RadarMatch> {
+        val tomorrowUtc = todayUtc.plusDays(1)
+        return matches
+            .asSequence()
+            .filter { match ->
+                if (!isTopClubMatch(match)) return@filter false
+                if (match.status.isLiveNow) return@filter true
+                val day = match.matchDayRelation(zoneId = zoneId, todayLocal = todayLocal)
+                if (day == MatchDayRelation.TODAY || day == MatchDayRelation.TOMORROW) {
+                    return@filter true
+                }
+                val utcDate = match.localKickoffInstant()?.atZone(ZoneOffset.UTC)?.toLocalDate()
+                    ?: runCatching { LocalDate.parse(match.dateEvent.trim()) }.getOrNull()
+                utcDate == todayUtc || utcDate == tomorrowUtc
+            }
+            .distinctBy { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+            .sortedWith(
+                compareBy<RadarMatch> { statusSortRank(it.status) }
+                    .thenBy { match ->
+                        val instant = match.localKickoffInstant()
+                        if (match.status == RadarMatchStatus.FINISHED) {
+                            -(instant?.epochSecond ?: Long.MIN_VALUE)
+                        } else {
+                            instant?.epochSecond ?: Long.MAX_VALUE
+                        }
+                    }
+                    .thenByDescending { match ->
+                        (if (isTopClub(match.homeTeam)) 1 else 0) +
+                            (if (isTopClub(match.awayTeam)) 1 else 0)
+                    }
+                    .thenBy { it.homeTeam.lowercase(Locale.US) }
+            )
+            .take(limit)
+            .toList()
+    }
+
+    private fun statusSortRank(status: RadarMatchStatus): Int = when (status) {
+        RadarMatchStatus.LIVE, RadarMatchStatus.HALFTIME -> 0
+        RadarMatchStatus.NOT_STARTED -> 1
+        RadarMatchStatus.POSTPONED -> 2
+        RadarMatchStatus.FINISHED -> 3
+    }
 }

@@ -1,6 +1,10 @@
 package com.eliteprime.app.player.sync
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Handler
 import android.os.SystemClock
@@ -21,18 +25,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 /**
- * Candidate broadcast scoreboard corners in normalized video surface coordinates (0f..1f).
+ * Candidate broadcast scoreboard regions in normalized video surface coordinates (0f..1f).
  *
- * Foreign broadcasts place the match clock in Top-Left, Bottom-Left, or Top-Right (occasionally
- * Bottom-Right), whereas Arabic commentary feeds (beIN / STARZPLAY) are almost always Top-Left.
- * Because PixelCopy reads directly from the primary SurfaceView buffer, Bottom-Left and
- * Bottom-Right remain cleanly readable even while the Studio overlay sits at the bottom of the screen.
+ * Regions intentionally overlap slightly around the horizontal midpoint (`0.48f..0.52f`) so
+ * Top-Center / wide broadcast scorebugs (DAZN, ESPN, UEFA, La Liga, Sky Sports, Nova Sport)
+ * are never missed in a center dead zone.
  */
 enum class ScoreboardCorner(val label: String, val roi: RectF) {
-    TOP_LEFT("TL", RectF(0.0f, 0.0f, 0.44f, 0.24f)),
-    BOTTOM_LEFT("BL", RectF(0.0f, 0.76f, 0.44f, 1.0f)),
-    TOP_RIGHT("TR", RectF(0.56f, 0.0f, 1.0f, 0.24f)),
-    BOTTOM_RIGHT("BR", RectF(0.56f, 0.76f, 1.0f, 1.0f))
+    TOP_LEFT("TL", RectF(0.0f, 0.0f, 0.52f, 0.26f)),
+    BOTTOM_LEFT("BL", RectF(0.0f, 0.74f, 0.52f, 1.0f)),
+    TOP_RIGHT("TR", RectF(0.48f, 0.0f, 1.0f, 0.26f)),
+    BOTTOM_RIGHT("BR", RectF(0.48f, 0.74f, 1.0f, 1.0f))
 }
 
 data class AutoSyncProgress(
@@ -46,27 +49,31 @@ data class AutoSyncProgress(
 /**
  * Lightweight, strictly on-demand ML Kit OCR coordinator that reads the live match clock
  * from both the primary video channel (with automatic multi-corner discovery) and the
- * commentary preview channel (fixed Top-Left priority), verifies live ticking, and
- * computes the sub-second sync delta.
+ * commentary channel (Top-Left priority), verifies live ticking, and computes the sub-second
+ * sync delta.
  *
  * Resource guarantees:
  * - ML Kit [TextRecognizer] is instantiated lazily ONLY when [runAutoSync] is called and
  *   always closed in a `finally` block (zero idle memory/CPU overhead).
- * - Only tiny corner/locked bitmaps (<= 384x144, then <= 220x88 once locked) are copied
- *   and recycled immediately after each OCR pass.
- * - Never runs in the background; terminates in ~2.2-5.0s or immediately on cancellation.
+ * - Captured bitmaps are recycled immediately after each OCR pass.
+ * - Supports high-contrast retry for translucent/yellow/low-contrast scoreboards and automatic
+ *   Amlogic/TV hardware-overlay blank-frame recovery via [onPrimarySurfaceBlank].
  */
 class MatchClockAutoSyncEngine {
     companion object {
         private const val TAG = "MatchClockAutoSync"
-        private const val MAX_SCAN_DURATION_MS = 5_200L
-        private const val SAMPLE_INTERVAL_MS = 260L
-        private const val OCR_TIMEOUT_MS = 500L
+        private const val MAX_SCAN_DURATION_MS = 8_500L
+        private const val SAMPLE_INTERVAL_MS = 280L
 
-        private const val DISCOVERY_MAX_W = 384
-        private const val DISCOVERY_MAX_H = 144
-        private const val LOCKED_MAX_W = 224
-        private const val LOCKED_MAX_H = 96
+        // Generous timeout for ML Kit cold-start on lower-power Android TV CPUs (e.g. Amlogic S4)
+        private const val OCR_FIRST_PASS_TIMEOUT_MS = 2_500L
+        private const val OCR_STEADY_TIMEOUT_MS = 1_100L
+
+        // High enough to keep 1080p/4K broadcast clock digits >= 22px tall for reliable ML Kit OCR
+        private const val DISCOVERY_MAX_W = 768
+        private const val DISCOVERY_MAX_H = 320
+        private const val LOCKED_MAX_W = 480
+        private const val LOCKED_MAX_H = 220
 
         private val PRIMARY_DEFAULT_CORNERS = listOf(
             ScoreboardCorner.TOP_LEFT,
@@ -75,14 +82,15 @@ class MatchClockAutoSyncEngine {
             ScoreboardCorner.BOTTOM_RIGHT
         )
 
-        // beIN & STARZPLAY are consistently Top-Left; keep Top-Right only as a fast safety fallback
+        // beIN & STARZPLAY are consistently Top-Left; keep Top-Right & Bottom-Left as fast fallbacks
         private val COMMENTARY_CORNERS = listOf(
             ScoreboardCorner.TOP_LEFT,
-            ScoreboardCorner.TOP_RIGHT
+            ScoreboardCorner.TOP_RIGHT,
+            ScoreboardCorner.BOTTOM_LEFT
         )
     }
 
-    // In-memory hint so repeat scans on the same foreign channel lock onto its corner on frame 1
+    // In-memory hint so repeat scans / 5-min silent checks lock onto the scoreboard on frame 1
     @Volatile
     private var lastPrimaryCorner: ScoreboardCorner? = null
 
@@ -90,17 +98,24 @@ class MatchClockAutoSyncEngine {
         var discoveredCorner: ScoreboardCorner? = null,
         var lockedRoi: RectF? = null,
         var consecutiveMisses: Int = 0,
+        var discoveryDiagnosticLogs: Int = 0,
         val observations: MutableList<ClockObservation> = mutableListOf()
     )
 
     /**
-     * Executes an on-demand 2-5 second clock discovery & tick-tracking burst on both channels.
+     * Executes an on-demand 2.5–8.5 second clock discovery & tick-tracking burst on both channels.
+     *
+     * @param onPrimarySurfaceBlank Optional recovery hook invoked ONCE if the primary SurfaceView
+     *   returns pure-black frames across all PixelCopy strategies (e.g., Amlogic HW video overlay).
+     *   Returns `true` if a TextureView fallback was activated and the scan should continue.
      */
     suspend fun runAutoSync(
         capturePrimary: suspend (roi: RectF, maxW: Int, maxH: Int, copyHandler: Handler) -> Bitmap?,
         captureCommentary: suspend (roi: RectF, maxW: Int, maxH: Int, copyHandler: Handler) -> Bitmap?,
+        onPrimarySurfaceBlank: (suspend () -> Boolean)? = null,
         onProgress: (AutoSyncProgress) -> Unit = {}
     ): SyncCalculationResult = withContext(Dispatchers.Default) {
+        VideoSurfaceFrameCapturer.resetSessionHints()
         val (copyThread, copyHandler) = VideoSurfaceFrameCapturer.createCopyThread()
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
@@ -108,7 +123,9 @@ class MatchClockAutoSyncEngine {
         val commentaryTracker = ChannelTracker()
 
         val primaryCornerOrder = buildPrimaryCornerOrder()
-        val startElapsedMs = SystemClock.elapsedRealtime()
+        var startElapsedMs = SystemClock.elapsedRealtime()
+        var ocrWarmupDone = false
+        var attemptedSurfaceFallback = false
 
         try {
             while (coroutineContext.isActive) {
@@ -116,25 +133,49 @@ class MatchClockAutoSyncEngine {
                 val elapsedTotalMs = loopStartMs - startElapsedMs
                 if (elapsedTotalMs >= MAX_SCAN_DURATION_MS) break
 
+                val ocrTimeoutMs = if (ocrWarmupDone) OCR_STEADY_TIMEOUT_MS else OCR_FIRST_PASS_TIMEOUT_MS
+
                 // 1. Sample Primary (foreign) channel with multi-corner discovery + tight ROI lock
-                sampleChannel(
+                val primaryGotAnyBitmap = sampleChannel(
                     channelName = "Primary",
                     tracker = primaryTracker,
                     cornerOrder = primaryCornerOrder,
                     recognizer = recognizer,
                     copyHandler = copyHandler,
+                    ocrTimeoutMs = ocrTimeoutMs,
                     capture = capturePrimary
                 )
+                if (primaryGotAnyBitmap) ocrWarmupDone = true
+
+                // If primary SurfaceView returned pure-black frames (e.g., Amlogic S4 HW overlay plane),
+                // invoke the self-healing TextureView fallback once and reset the scan timer cleanly.
+                if (!primaryGotAnyBitmap &&
+                    !attemptedSurfaceFallback &&
+                    primaryTracker.observations.isEmpty() &&
+                    VideoSurfaceFrameCapturer.lastSurfaceCaptureReturnedBlank &&
+                    onPrimarySurfaceBlank != null
+                ) {
+                    attemptedSurfaceFallback = true
+                    Log.w(TAG, "Primary SurfaceView returned blank frames; activating TextureView sync fallback")
+                    val switched = onPrimarySurfaceBlank.invoke()
+                    if (switched) {
+                        VideoSurfaceFrameCapturer.resetSessionHints()
+                        startElapsedMs = SystemClock.elapsedRealtime()
+                        continue
+                    }
+                }
 
                 // 2. Sample Commentary (beIN/STARZPLAY) channel with Top-Left priority + tight ROI lock
-                sampleChannel(
+                val commentaryGotAnyBitmap = sampleChannel(
                     channelName = "Commentary",
                     tracker = commentaryTracker,
                     cornerOrder = COMMENTARY_CORNERS,
                     recognizer = recognizer,
                     copyHandler = copyHandler,
+                    ocrTimeoutMs = if (ocrWarmupDone) OCR_STEADY_TIMEOUT_MS else OCR_FIRST_PASS_TIMEOUT_MS,
                     capture = captureCommentary
                 )
+                if (commentaryGotAnyBitmap) ocrWarmupDone = true
 
                 val pTicks = MatchClockSyncCalculator.extractVerifiedTicks(primaryTracker.observations).size
                 val cTicks = MatchClockSyncCalculator.extractVerifiedTicks(commentaryTracker.observations).size
@@ -149,12 +190,12 @@ class MatchClockAutoSyncEngine {
                     )
                 )
 
-                // Remember foreign channel's scoreboard corner for fast repeat scans
+                // Remember foreign channel's scoreboard corner for fast repeat & 5-min silent scans
                 primaryTracker.discoveredCorner?.let { lastPrimaryCorner = it }
 
-                // Early exit once both channels have strong tick confirmation (~2.2-2.8s typical!)
+                // Early exit once both channels have strong tick confirmation (~2.2-3.2s typical!)
                 val hasStrongLock = pTicks >= 2 && cTicks >= 2
-                val hasAcceptableLock = pTicks >= 1 && cTicks >= 1 && elapsedTotalMs >= 2_600L
+                val hasAcceptableLock = pTicks >= 1 && cTicks >= 1 && elapsedTotalMs >= 2_800L
                 if (hasStrongLock || hasAcceptableLock) {
                     Log.i(TAG, "Early exit at ${elapsedTotalMs}ms (primaryTicks=$pTicks, commentaryTicks=$cTicks)")
                     break
@@ -191,6 +232,12 @@ class MatchClockAutoSyncEngine {
         }
     }
 
+    fun getCornerHint(): ScoreboardCorner? = lastPrimaryCorner
+
+    fun setCornerHint(corner: ScoreboardCorner?) {
+        lastPrimaryCorner = corner
+    }
+
     fun clearCornerHint() {
         lastPrimaryCorner = null
     }
@@ -200,28 +247,44 @@ class MatchClockAutoSyncEngine {
         return listOf(hint) + PRIMARY_DEFAULT_CORNERS.filter { it != hint }
     }
 
+    /**
+     * Returns `true` if at least one non-null bitmap was captured during this sampling cycle.
+     */
     private suspend fun sampleChannel(
         channelName: String,
         tracker: ChannelTracker,
         cornerOrder: List<ScoreboardCorner>,
         recognizer: TextRecognizer,
         copyHandler: Handler,
+        ocrTimeoutMs: Long,
         capture: suspend (roi: RectF, maxW: Int, maxH: Int, copyHandler: Handler) -> Bitmap?
-    ) {
-        // Fast path: if we already locked onto the clock's tight ROI or corner, scan ONLY that small patch!
+    ): Boolean {
+        // Fast path: if we already locked onto the clock's tight ROI or corner, scan ONLY that patch!
         val currentRoi = tracker.lockedRoi ?: tracker.discoveredCorner?.roi
         if (currentRoi != null) {
             val isLocked = tracker.lockedRoi != null
             val maxW = if (isLocked) LOCKED_MAX_W else DISCOVERY_MAX_W
             val maxH = if (isLocked) LOCKED_MAX_H else DISCOVERY_MAX_H
-            val reading = captureAndRecognize(currentRoi, maxW, maxH, recognizer, copyHandler, capture)
-            if (reading != null) {
+            val outcome = captureAndRecognize(
+                channelName = channelName,
+                regionTag = if (isLocked) "LOCKED" else tracker.discoveredCorner?.label ?: "ROI",
+                roi = currentRoi,
+                maxW = maxW,
+                maxH = maxH,
+                recognizer = recognizer,
+                copyHandler = copyHandler,
+                ocrTimeoutMs = ocrTimeoutMs,
+                allowContrastRetry = !isLocked || tracker.consecutiveMisses >= 1,
+                logDiagnostics = false,
+                capture = capture
+            )
+            if (outcome.reading != null) {
                 tracker.consecutiveMisses = 0
-                tracker.observations.add(reading.observation)
-                if (!isLocked && reading.lockedRoi != null) {
-                    tracker.lockedRoi = reading.lockedRoi
+                tracker.observations.add(outcome.reading.observation)
+                if (!isLocked && outcome.reading.lockedRoi != null) {
+                    tracker.lockedRoi = outcome.reading.lockedRoi
                 }
-                return
+                return outcome.hadBitmap
             } else {
                 tracker.consecutiveMisses++
                 if (isLocked && tracker.consecutiveMisses >= 2) {
@@ -233,30 +296,41 @@ class MatchClockAutoSyncEngine {
                     tracker.discoveredCorner = null
                     tracker.consecutiveMisses = 0
                 }
-                return
+                return outcome.hadBitmap
             }
         }
 
         // Discovery cascade: test candidate corners in priority order until we locate the match clock
+        var anyBitmap = false
+        val shouldLog = tracker.discoveryDiagnosticLogs < 2
+        if (shouldLog) tracker.discoveryDiagnosticLogs++
+
         for (corner in cornerOrder) {
-            if (!coroutineContext.isActive) return
-            val reading = captureAndRecognize(
+            if (!coroutineContext.isActive) return anyBitmap
+            val outcome = captureAndRecognize(
+                channelName = channelName,
+                regionTag = corner.label,
                 roi = corner.roi,
                 maxW = DISCOVERY_MAX_W,
                 maxH = DISCOVERY_MAX_H,
                 recognizer = recognizer,
                 copyHandler = copyHandler,
+                ocrTimeoutMs = ocrTimeoutMs,
+                allowContrastRetry = true,
+                logDiagnostics = shouldLog,
                 capture = capture
             )
-            if (reading != null) {
+            if (outcome.hadBitmap) anyBitmap = true
+            if (outcome.reading != null) {
                 tracker.discoveredCorner = corner
-                tracker.lockedRoi = reading.lockedRoi
+                tracker.lockedRoi = outcome.reading.lockedRoi
                 tracker.consecutiveMisses = 0
-                tracker.observations.add(reading.observation)
-                Log.d(TAG, "$channelName clock discovered in ${corner.name}: ${reading.observation.displayText}")
-                return
+                tracker.observations.add(outcome.reading.observation)
+                Log.i(TAG, "$channelName clock discovered in ${corner.name}: ${outcome.reading.observation.displayText}")
+                return true
             }
         }
+        return anyBitmap
     }
 
     private data class CaptureRecognitionResult(
@@ -264,52 +338,125 @@ class MatchClockAutoSyncEngine {
         val lockedRoi: RectF?
     )
 
+    private data class CaptureAttemptOutcome(
+        val hadBitmap: Boolean,
+        val reading: CaptureRecognitionResult?
+    )
+
     private suspend fun captureAndRecognize(
+        channelName: String,
+        regionTag: String,
         roi: RectF,
         maxW: Int,
         maxH: Int,
         recognizer: TextRecognizer,
         copyHandler: Handler,
+        ocrTimeoutMs: Long,
+        allowContrastRetry: Boolean,
+        logDiagnostics: Boolean,
         capture: suspend (roi: RectF, maxW: Int, maxH: Int, copyHandler: Handler) -> Bitmap?
-    ): CaptureRecognitionResult? {
+    ): CaptureAttemptOutcome {
         val capturedAtMs = SystemClock.elapsedRealtime()
-        val bitmap = capture(roi, maxW, maxH, copyHandler) ?: return null
+        val bitmap = capture(roi, maxW, maxH, copyHandler) ?: return CaptureAttemptOutcome(false, null)
 
         return try {
             val bmpW = bitmap.width
             val bmpH = bitmap.height
-            if (bmpW <= 0 || bmpH <= 0) return null
+            if (bmpW <= 0 || bmpH <= 0) return CaptureAttemptOutcome(false, null)
 
-            val image = InputImage.fromBitmap(bitmap, 0)
-            val visionText: Text = withTimeoutOrNull(OCR_TIMEOUT_MS) {
-                recognizer.process(image).await()
-            } ?: return null
+            // Pass 1: Direct ML Kit OCR on original captured bitmap
+            val rawParsed = runOcrPass(bitmap, recognizer, ocrTimeoutMs, logDiagnostics, "$channelName/$regionTag")
+            val parsed = rawParsed ?: if (allowContrastRetry) {
+                // Pass 2: High-contrast grayscale enhancement for yellow/translucent/low-contrast scorebugs
+                val enhanced = createHighContrastBitmap(bitmap)
+                try {
+                    runOcrPass(enhanced, recognizer, ocrTimeoutMs, false, "$channelName/$regionTag-HC")
+                } finally {
+                    if (!enhanced.isRecycled) enhanced.recycle()
+                }
+            } else {
+                null
+            }
 
-            val fragments = extractFragments(visionText)
-            val parsed = MatchClockParser.parseBestClock(fragments) ?: return null
+            if (parsed == null) {
+                return CaptureAttemptOutcome(true, null)
+            }
 
             val lockedRoi = parsed.bounds?.let { bounds ->
                 computeTightLockedRoi(roi, bounds, bmpW, bmpH)
             }
 
-            CaptureRecognitionResult(
-                observation = ClockObservation(
-                    totalSeconds = parsed.totalSeconds,
-                    capturedAtMs = capturedAtMs,
-                    displayText = parsed.displayText
-                ),
-                lockedRoi = lockedRoi
+            CaptureAttemptOutcome(
+                hadBitmap = true,
+                reading = CaptureRecognitionResult(
+                    observation = ClockObservation(
+                        totalSeconds = parsed.totalSeconds,
+                        capturedAtMs = capturedAtMs,
+                        displayText = parsed.displayText
+                    ),
+                    lockedRoi = lockedRoi
+                )
             )
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Log.w(TAG, "OCR pass error: ${e.message}")
-            null
+            Log.w(TAG, "OCR pass error ($channelName/$regionTag): ${e.message}")
+            CaptureAttemptOutcome(true, null)
         } finally {
             if (!bitmap.isRecycled) {
                 bitmap.recycle()
             }
         }
+    }
+
+    private suspend fun runOcrPass(
+        bitmap: Bitmap,
+        recognizer: TextRecognizer,
+        timeoutMs: Long,
+        logDiagnostics: Boolean,
+        tag: String
+    ): ParsedMatchClock? {
+        val image = InputImage.fromBitmap(bitmap, 0)
+        val visionText: Text = withTimeoutOrNull(timeoutMs) {
+            recognizer.process(image).await()
+        } ?: run {
+            Log.w(TAG, "ML Kit OCR timed out after ${timeoutMs}ms on $tag (${bitmap.width}x${bitmap.height})")
+            return null
+        }
+
+        val fragments = extractFragments(visionText)
+        val parsed = MatchClockParser.parseBestClock(fragments)
+        if (logDiagnostics && parsed == null) {
+            val preview = visionText.text.replace("\n", " | ").take(120)
+            Log.d(TAG, "OCR miss on $tag (${bitmap.width}x${bitmap.height}): raw='$preview'")
+        }
+        return parsed
+    }
+
+    /**
+     * Generates a grayscale high-contrast copy of the scoreboard patch to make low-contrast
+     * broadcast overlays (e.g. white text on bright yellow/cyan/translucent bars) crisp for OCR.
+     */
+    private fun createHighContrastBitmap(source: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val gray = ColorMatrix().apply { setSaturation(0f) }
+        val contrast = 1.65f
+        val translate = (-0.5f * contrast + 0.5f) * 255f
+        val contrastMatrix = ColorMatrix(
+            floatArrayOf(
+                contrast, 0f, 0f, 0f, translate,
+                0f, contrast, 0f, 0f, translate,
+                0f, 0f, contrast, 0f, translate,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        gray.postConcat(contrastMatrix)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(gray)
+        }
+        canvas.drawBitmap(source, 0f, 0f, paint)
+        return out
     }
 
     private fun extractFragments(visionText: Text): List<OcrTextFragment> {
@@ -347,8 +494,8 @@ class MatchClockAutoSyncEngine {
         val boxH = (normBottom - normTop).coerceAtLeast(0.02f)
 
         // Add generous padding so split stoppage clocks (+02:15) or minor scoreboard shifts stay inside
-        val padX = maxOf(0.055f, boxW * 0.65f)
-        val padY = maxOf(0.04f, boxH * 0.70f)
+        val padX = maxOf(0.06f, boxW * 0.70f)
+        val padY = maxOf(0.045f, boxH * 0.75f)
 
         var left = (normLeft - padX).coerceIn(0f, 1f)
         var right = (normRight + padX).coerceIn(0f, 1f)
@@ -356,8 +503,8 @@ class MatchClockAutoSyncEngine {
         var bottom = (normBottom + padY).coerceIn(0f, 1f)
 
         // Enforce a safe minimum crop window so ML Kit always has enough context around the digits
-        val minW = 0.16f
-        val minH = 0.10f
+        val minW = 0.18f
+        val minH = 0.12f
         if (right - left < minW) {
             val center = (left + right) / 2f
             left = (center - minW / 2f).coerceIn(0f, 1f - minW)

@@ -4,6 +4,9 @@ import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.data.model.LocalTrendingMedia
+import com.eliteprime.app.data.model.MatchGoalEvent
+import com.eliteprime.app.data.model.MatchedRadarChannel
+import com.eliteprime.app.data.model.RadarMatch
 
 data class HomeCategoryRow(
     val categoryId: String,
@@ -25,6 +28,12 @@ data class DashboardUiState(
     val continueWatching: List<PlaybackHistory> = emptyList(),
     val trendingMovies: List<TrendingItem<Movie>> = emptyList(),
     val trendingSeries: List<TrendingItem<Series>> = emptyList(),
+    val topTeamMatches: List<RadarMatch> = emptyList(), // Top 5 European leagues' top 5 clubs matches (Today/Tomorrow, max 20)
+    val selectedMatch: RadarMatch? = null,
+    val isLoadingMatchChannels: Boolean = false,
+    val matchedMatchChannels: List<MatchedRadarChannel> = emptyList(),
+    val isLoadingMatchGoals: Boolean = false,
+    val matchGoals: List<MatchGoalEvent> = emptyList(),
     val appTrendingItems: List<LocalTrendingMedia<Any>> = emptyList(), // Weekly top trending Movies & Series on the app (Firestore)
     val recentlyAdded: List<Any> = emptyList(),
     val categoryRows: List<HomeCategoryRow> = emptyList()

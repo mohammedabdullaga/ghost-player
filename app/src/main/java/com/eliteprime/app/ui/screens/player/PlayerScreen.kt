@@ -8,8 +8,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -17,8 +21,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eliteprime.app.R
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
+import com.eliteprime.app.ui.components.SilentCommentarySyncSurface
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -35,6 +42,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eliteprime.app.MainActivity
 import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlaybackState
@@ -134,11 +142,28 @@ fun PlayerScreen(
 
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    val showForeignCommentaryBanner by viewModel.showForeignCommentaryBanner.collectAsStateWithLifecycle()
     val isAutoNextOverlayVisible = viewModel.type == "series" && autoNextCountdownSec != null && nextEpisode != null && !resumePrompt.show
     val isSkipActionOverlayVisible = activeSkipOverlay != null && !isAutoNextOverlayVisible && !resumePrompt.show
     val isAnyDialogOpen = showAudioDialog || showSubtitleDialog || showTimeshiftWelcomeStudio || showAudioSyncDialog
+    val isForeignCommentaryBannerVisible = showForeignCommentaryBanner && viewModel.type == "live" && !isAnyDialogOpen
     val autoNextPlayFocusRequester = remember { FocusRequester() }
     val skipActionFocusRequester = remember { FocusRequester() }
+    val foreignBannerEnableFocusRequester = remember { FocusRequester() }
+
+    // Auto-dismiss foreign commentary sync banner after 5 seconds if the user does not interact with it
+    LaunchedEffect(isForeignCommentaryBannerVisible) {
+        if (isForeignCommentaryBannerVisible) {
+            if (isTv) {
+                delay(120)
+                runCatching { foreignBannerEnableFocusRequester.requestFocus() }
+                delay(4_880L)
+            } else {
+                delay(5_000L)
+            }
+            viewModel.dismissForeignCommentaryBanner()
+        }
+    }
 
     // Auto-focus logic for TV (only when no dialog or overlay is open)
     LaunchedEffect(
@@ -147,6 +172,7 @@ fun PlayerScreen(
         isAnyDialogOpen,
         isAutoNextOverlayVisible,
         isSkipActionOverlayVisible,
+        isForeignCommentaryBannerVisible,
         activeSkipOverlay?.segmentId
     ) {
         if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen) {
@@ -155,6 +181,7 @@ fun PlayerScreen(
                 when {
                     isAutoNextOverlayVisible -> autoNextPlayFocusRequester.requestFocus()
                     isSkipActionOverlayVisible -> skipActionFocusRequester.requestFocus()
+                    isForeignCommentaryBannerVisible -> foreignBannerEnableFocusRequester.requestFocus()
                     else -> trapFocusRequester.requestFocus()
                 }
             } catch (_: Exception) {}
@@ -209,6 +236,8 @@ fun PlayerScreen(
             viewModel.cancelAutoNextEpisode()
         } else if (isSkipActionOverlayVisible && isTv && !showControls) {
             viewModel.dismissActiveSkipOverlay()
+        } else if (isForeignCommentaryBannerVisible && isTv) {
+            viewModel.dismissForeignCommentaryBanner()
         } else if (!isTv) {
             exitPlayer()
         } else if (showControls) {
@@ -242,6 +271,7 @@ fun PlayerScreen(
             }
     ) {
         // Video surface for both TV and Mobile
+        val preferTextureViewForSync by viewModel.liveAudioInjectorManager.preferTextureViewForSync.collectAsState()
         val resizeMode = when (aspectRatio) {
             AspectRatio.FIT.modeName -> PlayerSurfaceResizeMode.FIT
             AspectRatio.ZOOM.modeName -> PlayerSurfaceResizeMode.ZOOM
@@ -251,12 +281,24 @@ fun PlayerScreen(
             playerEngine = playerEngine,
             globalPlayerState = null,
             resizeMode = resizeMode,
+            surfaceType = if (viewModel.type == "live" && preferTextureViewForSync) {
+                PlayerRenderSurfaceType.TEXTURE_VIEW
+            } else {
+                PlayerRenderSurfaceType.SURFACE_VIEW
+            },
             modifier = Modifier.fillMaxSize()
         )
 
+        if (viewModel.type == "live") {
+            SilentCommentarySyncSurface(
+                liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
+
         // 1. Background Key Trap (TV only, when UI and dialogs are hidden)
         // D-pad Left/Right: seek, Center: show controls, Up/Down/CH+/CH-: channel switch for live
-        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen && !isAutoNextOverlayVisible && !isSkipActionOverlayVisible) {
+        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen && !isAutoNextOverlayVisible && !isSkipActionOverlayVisible && !isForeignCommentaryBannerVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -505,23 +547,31 @@ fun PlayerScreen(
             }
 
             // Non-intrusive Foreign Sports Channel -> Auto Arabic Commentary Sync prompt
-            val showForeignCommentaryBanner by viewModel.showForeignCommentaryBanner.collectAsState()
+            // Auto-focuses Enable on TV, supports D-pad Left/Right + OK + Back, and auto-dismisses after 5s
             AnimatedVisibility(
-                visible = showForeignCommentaryBanner && viewModel.type == "live" && !showAudioSyncDialog,
+                visible = isForeignCommentaryBannerVisible,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 24.dp, start = 20.dp, end = 20.dp)
             ) {
+                var isEnableFocused by remember { mutableStateOf(false) }
+                var isCloseFocused by remember { mutableStateOf(false) }
+
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xEB0F141F),
-                    border = BorderStroke(1.2.dp, Color(0xAAFFB300)),
+                    border = BorderStroke(
+                        width = if (isEnableFocused || isCloseFocused) 1.8.dp else 1.2.dp,
+                        color = if (isEnableFocused || isCloseFocused) Color(0xFFFFCA28) else Color(0xAAFFB300)
+                    ),
                     tonalElevation = 10.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .focusGroup(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -538,32 +588,48 @@ fun PlayerScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Button(
-                            onClick = {
-                                viewModel.dismissForeignCommentaryBanner()
-                                showAudioSyncDialog = true
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFFFB300),
-                                contentColor = Color(0xFF0B0E14)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isEnableFocused) Color(0xFFFFD54F) else Color(0xFFFFB300),
+                            border = if (isEnableFocused) BorderStroke(2.dp, Color.White) else null,
+                            modifier = Modifier
+                                .height(34.dp)
+                                .focusRequester(foreignBannerEnableFocusRequester)
+                                .onFocusChanged { isEnableFocused = it.isFocused }
+                                .clickable {
+                                    viewModel.dismissForeignCommentaryBanner()
+                                    showAudioSyncDialog = true
+                                }
                         ) {
-                            Text(
-                                text = stringResource(R.string.player_foreign_commentary_enable),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.player_foreign_commentary_enable),
+                                    color = Color(0xFF0B0E14),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { viewModel.dismissForeignCommentaryBanner() },
-                            modifier = Modifier.size(28.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (isCloseFocused) Color(0x33FFFFFF) else Color.Transparent)
+                                .then(
+                                    if (isCloseFocused) Modifier.border(2.dp, Color.White, CircleShape)
+                                    else Modifier
+                                )
+                                .onFocusChanged { isCloseFocused = it.isFocused }
+                                .clickable { viewModel.dismissForeignCommentaryBanner() }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = stringResource(R.string.generic_close),
-                                tint = Color(0xFF9AA3B5),
+                                tint = if (isCloseFocused) Color.White else Color(0xFF9AA3B5),
                                 modifier = Modifier.size(18.dp)
                             )
                         }

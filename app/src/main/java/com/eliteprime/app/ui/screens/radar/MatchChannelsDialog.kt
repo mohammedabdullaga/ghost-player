@@ -81,8 +81,8 @@ fun MatchChannelsDialog(
                 .widthIn(max = 520.dp)
                 .heightIn(max = 640.dp),
             shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF0E131D),
-            border = BorderStroke(1.dp, Color(0x2B00E5FF)),
+            color = if (isFinished) Color(0xFF14171D) else Color(0xFF0E131D),
+            border = BorderStroke(1.dp, if (isFinished) Color(0x459EA6B5) else Color(0x2B00E5FF)),
             tonalElevation = 12.dp
         ) {
             Column(
@@ -283,7 +283,6 @@ private fun CompactChannelRow(
             .fillMaxWidth()
             .height(48.dp)
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Row(
@@ -469,7 +468,6 @@ private fun ChannelVariantRow(
             .fillMaxWidth()
             .height(40.dp)
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Row(
@@ -548,7 +546,6 @@ private fun CompactTeamSearchRow(
             .fillMaxWidth()
             .height(46.dp)
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Row(

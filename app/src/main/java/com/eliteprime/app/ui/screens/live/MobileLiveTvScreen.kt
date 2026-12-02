@@ -55,6 +55,7 @@ import coil3.compose.AsyncImage
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.EPGProgram
 import com.eliteprime.app.data.local.entity.LiveStream
+import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.components.CategoryManagementDialog
@@ -496,12 +497,23 @@ fun MobileLiveTvScreen(
                         ) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 if (previewChannel != null) {
+                                    val preferTextureViewForSync by viewModel.liveAudioInjectorManager.preferTextureViewForSync.collectAsState()
                                     if (globalMode != PlayerViewMode.FULLSCREEN) {
                                         PlayerRenderView(
                                             playerEngine = viewModel.playerEngine,
+                                            surfaceType = if (preferTextureViewForSync) {
+                                                PlayerRenderSurfaceType.TEXTURE_VIEW
+                                            } else {
+                                                PlayerRenderSurfaceType.SURFACE_VIEW
+                                            },
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
+
+                                    SilentCommentarySyncSurface(
+                                        liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    )
 
                                     // Top overlay bar: favorite button (top-end, cleanly styled)
                                     Box(

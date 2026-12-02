@@ -15,6 +15,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,9 +61,11 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.ui.components.ArenaLiveLogo
 import com.eliteprime.app.ui.components.TvConfirmDialog
 import com.eliteprime.app.ui.components.TvExitDialog
+import com.eliteprime.app.ui.screens.radar.MatchChannelsDialog
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
@@ -359,6 +362,8 @@ fun TvHomeScreen(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -396,6 +401,25 @@ fun TvHomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
     val topBarFocusRequester = remember { FocusRequester() }
+
+    uiState.selectedMatch?.let { selectedMatch ->
+        MatchChannelsDialog(
+            match = selectedMatch,
+            isLoading = uiState.isLoadingMatchChannels,
+            channels = uiState.matchedMatchChannels,
+            isLoadingGoals = uiState.isLoadingMatchGoals,
+            goals = uiState.matchGoals,
+            onChannelClick = { matched ->
+                viewModel.dismissMatchChannelsDialog()
+                onPlayMatchChannel(matched)
+            },
+            onSearchTeam = { team ->
+                viewModel.dismissMatchChannelsDialog()
+                onSearchTeam(team)
+            },
+            onDismiss = { viewModel.dismissMatchChannelsDialog() }
+        )
+    }
 
     LaunchedEffect(Unit) {
         delay(50)
@@ -641,6 +665,31 @@ fun TvHomeScreen(
                         }
                     }
                 } ?: Spacer(modifier = Modifier.height(160.dp))
+            }
+
+            if (uiState.topTeamMatches.isNotEmpty()) {
+                item(key = "tv_home_top_matches_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.home_top_matches_title)
+                    ) {
+                        LazyRow(
+                            modifier = Modifier.focusGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(horizontal = 44.dp)
+                        ) {
+                            items(
+                                uiState.topTeamMatches,
+                                key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                            ) { match ->
+                                TvCompactRadarMatchCard(
+                                    match = match,
+                                    showLeagueLabel = true,
+                                    onClick = { viewModel.onMatchClicked(match) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (uiState.appTrendingItems.isNotEmpty()) {

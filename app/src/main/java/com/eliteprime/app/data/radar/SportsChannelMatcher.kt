@@ -1,6 +1,7 @@
 package com.eliteprime.app.data.radar
 
 import com.eliteprime.app.data.local.entity.LiveStream
+import com.eliteprime.app.data.model.CachedMatchedChannelGroup
 import com.eliteprime.app.data.model.ChannelMatchTier
 import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.data.model.RadarMatch
@@ -63,10 +64,13 @@ class SportsChannelMatcher @Inject constructor() {
         )
 
         private val DISPLAY_DECORATION_REGEX = Regex("""[#*_=~•|]+""")
+        private val EMPTY_BRACKETS_REGEX = Regex("""\(\s*\)|\[\s*]""")
         private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{Nd}\s]+""")
         private val MULTI_SPACE_REGEX = Regex("""\s+""")
         private val NUMBER_REGEX = Regex("""\b(\d{1,3})\b""")
         private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
+        private val ALPHA_DIGIT_BOUNDARY_REGEX = Regex("""([a-z])(\d)""")
+        private val DIGIT_ALPHA_BOUNDARY_REGEX = Regex("""(\d)([a-z])""")
 
         // Brand alias normalizers applied BEFORE punctuation stripping
         private val MOVISTAR_PLUS_REGEX = Regex("""\bm\s*\+\s*""", RegexOption.IGNORE_CASE)
@@ -85,7 +89,7 @@ class SportsChannelMatcher @Inject constructor() {
         private val Q_HD_REGEX = Regex("""\b(hd|720p?|hq)\b""", RegexOption.IGNORE_CASE)
         private val Q_LOW_REGEX = Regex("""\b(sd|lq|low|low\s*quality|480p?|360p?|mobile|backup|bak|slow)\b""", RegexOption.IGNORE_CASE)
 
-        // Strong non-Arabic region/language markers (used for Arabic detection on beIN)
+        // Strong non-Arabic region/language markers (pre-compiled into a single fast regex for beIN Arabic detection)
         private val NON_ARABIC_MARKERS = listOf(
             "uk", "us", "usa", "en", "eng", "english", "fr", "fra", "france",
             "es", "esp", "spain", "de", "ger", "germany", "it", "ita", "italy",
@@ -96,14 +100,19 @@ class SportsChannelMatcher @Inject constructor() {
             "bt sport", "viaplay", "eurosport", "nova sport", "setanta", "supersport",
             "max", "xtra", "asia"
         )
+        private val NON_ARABIC_MARKERS_REGEX = Regex(
+            """\b(?:${NON_ARABIC_MARKERS.joinToString("|") { Regex.escape(it) }})\b""",
+            RegexOption.IGNORE_CASE
+        )
 
         private val ARABIC_PREFIX_REGEX = Regex(
             """(^|[\s|\[\](:/\-])(ar|ara|arabic|mena|ksa|uae|qatar|egy|beinar|bein\s*ar)([\s|\[\]):/\-]|$)""",
             RegexOption.IGNORE_CASE
         )
 
-        private val ARABIC_NETWORK_KEYWORDS = listOf(
-            "ssc", "thmanyah", "thamanyah", "ad sport", "abu dhabi", "alkass",
+        private val ARABIC_SHORT_NETWORK_REGEX = Regex("""\bssc\b""", RegexOption.IGNORE_CASE)
+        private val ARABIC_LONG_NETWORK_KEYWORDS = listOf(
+            "thmanyah", "thamanyah", "ad sport", "abu dhabi", "alkass",
             "al kass", "kass", "starzplay", "riyadiya", "on time",
             "ontime", "dubai sport", "sharjah sport", "kuwait sport", "oman sport",
             "بي ان", "السعودية الرياضية", "الكاس", "الكأس", "أبوظبي", "ابوظبي", "ثمانية", "الرياضية"
@@ -169,8 +178,8 @@ class SportsChannelMatcher @Inject constructor() {
             "ma" to "ma", "mar" to "ma", "morocco" to "ma"
         )
 
-        // Country words that may appear inside a stream name (for regional brand matching like "DAZN Spain")
-        private val COUNTRY_NAME_HINTS = mapOf(
+        // Pre-compiled country hint regexes (for regional brand matching like "DAZN Spain")
+        private val COUNTRY_NAME_HINT_REGEXES: Map<String, Regex> = mapOf(
             "es" to listOf("spain", "espana", "espanol"),
             "de" to listOf("germany", "deutsch"),
             "it" to listOf("italy", "italia"),
@@ -183,14 +192,15 @@ class SportsChannelMatcher @Inject constructor() {
             "nz" to listOf("new zealand"),
             "pl" to listOf("poland", "polska"),
             "nl" to listOf("netherlands", "nederland")
-        )
+        ).mapValues { (_, hints) ->
+            Regex("""\b(?:${hints.joinToString("|") { Regex.escape(it) }})\b""")
+        }
 
         private val ARAB_ISO_CODES = setOf("ar", "qa", "sa", "ae", "eg", "kw", "bh", "om", "ma")
         private val BALKAN_ISO_CODES = setOf("si", "hr", "rs", "ba", "me", "mk")
 
         // Decorative category separator patterns commonly embedded in live playlists
         private val SEPARATOR_PATTERN_REGEX = Regex("""(###|---|===|\*\*\*|~~~|•••|━━━|───|═══|▪▪▪|◆◆◆|▬▬▬|___|\+\+\+|<<<|>>>)""")
-        private val HAS_LETTER_OR_DIGIT_REGEX = Regex("""[\p{L}\p{Nd}]""")
 
         /**
          * Converts a 2-letter ISO country code (e.g., "GB", "ES", "SA", "AE") into its
@@ -231,6 +241,7 @@ class SportsChannelMatcher @Inject constructor() {
     private var cachedIndex: CachedChannelIndex? = null
 
     private val matchedResultCache = ConcurrentHashMap<String, List<MatchedRadarChannel>>()
+    private val hydratedEventResultCache = ConcurrentHashMap<String, List<MatchedRadarChannel>>()
 
     val indexedPlaylistSize: Int
         get() = cachedIndex?.fingerprint?.size ?: -1
@@ -240,15 +251,115 @@ class SportsChannelMatcher @Inject constructor() {
     fun invalidateCache() {
         cachedIndex = null
         matchedResultCache.clear()
+        hydratedEventResultCache.clear()
     }
 
     fun clearMatchResultCache() {
         matchedResultCache.clear()
+        hydratedEventResultCache.clear()
     }
 
     fun getCachedMatchResult(match: RadarMatch, maxResults: Int = 18): List<MatchedRadarChannel>? {
+        if (match.idEvent.isNotBlank()) {
+            hydratedEventResultCache[match.idEvent]?.let { return it.take(maxResults) }
+        }
         if (cachedIndex == null) return null
         return matchedResultCache[buildMatchCacheKey(match, maxResults)]
+    }
+
+    fun putHydratedEventResult(eventId: String, channels: List<MatchedRadarChannel>) {
+        if (eventId.isNotBlank() && channels.isNotEmpty()) {
+            hydratedEventResultCache[eventId] = channels
+        }
+    }
+
+    /**
+     * Converts computed [MatchedRadarChannel] groups into compact PII-free ID records
+     * suitable for shared Cloud Firestore (`sports_radar_channels/{eventId}`) caching.
+     */
+    fun toCachedChannelGroups(
+        channels: List<MatchedRadarChannel>,
+        maxGroups: Int = 25
+    ): List<CachedMatchedChannelGroup> {
+        return channels.take(maxGroups).map { ch ->
+            val variantIds = if (ch.variants.isNotEmpty()) {
+                ch.variants.map { it.stream.id }.distinct().take(MAX_VARIANTS_PER_LOGICAL_CHANNEL)
+            } else {
+                listOf(ch.stream.id)
+            }
+            CachedMatchedChannelGroup(
+                primaryStreamId = ch.stream.id,
+                variantStreamIds = variantIds,
+                matchedLabel = ch.matchedLabel,
+                displayName = ch.displayName.ifBlank { cleanDisplayName(ch.stream.name) },
+                isArabicChannel = ch.isArabicChannel,
+                score = ch.score,
+                broadcasterLogoUrl = ch.broadcasterLogoUrl,
+                countryCode = ch.countryCode
+            )
+        }
+    }
+
+    /**
+     * Instantly hydrates shared Firestore cached channel IDs against the user's local
+     * ObjectBox streams (`streamById` fetched via fast PK lookup `liveBox.get(ids)`).
+     * Filters out hidden/locked/missing streams and preserves best-quality variant ordering.
+     */
+    fun hydrateCachedChannelGroups(
+        groups: List<CachedMatchedChannelGroup>,
+        streamById: Map<Long, LiveStream>,
+        maxResults: Int = 18
+    ): List<MatchedRadarChannel> {
+        if (groups.isEmpty() || streamById.isEmpty()) return emptyList()
+        val hydrated = ArrayList<MatchedRadarChannel>(groups.size)
+
+        for (group in groups) {
+            val orderedIds = buildList {
+                add(group.primaryStreamId)
+                group.variantStreamIds.forEach { id ->
+                    if (id != group.primaryStreamId) add(id)
+                }
+            }.take(MAX_VARIANTS_PER_LOGICAL_CHANNEL)
+
+            val resolvedVariants = orderedIds.mapNotNull { streamId ->
+                val stream = streamById[streamId] ?: return@mapNotNull null
+                if (stream.isHidden || stream.isLocked || stream.name.isBlank()) return@mapNotNull null
+                val quality = detectQuality(stream.name)
+                val cleanName = group.displayName.ifBlank { cleanDisplayName(stream.name) }
+                MatchedRadarChannel(
+                    stream = stream,
+                    tier = ChannelMatchTier.TIER_1_BROADCASTER,
+                    matchedLabel = group.matchedLabel,
+                    isArabicChannel = group.isArabicChannel,
+                    score = group.score,
+                    qualityRank = quality.rank,
+                    qualityLabel = quality.label,
+                    broadcasterLogoUrl = group.broadcasterLogoUrl.toSmallSportsDbImage(),
+                    countryCode = group.countryCode,
+                    displayName = cleanName
+                )
+            }
+            if (resolvedVariants.isEmpty()) continue
+
+            val sortedVariants = resolvedVariants.sortedWith(
+                compareBy<MatchedRadarChannel> { TIME_SHIFT_REGEX.containsMatchIn(it.stream.name) }
+                    .thenByDescending { it.qualityRank }
+                    .thenBy { it.stream.name.length }
+            )
+            val primary = sortedVariants.first()
+            hydrated.add(
+                if (sortedVariants.size > 1) primary.copy(variants = sortedVariants) else primary
+            )
+        }
+
+        return hydrated
+            .sortedWith(
+                compareByDescending<MatchedRadarChannel> { it.isArabicChannel }
+                    .thenByDescending { it.qualityRank }
+                    .thenByDescending { it.score }
+                    .thenBy { it.displayName.lowercase(Locale.US) }
+            )
+            .take(maxResults)
     }
 
     /**
@@ -343,18 +454,17 @@ class SportsChannelMatcher @Inject constructor() {
             val countryBucket = explicitCountry ?: if (isArabic) "ar" else "intl"
             val canonicalKey = "$countryBucket|$normFull"
 
+            // Defer expensive cleanDisplayName / detectQuality / resolveDisplayCountryCode
+            // out of the 25k-channel indexing loop — compute only for matched candidates (<30)!
             val normalized = NormalizedStream(
                 stream = stream,
                 rawLower = stripAccents(rawName.lowercase(Locale.US)),
                 normalizedFull = normFull,
                 canonicalKey = canonicalKey,
                 explicitCountry = explicitCountry,
-                countryCode = resolveDisplayCountryCode(rawName, explicitCountry, "", isArabic),
-                cleanName = cleanDisplayName(rawName),
                 alphaTokens = alphaTokens,
                 numbers = numbers,
-                isArabic = isArabic,
-                quality = detectQuality(rawName)
+                isArabic = isArabic
             )
 
             for (alpha in alphaTokens) {
@@ -381,8 +491,14 @@ class SportsChannelMatcher @Inject constructor() {
         val trimmed = channelName.trim()
         if (trimmed.length < 2) return true
         if (SEPARATOR_PATTERN_REGEX.containsMatchIn(trimmed)) return true
-        val alnumCount = HAS_LETTER_OR_DIGIT_REGEX.findAll(trimmed).count()
-        return alnumCount < 2
+        var alnumCount = 0
+        for (i in trimmed.indices) {
+            if (Character.isLetterOrDigit(trimmed[i])) {
+                alnumCount++
+                if (alnumCount >= 2) return false
+            }
+        }
+        return true
     }
 
     /**
@@ -396,7 +512,7 @@ class SportsChannelMatcher @Inject constructor() {
         cleaned = TIME_SHIFT_REGEX.replace(cleaned, " ")
         cleaned = DISPLAY_DECORATION_REGEX.replace(cleaned, " ")
         cleaned = DISPLAY_NOISE_TAG_REGEX.replace(cleaned, " ")
-        cleaned = cleaned.replace(Regex("""\(\s*\)|\[\s*]"""), " ")
+        cleaned = EMPTY_BRACKETS_REGEX.replace(cleaned, " ")
         cleaned = MULTI_SPACE_REGEX.replace(cleaned, " ").trim(' ', '-', ':', '/', '•', '|')
         return cleaned.ifBlank { rawName.trim() }
     }
@@ -443,6 +559,7 @@ class SportsChannelMatcher @Inject constructor() {
                     candidate = candidate
                 )
                 if (score > 0) {
+                    val quality = detectQuality(candidate.stream.name)
                     val displayCountry = resolveDisplayCountryCode(
                         rawChannelName = candidate.stream.name,
                         explicitCountry = candidate.explicitCountry,
@@ -456,11 +573,11 @@ class SportsChannelMatcher @Inject constructor() {
                             matchedLabel = targetName,
                             isArabicChannel = candidate.isArabic,
                             score = score,
-                            qualityRank = candidate.quality.rank,
-                            qualityLabel = candidate.quality.label,
+                            qualityRank = quality.rank,
+                            qualityLabel = quality.label,
                             broadcasterLogoUrl = logoUrl,
                             countryCode = displayCountry,
-                            displayName = candidate.cleanName
+                            displayName = cleanDisplayName(candidate.stream.name)
                         )
                     )
                 }
@@ -613,16 +730,16 @@ class SportsChannelMatcher @Inject constructor() {
             return candCountry == targetCountry || areCountriesCompatible(targetCountry, candCountry)
         }
         if (targetCountry in ARAB_ISO_CODES && candidate.isArabic) return true
-        val hints = COUNTRY_NAME_HINTS[targetCountry] ?: return false
-        return hints.any { hint ->
-            Regex("""\b${Regex.escape(hint)}\b""").containsMatchIn(candidate.rawLower)
-        }
+        val hintRegex = COUNTRY_NAME_HINT_REGEXES[targetCountry] ?: return false
+        return hintRegex.containsMatchIn(candidate.rawLower)
     }
 
     private fun areCountriesCompatible(targetCountry: String, candCountry: String): Boolean {
         if (targetCountry == candCountry) return true
         if (targetCountry in ARAB_ISO_CODES && candCountry in ARAB_ISO_CODES) return true
         if ((targetCountry == "gb" && candCountry == "ie") || (targetCountry == "ie" && candCountry == "gb")) return true
+        if ((targetCountry == "cz" && candCountry == "sk") || (targetCountry == "sk" && candCountry == "cz")) return true
+        if (targetCountry in setOf("lv", "lt", "ee") && candCountry in setOf("lv", "lt", "ee")) return true
         if (targetCountry in BALKAN_ISO_CODES && candCountry == "balkan") return true
         return false
     }
@@ -742,29 +859,30 @@ class SportsChannelMatcher @Inject constructor() {
 
         if (ARABIC_SCRIPT_REGEX.containsMatchIn(raw)) return true
         if (ARABIC_PREFIX_REGEX.containsMatchIn(lower)) return true
+        if (lower.contains("ssc") && ARABIC_SHORT_NETWORK_REGEX.containsMatchIn(lower)) return true
 
-        if (ARABIC_NETWORK_KEYWORDS.any { keyword ->
-                if (keyword.length <= 3) {
-                    Regex("""\b${Regex.escape(keyword)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
-                } else {
-                    lower.contains(keyword)
-                }
-            }
-        ) {
+        if (ARABIC_LONG_NETWORK_KEYWORDS.any { lower.contains(it) }) {
             return true
         }
 
         if (lower.contains("bein")) {
-            val hasForeignMarker = NON_ARABIC_MARKERS.any { marker ->
-                Regex("""\b${Regex.escape(marker)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
-            }
-            return !hasForeignMarker
+            return !NON_ARABIC_MARKERS_REGEX.containsMatchIn(lower)
         }
 
         return false
     }
 
     private fun stripAccents(input: String): String {
+        // Fast path: 95%+ of IPTV channel names are pure ASCII — skip ICU Normalizer completely
+        var allAscii = true
+        for (i in input.indices) {
+            if (input[i].code > 127) {
+                allAscii = false
+                break
+            }
+        }
+        if (allAscii) return input
+
         val replaced = input
             .replace('ð', 'd').replace('Ð', 'd')
             .replace('đ', 'd').replace('Đ', 'd')
@@ -776,18 +894,28 @@ class SportsChannelMatcher @Inject constructor() {
 
     internal fun normalizeName(raw: String): String {
         val withoutPrefix = COUNTRY_PREFIX_REGEX.replace(raw, " ")
-        val withoutTimeShift = TIME_SHIFT_REGEX.replace(withoutPrefix, " ")
+        val withoutTimeShift = if (withoutPrefix.contains('+') || withoutPrefix.contains('-') || withoutPrefix.contains("timeshift", ignoreCase = true)) {
+            TIME_SHIFT_REGEX.replace(withoutPrefix, " ")
+        } else {
+            withoutPrefix
+        }
         var prepped = stripAccents(withoutTimeShift.lowercase(Locale.US))
 
-        // Normalize branded "+" / "." shortcuts BEFORE stripping punctuation
-        prepped = MOVISTAR_WORD_PLUS_REGEX.replace(prepped, "movistar ")
-        prepped = MOVISTAR_PLUS_REGEX.replace(prepped, "movistar ")
-        prepped = MOVISTAR_DOT_REGEX.replace(prepped, "movistar ")
-        prepped = CANAL_PLUS_REGEX.replace(prepped, "canal plus ")
-        prepped = PARAMOUNT_PLUS_REGEX.replace(prepped, "paramount plus ")
-        prepped = ESPN_PLUS_REGEX.replace(prepped, "espn plus ")
-        prepped = STAR_PLUS_REGEX.replace(prepped, "star plus ")
-        prepped = LA_LIGA_REGEX.replace(prepped, "laliga")
+        // Normalize branded "+" / "." shortcuts BEFORE stripping punctuation (guarded by cheap char checks)
+        if ('+' in prepped) {
+            prepped = MOVISTAR_WORD_PLUS_REGEX.replace(prepped, "movistar ")
+            prepped = MOVISTAR_PLUS_REGEX.replace(prepped, "movistar ")
+            prepped = CANAL_PLUS_REGEX.replace(prepped, "canal plus ")
+            prepped = PARAMOUNT_PLUS_REGEX.replace(prepped, "paramount plus ")
+            prepped = ESPN_PLUS_REGEX.replace(prepped, "espn plus ")
+            prepped = STAR_PLUS_REGEX.replace(prepped, "star plus ")
+        }
+        if ('.' in prepped) {
+            prepped = MOVISTAR_DOT_REGEX.replace(prepped, "movistar ")
+        }
+        if (prepped.contains("la ")) {
+            prepped = LA_LIGA_REGEX.replace(prepped, "laliga")
+        }
 
         val cleaned = NON_ALNUM_REGEX.replace(prepped, " ")
 
@@ -797,9 +925,12 @@ class SportsChannelMatcher @Inject constructor() {
             .joinToString(" ")
 
         // Split merged brand+number tokens like "espn2", "bein2", "dazn1" -> "espn 2", "bein 2", "dazn 1"
-        val splitDigits = withoutTechNoise
-            .replace(Regex("""([a-z])(\d)"""), "$1 $2")
-            .replace(Regex("""(\d)([a-z])"""), "$1 $2")
+        val splitDigits = if (withoutTechNoise.any(Char::isDigit)) {
+            val step1 = ALPHA_DIGIT_BOUNDARY_REGEX.replace(withoutTechNoise, "$1 $2")
+            DIGIT_ALPHA_BOUNDARY_REGEX.replace(step1, "$1 $2")
+        } else {
+            withoutTechNoise
+        }
 
         val normalizedTokens = MULTI_SPACE_REGEX.split(splitDigits.trim())
             .filter { it.isNotBlank() && it !in NOISE_WORDS }
@@ -847,11 +978,8 @@ class SportsChannelMatcher @Inject constructor() {
         val normalizedFull: String,
         val canonicalKey: String,
         val explicitCountry: String?,
-        val countryCode: String,
-        val cleanName: String,
         val alphaTokens: Set<String>,
         val numbers: Set<String>,
-        val isArabic: Boolean,
-        val quality: StreamQuality
+        val isArabic: Boolean
     )
 }

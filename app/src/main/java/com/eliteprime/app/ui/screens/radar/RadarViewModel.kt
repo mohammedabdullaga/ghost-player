@@ -313,12 +313,8 @@ class RadarViewModel @Inject constructor(
             match
         }
 
-        // 0ms fast path: already matched & broadcasters already loaded
-        val instantHit = if (hydratedMatch.tvChannels.isNotEmpty()) {
-            sportsChannelMatcher.getCachedMatchResult(hydratedMatch)
-        } else {
-            null
-        }
+        // 0ms fast path: already matched or hydrated for this event
+        val instantHit = sportsChannelMatcher.getCachedMatchResult(hydratedMatch)
         if (instantHit != null) {
             _uiState.update {
                 it.copy(
@@ -335,6 +331,12 @@ class RadarViewModel @Inject constructor(
         // <5ms synchronous-index path when broadcasters & warm index are both ready
         if (hydratedMatch.tvChannels.isNotEmpty() && sportsChannelMatcher.isIndexWarm()) {
             val matched = sportsChannelMatcher.matchChannelsUsingWarmIndex(hydratedMatch).orEmpty()
+            if (matched.isNotEmpty() && hydratedMatch.idEvent.isNotBlank()) {
+                sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
+                    hydratedMatch.idEvent,
+                    sportsChannelMatcher.toCachedChannelGroups(matched)
+                )
+            }
             _uiState.update {
                 it.copy(
                     selectedMatch = hydratedMatch,
@@ -357,8 +359,32 @@ class RadarViewModel @Inject constructor(
             )
         }
 
-        // Run broadcaster lookup (Firestore -> API v2) and playlist index warm-up IN PARALLEL
         viewModelScope.launch {
+            val eventId = hydratedMatch.idEvent.trim()
+
+            // Fast shared-cache path (~1ms RAM / ~80ms Firestore + <1ms ObjectBox PK lookup):
+            // skips full-playlist scan & regex indexing completely for all users after the first!
+            if (eventId.isNotEmpty()) {
+                val preWarmedGroups = sportsRadarRepository.getCachedMatchedChannelGroupsOrNull(eventId)
+                    ?: sportsRadarRepository.fetchMatchedChannelGroups(eventId)
+                val hydratedFromCache = tryHydrateFromSharedChannelGroups(eventId, preWarmedGroups)
+                if (hydratedFromCache.isNotEmpty()) {
+                    _uiState.update { state ->
+                        if (state.selectedMatch?.idEvent == hydratedMatch.idEvent) {
+                            state.copy(
+                                selectedMatch = hydratedMatch,
+                                isLoadingChannels = false,
+                                matchedChannels = hydratedFromCache
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                    return@launch
+                }
+            }
+
+            // First-user cache miss: resolve broadcasters (Firestore -> API v2) & playlist index IN PARALLEL
             val indexDeferred = ensureSportsChannelIndexWarmAsync()
             val broadcastersDeferred = async {
                 sportsRadarRepository.ensureBroadcastersLoaded(hydratedMatch)
@@ -373,6 +399,15 @@ class RadarViewModel @Inject constructor(
                 }
             } else {
                 emptyList()
+            }
+
+            // Push matched channel IDs to shared Firestore cache so every other user opens in <100ms
+            if (matched.isNotEmpty() && eventId.isNotEmpty()) {
+                sportsChannelMatcher.putHydratedEventResult(eventId, matched)
+                sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
+                    eventId,
+                    sportsChannelMatcher.toCachedChannelGroups(matched)
+                )
             }
 
             _uiState.update { state ->
@@ -395,6 +430,28 @@ class RadarViewModel @Inject constructor(
         }
     }
 
+    private suspend fun tryHydrateFromSharedChannelGroups(
+        eventId: String,
+        groups: List<com.eliteprime.app.data.model.CachedMatchedChannelGroup>?
+    ): List<MatchedRadarChannel> {
+        if (groups.isNullOrEmpty()) return emptyList()
+        val allIds = LinkedHashSet<Long>(groups.size * 4)
+        for (group in groups) {
+            if (group.primaryStreamId > 0L) allIds.add(group.primaryStreamId)
+            for (vid in group.variantStreamIds) {
+                if (vid > 0L) allIds.add(vid)
+            }
+        }
+        if (allIds.isEmpty()) return emptyList()
+        val streamById = readLiveStreamsByIds(allIds)
+        if (streamById.isEmpty()) return emptyList()
+        val hydrated = sportsChannelMatcher.hydrateCachedChannelGroups(groups, streamById)
+        if (hydrated.isNotEmpty()) {
+            sportsChannelMatcher.putHydratedEventResult(eventId, hydrated)
+        }
+        return hydrated
+    }
+
     private suspend fun readLiveStreamCount(): Int = withContext(Dispatchers.IO) {
         try {
             runCatching { boxStore.boxFor(LiveStream::class.java).count().toInt() }.getOrDefault(0)
@@ -406,6 +463,20 @@ class RadarViewModel @Inject constructor(
     private suspend fun readAllLiveStreams(): List<LiveStream> = withContext(Dispatchers.IO) {
         try {
             runCatching { boxStore.boxFor(LiveStream::class.java).all }.getOrDefault(emptyList())
+        } finally {
+            runCatching { boxStore.closeThreadResources() }
+        }
+    }
+
+    private suspend fun readLiveStreamsByIds(ids: Collection<Long>): Map<Long, LiveStream> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        try {
+            runCatching {
+                boxStore.boxFor(LiveStream::class.java)
+                    .get(ids)
+                    .filterNotNull()
+                    .associateBy { it.id }
+            }.getOrDefault(emptyMap())
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }

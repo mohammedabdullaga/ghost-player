@@ -181,7 +181,15 @@ fun TvAppNavigation(
                         navController.navigate("movie_category_detail/$catId/${Uri.encode(catName)}")
                     }
                 },
-                onResumeHistoryItem = onResumeHistoryItem
+                onResumeHistoryItem = onResumeHistoryItem,
+                onPlayMatchChannel = { matched ->
+                    val title = matched.stream.name.ifBlank { "Live" }
+                    val autoPrompt = !matched.isArabicChannel
+                    navController.navigate("player/${matched.stream.id}/live/${Uri.encode(title)}?from=radar&autoPromptSync=$autoPrompt")
+                },
+                onSearchTeam = { team ->
+                    stopPlayerAndNavigate("search?query=${Uri.encode(team)}&filter=LIVE_TV")
+                }
             )
         }
 

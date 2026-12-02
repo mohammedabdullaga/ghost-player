@@ -178,4 +178,80 @@ class MatchClockSyncTest {
         ) as SyncCalculationResult.Failure
         assertEquals(SyncFailureReason.OFFSET_TOO_LARGE, result.reason)
     }
+
+    @Test
+    fun parseArabicIndicAndPersianDigits_extractsMatchClock() {
+        val arabic = MatchClockParser.parseBestClock(listOf(OcrTextFragment("٣٤:١٥")))
+        assertEquals(34 * 60 + 15, arabic?.totalSeconds)
+        assertEquals("34:15", arabic?.displayText)
+
+        val persian = MatchClockParser.parseBestClock(listOf(OcrTextFragment("۰۴:۱۵")))
+        assertEquals(4 * 60 + 15, persian?.totalSeconds)
+        assertEquals("04:15", persian?.displayText)
+    }
+
+    @Test
+    fun parseSpacedAndPrimeSeparators_extractsMatchClock() {
+        val spaced = MatchClockParser.parseBestClock(listOf(OcrTextFragment("34 : 15")))
+        assertEquals(34 * 60 + 15, spaced?.totalSeconds)
+
+        val spacedGlitch = MatchClockParser.parseBestClock(listOf(OcrTextFragment("O4 : l5")))
+        assertEquals(4 * 60 + 15, spacedGlitch?.totalSeconds)
+
+        val prime = MatchClockParser.parseBestClock(listOf(OcrTextFragment("67'08")))
+        assertEquals(67 * 60 + 8, prime?.totalSeconds)
+
+        val curlyPrime = MatchClockParser.parseBestClock(listOf(OcrTextFragment("67\u201908")))
+        assertEquals(67 * 60 + 8, curlyPrime?.totalSeconds)
+
+        val spacedStoppage = MatchClockParser.parseBestClock(listOf(OcrTextFragment("90 + 02 : 15")))
+        assertEquals(92 * 60 + 15, spacedStoppage?.totalSeconds)
+        assertTrue(spacedStoppage?.isAddedTime == true)
+    }
+
+    @Test
+    fun ramCache_canonicalKeyMatchesAcrossFailoverHostsAndQueryParams() {
+        val cache = SyncSessionRamCache()
+        cache.put(
+            primaryStreamUrl = "http://host1.example.com:8080/live/user/pass/208189.ts?token=abc",
+            commentaryUrl = "http://comm.example.com/111.ts",
+            commentaryName = "beIN Sports 1 AR",
+            audioOffsetMs = -4200L,
+            primaryCorner = ScoreboardCorner.TOP_LEFT,
+            nowElapsedMs = 10_000L
+        )
+
+        val restored = cache.get(
+            primaryStreamUrl = "https://backup-host2.example.com/live/user/pass/208189.m3u8?token=xyz",
+            nowElapsedMs = 60_000L
+        )
+        assertNotNull(restored)
+        assertEquals("http://comm.example.com/111.ts", restored!!.commentaryUrl)
+        assertEquals("beIN Sports 1 AR", restored.commentaryName)
+        assertEquals(-4200L, restored.audioOffsetMs)
+        assertEquals(ScoreboardCorner.TOP_LEFT, restored.primaryCorner)
+    }
+
+    @Test
+    fun ramCache_enforcesTtlExpiryLruEvictionAndExplicitRemove() {
+        val cache = SyncSessionRamCache(maxEntries = 2, ttlMs = 10_000L)
+        cache.put("http://h/live/u/p/101.ts", "http://c/1.ts", "Comm 1", 1000L, ScoreboardCorner.TOP_LEFT, 1_000L)
+        cache.put("http://h/live/u/p/102.ts", "http://c/2.ts", "Comm 2", 2000L, ScoreboardCorner.TOP_RIGHT, 2_000L)
+
+        // Touch 101 so 102 becomes least-recently-used
+        assertNotNull(cache.get("http://h/live/u/p/101.ts", 3_000L))
+
+        // Inserting 103 should evict 102 (LRU)
+        cache.put("http://h/live/u/p/103.ts", "http://c/3.ts", "Comm 3", 3000L, null, 4_000L)
+        assertEquals(2, cache.size())
+        assertNull(cache.get("http://h/live/u/p/102.ts", 4_500L))
+        assertNotNull(cache.get("http://h/live/u/p/101.ts", 4_500L))
+
+        // Explicit remove (Original Audio opt-out)
+        cache.remove("http://h/live/u/p/101.ts")
+        assertNull(cache.get("http://h/live/u/p/101.ts", 5_000L))
+
+        // TTL expiry (103 updated at 4_000L, ttl = 10_000L -> expired at 15_000L)
+        assertNull(cache.get("http://h/live/u/p/103.ts", 15_000L))
+    }
 }

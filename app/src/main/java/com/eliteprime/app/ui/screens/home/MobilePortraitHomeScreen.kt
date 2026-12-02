@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,9 +53,12 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
+import com.eliteprime.app.ui.screens.radar.CompactRadarMatchCard
+import com.eliteprime.app.ui.screens.radar.MatchChannelsDialog
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.ui.tv.screens.extractLanguageTag
@@ -169,6 +173,7 @@ fun MobilePortraitHomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onNavigateToTrending: () -> Unit,
@@ -178,6 +183,8 @@ fun MobilePortraitHomeScreen(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -199,6 +206,25 @@ fun MobilePortraitHomeScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
+
+    uiState.selectedMatch?.let { selectedMatch ->
+        MatchChannelsDialog(
+            match = selectedMatch,
+            isLoading = uiState.isLoadingMatchChannels,
+            channels = uiState.matchedMatchChannels,
+            isLoadingGoals = uiState.isLoadingMatchGoals,
+            goals = uiState.matchGoals,
+            onChannelClick = { matched ->
+                viewModel.dismissMatchChannelsDialog()
+                onPlayMatchChannel(matched)
+            },
+            onSearchTeam = { team ->
+                viewModel.dismissMatchChannelsDialog()
+                onSearchTeam(team)
+            },
+            onDismiss = { viewModel.dismissMatchChannelsDialog() }
+        )
+    }
 
     // --- PORTRAIT HERO POOL SELECTION & AUTO-SHUFFLE (STRICT: ONLY ITEMS WITH PLOT INFO) ---
     val eligibleHeroItems: List<PortraitHeroDetails> = remember(uiState.recentlyAdded, uiState.trendingMovies, uiState.continueWatching) {
@@ -353,6 +379,33 @@ fun MobilePortraitHomeScreen(
                                             is Series -> onSeriesClick(item)
                                         }
                                     }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1.2 TOP EUROPEAN CLUBS MATCHES (Today & Tomorrow)
+            if (uiState.topTeamMatches.isNotEmpty()) {
+                item(key = "portrait_top_matches_row") {
+                    PortraitSectionHeader(
+                        title = stringResource(R.string.home_top_matches_title),
+                        onClick = onNavigateToRadar
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            items(
+                                uiState.topTeamMatches,
+                                key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                            ) { match ->
+                                CompactRadarMatchCard(
+                                    match = match,
+                                    width = 224.dp,
+                                    showLeagueLabel = true,
+                                    onClick = { viewModel.onMatchClicked(match) }
                                 )
                             }
                         }

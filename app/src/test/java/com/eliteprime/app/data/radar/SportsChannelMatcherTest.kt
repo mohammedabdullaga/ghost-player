@@ -281,4 +281,56 @@ class SportsChannelMatcherTest {
         assertFalse(matcher.detectArabicChannel("UK | Sky Sports Premier League"))
         assertFalse(matcher.detectArabicChannel("ES | Movistar LaLiga HD"))
     }
+
+    @Test
+    fun `toCachedChannelGroups and hydrateCachedChannelGroups round-trip variants and filter hidden streams`() {
+        val match = RadarMatch(
+            idEvent = "99001",
+            idLeague = "4335",
+            leagueName = "La Liga",
+            homeTeam = "Barcelona",
+            awayTeam = "Atletico Madrid",
+            tvChannels = listOf(
+                MatchTvBroadcaster("beIN Sports 1", "Qatar", "https://logo/bein.png"),
+                MatchTvBroadcaster("DAZN Spain", "Spain", "https://logo/dazn.png")
+            )
+        )
+
+        val streams = listOf(
+            LiveStream(id = 101, name = "AR | beIN Sports 1 FHD"),
+            LiveStream(id = 102, name = "AR | beIN Sports 1 4K"),
+            LiveStream(id = 201, name = "ES | DAZN 1 HD"),
+            LiveStream(id = 202, name = "ES | DAZN 1 UHD")
+        )
+
+        val matched = matcher.matchChannels(match, streams)
+        val cachedGroups = matcher.toCachedChannelGroups(matched)
+        assertEquals(2, cachedGroups.size)
+
+        // Simulate User 2 whose local playlist has stream 102 hidden and only has 101 + 201 + 202
+        val user2StreamsById = mapOf(
+            101L to LiveStream(id = 101, name = "AR | beIN Sports 1 FHD"),
+            102L to LiveStream(id = 102, name = "AR | beIN Sports 1 4K", isHidden = true),
+            201L to LiveStream(id = 201, name = "ES | DAZN 1 HD"),
+            202L to LiveStream(id = 202, name = "ES | DAZN 1 UHD")
+        )
+
+        val freshMatcher = SportsChannelMatcher()
+        val hydrated = freshMatcher.hydrateCachedChannelGroups(cachedGroups, user2StreamsById)
+        assertEquals(2, hydrated.size)
+
+        // Arabic first; hidden 4K variant filtered out cleanly leaving FHD stream 101
+        val arabic = hydrated.first()
+        assertTrue(arabic.isArabicChannel)
+        assertEquals(101L, arabic.stream.id)
+        assertFalse(arabic.hasMultipleVariants)
+
+        // DAZN keeps both variants sorted UHD -> HD
+        val dazn = hydrated[1]
+        assertEquals(202L, dazn.stream.id)
+        assertEquals(listOf(202L, 201L), dazn.variants.map { it.stream.id })
+
+        // Different provider with none of those IDs returns empty so caller falls back to local matching
+        assertTrue(freshMatcher.hydrateCachedChannelGroups(cachedGroups, emptyMap()).isEmpty())
+    }
 }

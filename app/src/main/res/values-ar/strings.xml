@@ -735,4 +735,5 @@
     <string name="radar_goal_assist_format">صناعة: %1$s</string>
     <string name="radar_goal_penalty">جزاء</string>
     <string name="radar_goal_own_goal">ذاتي</string>
+    <string name="home_top_matches_title">أبرز مباريات اليوم والغد</string>
 </resources>

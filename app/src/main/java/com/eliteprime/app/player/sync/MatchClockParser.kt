@@ -30,7 +30,7 @@ data class ParsedMatchClock(
 )
 
 /**
- * Parses football broadcast scoreboard clocks (MM:SS, 45+2:15, 90:00 + 02:15, etc.)
+ * Parses football broadcast scoreboard clocks (MM:SS, 45+2:15, 90:00 + 02:15, MM'SS, Arabic digits, etc.)
  * from ML Kit OCR fragments while rejecting wall clocks (HH:MM:SS, AM/PM) and scores.
  */
 object MatchClockParser {
@@ -39,19 +39,24 @@ object MatchClockParser {
     private val WALL_CLOCK_REGEX = Regex("""\d{1,2}\s*[:;.]\s*\d{2}\s*[:;.]\s*\d{2}""")
     private val AM_PM_REGEX = Regex("""\b(AM|PM)\b""", RegexOption.IGNORE_CASE)
 
+    // Collapse spaces around clock separators (e.g. "34 : 15" -> "34:15", "90 + 02 : 15" -> "90+02:15")
+    private val SPACED_SEP_REGEX = Regex("""([0-9OoDQIl|SsBZz]+)\s*([:;.∶·'’`,])\s*([0-9OoDQIl|SsBZz]{2})(?!\d)""")
+    private val SPACED_PLUS_REGEX = Regex("""(\d{2,3})\s*\+\s*(\d{1,2})""")
+
     // Combined stoppage format: e.g. 45+2:15 or 90+03:42
     private val COMBINED_STOPPAGE_REGEX =
-        Regex("""(?:^|[^\d])(45|90|105|120)\s*\+\s*(\d{1,2})\s*[:;.∶]\s*([0-5]\d)(?:$|[^\d])""")
+        Regex("""(?:^|[^\d])(45|90|105|120)\s*\+\s*(\d{1,2})\s*[:;.∶·'’`,]\s*([0-5]\d)(?:$|[^\d])""")
 
-    // Standard match clock: e.g. 04:08, 34:15, 92:40, 118:05 (allowing common OCR separators : ; . ∶)
+    // Standard match clock: e.g. 04:08, 34:15, 92:40, 118:05, 34'15 (allowing common OCR separators)
     private val STANDARD_CLOCK_REGEX =
-        Regex("""(?:^|[^\d])(\+?\d{1,3})\s*[:;.∶]\s*([0-5]\d)(?:$|[^\d])""")
+        Regex("""(?:^|[^\d])(\+?\d{1,3})\s*[:;.∶·'’`,]\s*([0-5]\d)(?:$|[^\d])""")
 
     private val HALF_BOUNDARY_SECONDS = setOf(45 * 60, 90 * 60, 105 * 60, 120 * 60)
 
     /**
      * Scans all OCR fragments from a cropped scoreboard image and returns the best match clock.
-     * Supports standard `MM:SS`, combined stoppage `45+2:15`, and split stoppage (`45:00` + `+02:15`).
+     * Supports standard `MM:SS`, `MM'SS`, Arabic-Indic digits, combined stoppage `45+2:15`,
+     * and split stoppage (`45:00` + `+02:15`).
      */
     fun parseBestClock(fragments: List<OcrTextFragment>): ParsedMatchClock? {
         if (fragments.isEmpty()) return null
@@ -137,14 +142,25 @@ object MatchClockParser {
     }
 
     /**
-     * Normalizes common OCR misreads around clock separators (e.g., `O4:l5` -> `04:15`, `34.12` -> `34:12`)
+     * Normalizes Arabic-Indic digits, spaced clock separators (`34 : 15` -> `34:15`), and common
+     * OCR misreads around clock separators (`O4:l5` -> `04:15`, `34'12` -> `34:12`)
      * without corrupting surrounding team names.
      */
     internal fun normalizeClockToken(text: String): String {
-        // Only apply digit-lookalike substitution inside tokens that contain a clock separator or '+'
-        return text.split(Regex("""\s+""")).joinToString(" ") { token ->
-            val looksLikeClock = token.any { it == ':' || it == ';' || it == '.' || it == '∶' || it == '·' } &&
-                token.count { it.isDigit() } >= 2
+        val asciiDigits = convertLocalizedDigits(text)
+        val joinedSeparators = SPACED_SEP_REGEX.replace(asciiDigits) { m ->
+            "${m.groupValues[1]}:${m.groupValues[3]}"
+        }
+        val joinedPlus = SPACED_PLUS_REGEX.replace(joinedSeparators) { m ->
+            "${m.groupValues[1]}+${m.groupValues[2]}"
+        }
+
+        // Apply digit-lookalike substitution only inside tokens containing a clock separator
+        return joinedPlus.split(Regex("""\s+""")).joinToString(" ") { token ->
+            val looksLikeClock = token.any {
+                it == ':' || it == ';' || it == '.' || it == '∶' || it == '·' ||
+                    it == '\'' || it == '’' || it == '`' || it == ','
+            } && token.count { it.isDigit() || it in "OoDQIl|SsBZz" } >= 3 && token.any { it.isDigit() }
             if (!looksLikeClock) {
                 token
             } else {
@@ -157,7 +173,7 @@ object MatchClockParser {
                             'S', 's' -> '5'
                             'B' -> '8'
                             'Z', 'z' -> '2'
-                            '·', '∶' -> ':'
+                            '·', '∶', '\'', '’', '`', ',' -> ':'
                             else -> ch
                         }
                     )
@@ -165,6 +181,19 @@ object MatchClockParser {
                 sb.toString()
             }
         }
+    }
+
+    private fun convertLocalizedDigits(text: String): String {
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            when (ch) {
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                in '０'..'９' -> sb.append(('0'.code + (ch.code - '０'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
     }
 
     fun formatSeconds(totalSeconds: Int): String {

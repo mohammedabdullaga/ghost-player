@@ -26,9 +26,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -560,22 +563,28 @@ internal fun TrendingSectionHeader(
 }
 
 @Composable
-private fun CompactRadarMatchCard(
+internal fun CompactRadarMatchCard(
     match: RadarMatch,
     width: Dp,
+    showLeagueLabel: Boolean = false,
     onClick: () -> Unit
 ) {
     val status = match.status
     val isLive = status.isLiveNow
+    val isFinished = status == RadarMatchStatus.FINISHED
     val homeAccent = remember(match.homeTeam) { teamAccentColor(match.homeTeam) }
     val awayAccent = remember(match.awayTeam) { teamAccentColor(match.awayTeam) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF131924),
+        color = if (isFinished) Color(0xFF191C22) else Color(0xFF131924),
         border = BorderStroke(
             width = 1.dp,
-            color = if (isLive) Color(0x88FF1744) else Color(0x22FFFFFF)
+            color = when {
+                isFinished -> Color(0x389EA6B5)
+                isLive -> Color(0x88FF1744)
+                else -> Color(0x22FFFFFF)
+            }
         ),
         modifier = Modifier
             .width(width)
@@ -586,31 +595,56 @@ private fun CompactRadarMatchCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            homeAccent.copy(alpha = 0.22f),
-                            Color(0xFF131924),
-                            awayAccent.copy(alpha = 0.22f)
+                    if (isFinished) {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFF232730),
+                                Color(0xFF191C22),
+                                Color(0xFF232730)
+                            )
                         )
-                    )
+                    } else {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                homeAccent.copy(alpha = 0.22f),
+                                Color(0xFF131924),
+                                awayAccent.copy(alpha = 0.22f)
+                            )
+                        )
+                    }
                 )
         ) {
-            CompactMatchCardContent(match = match)
+            CompactMatchCardContent(
+                match = match,
+                showLeagueLabel = showLeagueLabel
+            )
         }
     }
 }
 
 @Composable
-internal fun CompactMatchCardContent(match: RadarMatch) {
+internal fun CompactMatchCardContent(
+    match: RadarMatch,
+    showLeagueLabel: Boolean = false
+) {
     val status = match.status
     val isLive = status.isLiveNow
+    val isFinished = status == RadarMatchStatus.FINISHED
+    val isArabicLocale = remember { Locale.getDefault().language == "ar" }
+    val leagueLabel = remember(match.idLeague, match.leagueName, isArabicLocale) {
+        val wl = WhitelistedLeague.fromId(match.idLeague)
+        when {
+            wl != null -> if (isArabicLocale) wl.displayNameAr else wl.displayNameEn
+            else -> match.leagueName
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 11.dp, vertical = 10.dp)
     ) {
-        // Top row: Day & kickoff pill (or Live badge) + broadcaster count / FT badge
+        // Top row: Day & kickoff pill (or Live/FT badge) + broadcaster count (active matches only)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -618,7 +652,7 @@ internal fun CompactMatchCardContent(match: RadarMatch) {
         ) {
             MatchDayTimePill(match = match)
 
-            if (match.tvChannels.isNotEmpty()) {
+            if (!isFinished && match.tvChannels.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0x18FFFFFF)
@@ -646,11 +680,16 @@ internal fun CompactMatchCardContent(match: RadarMatch) {
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                TeamBadge(url = match.homeBadgeSmallUrl, contentDescription = match.homeTeam, sizeDp = 36)
+                TeamBadge(
+                    url = match.homeBadgeSmallUrl,
+                    contentDescription = match.homeTeam,
+                    sizeDp = 36,
+                    dimmed = isFinished
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = match.homeTeam,
-                    color = Color.White,
+                    color = if (isFinished) Color(0xFF9EA5B2) else Color.White,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
@@ -667,7 +706,11 @@ internal fun CompactMatchCardContent(match: RadarMatch) {
                 if (hasScore && status != RadarMatchStatus.NOT_STARTED) {
                     Text(
                         text = "${match.homeScore} - ${match.awayScore}",
-                        color = if (isLive) Color(0xFFFF5252) else Color.White,
+                        color = when {
+                            isLive -> Color(0xFFFF5252)
+                            isFinished -> Color(0xFFC5CBD6)
+                            else -> Color.White
+                        },
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -685,11 +728,16 @@ internal fun CompactMatchCardContent(match: RadarMatch) {
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                TeamBadge(url = match.awayBadgeSmallUrl, contentDescription = match.awayTeam, sizeDp = 36)
+                TeamBadge(
+                    url = match.awayBadgeSmallUrl,
+                    contentDescription = match.awayTeam,
+                    sizeDp = 36,
+                    dimmed = isFinished
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = match.awayTeam,
-                    color = Color.White,
+                    color = if (isFinished) Color(0xFF9EA5B2) else Color.White,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
@@ -700,19 +748,25 @@ internal fun CompactMatchCardContent(match: RadarMatch) {
         }
 
         Spacer(modifier = Modifier.height(7.dp))
-        HorizontalDivider(color = Color(0x16FFFFFF))
+        HorizontalDivider(color = if (isFinished) Color(0x229EA6B5) else Color(0x16FFFFFF))
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Bottom broadcaster / action strip
+        // Bottom broadcaster / league / action strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             val tvPreview = match.tvChannels.take(2).joinToString(" • ") { it.channelName }
+            val leftLabel = when {
+                isFinished -> leagueLabel.ifBlank { match.venue }
+                showLeagueLabel && leagueLabel.isNotBlank() && tvPreview.isNotBlank() -> "$leagueLabel • $tvPreview"
+                showLeagueLabel && leagueLabel.isNotBlank() -> leagueLabel
+                else -> tvPreview.ifBlank { match.venue.ifBlank { stringResource(R.string.radar_watch_channels) } }
+            }
             Text(
-                text = tvPreview.ifBlank { match.venue.ifBlank { stringResource(R.string.radar_watch_channels) } },
-                color = Color(0xFF8E97A9),
+                text = leftLabel,
+                color = if (isFinished) Color(0xFF7B8290) else Color(0xFF8E97A9),
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -720,8 +774,12 @@ internal fun CompactMatchCardContent(match: RadarMatch) {
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = stringResource(R.string.radar_watch_channels),
-                color = Color(0xFF00E5FF),
+                text = if (isFinished) {
+                    stringResource(R.string.radar_goals_section_title)
+                } else {
+                    stringResource(R.string.radar_watch_channels)
+                },
+                color = if (isFinished) Color(0xFFA0A8B8) else Color(0xFF00E5FF),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -751,7 +809,7 @@ internal fun MatchDayTimePill(match: RadarMatch) {
             }
         )
         RadarMatchStatus.HALFTIME -> Triple(Color(0x33FFB300), Color(0xFFFFCA28), stringResource(R.string.radar_status_ht))
-        RadarMatchStatus.FINISHED -> Triple(Color(0x22FFFFFF), Color(0xFFB0B7C5), "${stringResource(R.string.radar_status_ft)} • $dayLabel")
+        RadarMatchStatus.FINISHED -> Triple(Color(0xFF2B303A), Color(0xFFAAB2C0), "${stringResource(R.string.radar_status_ft)} • $dayLabel")
         RadarMatchStatus.POSTPONED -> Triple(Color(0x22FF9100), Color(0xFFFFAB40), stringResource(R.string.radar_status_postponed))
         RadarMatchStatus.NOT_STARTED -> {
             val isTomorrow = match.matchDayRelation() == MatchDayRelation.TOMORROW
@@ -895,13 +953,21 @@ private fun LeagueChip(
 internal fun TeamBadge(
     url: String,
     contentDescription: String,
-    sizeDp: Int = 36
+    sizeDp: Int = 36,
+    dimmed: Boolean = false
 ) {
+    val desaturatedFilter = remember(dimmed) {
+        if (dimmed) {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.18f) })
+        } else {
+            null
+        }
+    }
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(Color(0xFF1D2434)),
+            .background(if (dimmed) Color(0xFF252932) else Color(0xFF1D2434)),
         contentAlignment = Alignment.Center
     ) {
         if (url.isNotBlank()) {
@@ -909,15 +975,17 @@ internal fun TeamBadge(
                 model = url,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
+                colorFilter = desaturatedFilter,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(4.dp)
+                    .alpha(if (dimmed) 0.65f else 1f)
             )
         } else {
             Icon(
                 imageVector = Icons.Default.SportsSoccer,
                 contentDescription = contentDescription,
-                tint = Color(0xFF7D8A9F),
+                tint = if (dimmed) Color(0xFF6B7280) else Color(0xFF7D8A9F),
                 modifier = Modifier.size((sizeDp / 2).dp)
             )
         }

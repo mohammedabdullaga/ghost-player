@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
+import com.eliteprime.app.ui.components.SilentCommentarySyncSurface
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import com.eliteprime.app.ui.theme.AppColors
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.LiveStream
+import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.ArenaBottomNavigationBar
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
@@ -230,12 +232,23 @@ fun MobilePortraitLiveScreen(
             // Only render the inline surface while NOT in fullscreen. In fullscreen the
             // GlobalPlayerHost owns the video surface; keeping this view bound would steal
             // the surface back (and release it on dispose), leaving the fullscreen player black.
+            val preferTextureViewForSync by viewModel.liveAudioInjectorManager.preferTextureViewForSync.collectAsState()
             if (globalMode != PlayerViewMode.FULLSCREEN) {
                 PlayerRenderView(
                     playerEngine = viewModel.playerEngine,
+                    surfaceType = if (preferTextureViewForSync) {
+                        PlayerRenderSurfaceType.TEXTURE_VIEW
+                    } else {
+                        PlayerRenderSurfaceType.SURFACE_VIEW
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
+
+            SilentCommentarySyncSurface(
+                liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
+                modifier = Modifier.align(Alignment.TopStart)
+            )
 
             // Player overlay buttons (Bottom End)
             Row(

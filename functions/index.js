@@ -75,8 +75,8 @@ function dedupeTvBroadcasters(items) {
 }
 
 /**
- * Fetches exact worldwide TV broadcasters for an event using TheSportsDB API v2
- * (`X-API-KEY` header), falling back to v1 `lookuptv.php` if v2 returns empty.
+ * Fetches exact worldwide TV broadcasters for an event using pure TheSportsDB API v2
+ * (`X-API-KEY` header).
  */
 async function fetchTheSportsDbTvV2(premiumKey, eventId) {
   try {
@@ -86,18 +86,9 @@ async function fetchTheSportsDbTvV2(premiumKey, eventId) {
       Accept: "application/json",
     });
     const raw = payload?.lookup || payload?.tvevent || [];
-    const list = dedupeTvBroadcasters(Array.isArray(raw) ? raw : []);
-    if (list.length > 0) return list;
+    return dedupeTvBroadcasters(Array.isArray(raw) ? raw : []);
   } catch (err) {
     logger.warn(`v2 lookup/event_tv/${eventId} failed: ${err.message}`);
-  }
-
-  try {
-    const v1Url = `https://www.thesportsdb.com/api/v1/json/${encodeURIComponent(premiumKey)}/lookuptv.php?id=${encodeURIComponent(eventId)}`;
-    const payload = await fetchJsonWithTimeout(v1Url);
-    return dedupeTvBroadcasters(Array.isArray(payload?.tvevent) ? payload.tvevent : []);
-  } catch (err) {
-    logger.warn(`v1 lookuptv failed for ${eventId}: ${err.message}`);
     return [];
   }
 }
@@ -119,6 +110,23 @@ async function fetchTheSportsDbLiveScoresV2(premiumKey) {
   }
 }
 
+function statusProgressionRank(rawStatus) {
+  const s = String(rawStatus || "").trim().toUpperCase();
+  if (["FT", "AET", "PEN", "FT-PENS", "FINAL", "FULL TIME", "MATCH FINISHED"].includes(s)) return 4;
+  if (["1H", "2H", "HT", "BT", "ET", "P", "LIVE", "IN PLAY", "HALF TIME", "HALFTIME"].includes(s) || s.endsWith("'")) return 3;
+  if (["PST", "CANC", "ABD", "POSTPONED", "CANCELED"].includes(s)) return 2;
+  return 1;
+}
+
+function pickMoreProgressedEvent(a, b) {
+  const rankA = statusProgressionRank(a?.strStatus);
+  const rankB = statusProgressionRank(b?.strStatus);
+  if (rankA !== rankB) return rankB > rankA ? b : a;
+  const aHasScore = a?.intHomeScore !== null && a?.intHomeScore !== undefined && String(a.intHomeScore).trim() !== "";
+  const bHasScore = b?.intHomeScore !== null && b?.intHomeScore !== undefined && String(b.intHomeScore).trim() !== "";
+  return bHasScore && !aHasScore ? b : a;
+}
+
 function normalizeSportsDbEvent(event, tvChannels, live) {
   let rawStatus = String(event.strStatus || "NS");
   let homeScore = event.intHomeScore !== null && event.intHomeScore !== undefined ? String(event.intHomeScore) : "";
@@ -126,17 +134,23 @@ function normalizeSportsDbEvent(event, tvChannels, live) {
 
   if (live) {
     const liveStatus = String(live.strStatus || "").trim();
-    const progress = String(live.strProgress || "").trim();
-    if (["1H", "2H", "ET", "LIVE", "IN PLAY"].includes(liveStatus.toUpperCase()) && progress && progress !== "0") {
-      rawStatus = progress.endsWith("'") ? progress : `${progress}'`;
-    } else if (liveStatus) {
-      rawStatus = liveStatus;
-    }
-    if (live.intHomeScore !== null && live.intHomeScore !== undefined && String(live.intHomeScore).trim() !== "") {
-      homeScore = String(live.intHomeScore).trim();
-    }
-    if (live.intAwayScore !== null && live.intAwayScore !== undefined && String(live.intAwayScore).trim() !== "") {
-      awayScore = String(live.intAwayScore).trim();
+    const isScheduleFinished = statusProgressionRank(rawStatus) === 4;
+    const isLiveFinished = statusProgressionRank(liveStatus) === 4;
+
+    // Monotonic guard: never regress a FINISHED match back to live/not-started
+    if (!isScheduleFinished || isLiveFinished) {
+      const progress = String(live.strProgress || "").trim();
+      if (["1H", "2H", "ET", "LIVE", "IN PLAY"].includes(liveStatus.toUpperCase()) && progress && progress !== "0") {
+        rawStatus = progress.endsWith("'") ? progress : `${progress}'`;
+      } else if (liveStatus) {
+        rawStatus = liveStatus;
+      }
+      if (live.intHomeScore !== null && live.intHomeScore !== undefined && String(live.intHomeScore).trim() !== "") {
+        homeScore = String(live.intHomeScore).trim();
+      }
+      if (live.intAwayScore !== null && live.intAwayScore !== undefined && String(live.intAwayScore).trim() !== "") {
+        awayScore = String(live.intAwayScore).trim();
+      }
     }
   }
 
@@ -161,18 +175,62 @@ function normalizeSportsDbEvent(event, tvChannels, live) {
   };
 }
 
-async function fetchFromTheSportsDbPremium(premiumKey, todayUtc) {
-  const eventsUrl = `https://www.thesportsdb.com/api/v1/json/${encodeURIComponent(premiumKey)}/eventsday.php?d=${todayUtc}&s=Soccer`;
-  logger.info(`Fetching TheSportsDB Premium soccer events + v2 livescore for ${todayUtc}`);
-  const [payload, liveByEventId] = await Promise.all([
-    fetchJsonWithTimeout(eventsUrl),
-    fetchTheSportsDbLiveScoresV2(premiumKey),
-  ]);
-  const rawEvents = Array.isArray(payload?.events) ? payload.events : [];
-  const filteredEvents = rawEvents.filter((ev) => WHITELISTED_LEAGUE_IDS.has(String(ev?.idLeague || "")));
-  logger.info(`TheSportsDB Premium: ${filteredEvents.length} whitelisted matches, ${liveByEventId.size} v2 live scores`);
+/**
+ * Fetches Today + Tomorrow matches using 100% pure TheSportsDB API v2:
+ * - `api/v2/json/schedule/previous/league/{id}` + `api/v2/json/schedule/next/league/{id}`
+ * - `api/v2/json/livescore/soccer` overlaid for real-time goals and match minutes
+ * - `api/v2/json/lookup/event_tv/{id}` for official broadcasters
+ */
+async function fetchTwoDaysFromTheSportsDbV2(premiumKey, todayUtc, tomorrowUtc) {
+  const headers = { "X-API-KEY": premiumKey, Accept: "application/json" };
+  const targetDates = new Set([todayUtc, tomorrowUtc]);
+  logger.info(`Fetching pure TheSportsDB API v2 schedules + livescore for ${todayUtc}..${tomorrowUtc}`);
 
-  const matches = [];
+  const livePromise = fetchTheSportsDbLiveScoresV2(premiumKey);
+  const rawEvents = [];
+
+  for (let i = 0; i < WHITELISTED_LEAGUES.length; i += 5) {
+    const batch = WHITELISTED_LEAGUES.slice(i, i + 5);
+    const batchResults = await Promise.all(
+      batch.flatMap((league) => [
+        fetchJsonWithTimeout(
+          `https://www.thesportsdb.com/api/v2/json/schedule/previous/league/${league.id}`,
+          headers
+        )
+          .then((p) => (Array.isArray(p?.schedule) ? p.schedule : []))
+          .catch((err) => {
+            logger.warn(`v2 schedule/previous/league/${league.id} failed: ${err.message}`);
+            return [];
+          }),
+        fetchJsonWithTimeout(
+          `https://www.thesportsdb.com/api/v2/json/schedule/next/league/${league.id}`,
+          headers
+        )
+          .then((p) => (Array.isArray(p?.schedule) ? p.schedule : []))
+          .catch((err) => {
+            logger.warn(`v2 schedule/next/league/${league.id} failed: ${err.message}`);
+            return [];
+          }),
+      ])
+    );
+    rawEvents.push(...batchResults.flat());
+  }
+
+  const liveByEventId = await livePromise;
+  const deduped = new Map();
+  for (const ev of rawEvents) {
+    if (!WHITELISTED_LEAGUE_IDS.has(String(ev?.idLeague || ""))) continue;
+    const d = String(ev?.dateEvent || "").trim();
+    if (!targetDates.has(d)) continue;
+    const id = String(ev?.idEvent || "").trim() || `${d}_${ev?.strHomeTeam}_${ev?.strAwayTeam}`;
+    const existing = deduped.get(id);
+    deduped.set(id, existing ? pickMoreProgressedEvent(existing, ev) : ev);
+  }
+
+  const filteredEvents = Array.from(deduped.values());
+  logger.info(`TheSportsDB pure v2: ${filteredEvents.length} whitelisted 2-day matches, ${liveByEventId.size} v2 live scores`);
+
+  const byDate = { [todayUtc]: [], [tomorrowUtc]: [] };
   const batchSize = 4;
   for (let i = 0; i < filteredEvents.length; i += batchSize) {
     const batch = filteredEvents.slice(i, i + batchSize);
@@ -182,13 +240,20 @@ async function fetchFromTheSportsDbPremium(premiumKey, todayUtc) {
         return normalizeSportsDbEvent(ev, tvChannels, liveByEventId.get(String(ev.idEvent || "").trim()));
       })
     );
-    matches.push(...batchResults);
+    for (const match of batchResults) {
+      if (byDate[match.dateEvent]) {
+        byDate[match.dateEvent].push(match);
+      }
+    }
     if (i + batchSize < filteredEvents.length) {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
-  matches.sort((a, b) => (a.strTimestamp || "").localeCompare(b.strTimestamp || ""));
-  return matches;
+
+  for (const d of [todayUtc, tomorrowUtc]) {
+    byDate[d].sort((a, b) => (a.strTimestamp || "").localeCompare(b.strTimestamp || ""));
+  }
+  return byDate;
 }
 
 // ---- ESPN Public Scoreboard Fallback (when THESPORTSDB_API_KEY is not set) ----
@@ -296,26 +361,7 @@ async function fetchEspnMatchesForDates(datesParam) {
   return Array.from(deduped.values()).sort((a, b) => (a.strTimestamp || "").localeCompare(b.strTimestamp || ""));
 }
 
-async function syncSingleDay(dateObj, premiumKey) {
-  const dateUtc = getUtcDateString(dateObj);
-  let matches = [];
-  let provider = "espn";
-
-  if (premiumKey && premiumKey !== "123") {
-    try {
-      matches = await fetchFromTheSportsDbPremium(premiumKey, dateUtc);
-      if (matches.length > 0) provider = "thesportsdb_v2";
-    } catch (err) {
-      logger.warn(`TheSportsDB Premium/v2 failed for ${dateUtc}, falling back to ESPN: ${err.message}`);
-    }
-  }
-
-  if (matches.length === 0) {
-    const dateParam = toEspnDateParam(dateObj);
-    matches = await fetchEspnMatchesForDates(dateParam);
-    provider = "espn";
-  }
-
+async function writeDayToFirestore(dateUtc, matches, provider) {
   await db.collection("sports_radar").doc(dateUtc).set({
     date: dateUtc,
     provider,
@@ -330,8 +376,8 @@ async function syncSingleDay(dateObj, premiumKey) {
 /**
  * Scheduled every 5 minutes during live match hours (13:00 GMT -> 04:00 GMT)
  * to keep sports_radar/{todayUtc} and sports_radar/{tomorrowUtc} fresh in Firestore
- * across all 16 major leagues, continental tournaments, and domestic cups.
- * Uses TheSportsDB Premium + API v2 (`X-API-KEY` header) when `THESPORTSDB_API_KEY` secret is configured;
+ * across all 15 major leagues, continental tournaments, and domestic cups.
+ * Uses 100% pure TheSportsDB API v2 (`X-API-KEY` header) when `THESPORTSDB_API_KEY` secret is configured;
  * otherwise falls back to ESPN's free public scoreboard API.
  */
 exports.syncSportsRadar = onSchedule(
@@ -346,9 +392,29 @@ exports.syncSportsRadar = onSchedule(
   async () => {
     const today = new Date();
     const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
+    const todayUtc = getUtcDateString(today);
+    const tomorrowUtc = getUtcDateString(tomorrow);
     const premiumKey = (THESPORTSDB_API_KEY.value() || process.env.THESPORTSDB_API_KEY || "").trim();
 
-    await syncSingleDay(today, premiumKey);
-    await syncSingleDay(tomorrow, premiumKey);
+    if (premiumKey && premiumKey !== "123") {
+      try {
+        const byDate = await fetchTwoDaysFromTheSportsDbV2(premiumKey, todayUtc, tomorrowUtc);
+        const total = (byDate[todayUtc]?.length || 0) + (byDate[tomorrowUtc]?.length || 0);
+        if (total > 0) {
+          await writeDayToFirestore(todayUtc, byDate[todayUtc] || [], "thesportsdb_v2");
+          await writeDayToFirestore(tomorrowUtc, byDate[tomorrowUtc] || [], "thesportsdb_v2");
+          return;
+        }
+      } catch (err) {
+        logger.warn(`TheSportsDB pure v2 failed, falling back to ESPN: ${err.message}`);
+      }
+    }
+
+    const [todayEspn, tomorrowEspn] = await Promise.all([
+      fetchEspnMatchesForDates(toEspnDateParam(today)),
+      fetchEspnMatchesForDates(toEspnDateParam(tomorrow)),
+    ]);
+    await writeDayToFirestore(todayUtc, todayEspn, "espn");
+    await writeDayToFirestore(tomorrowUtc, tomorrowEspn, "espn");
   }
 );

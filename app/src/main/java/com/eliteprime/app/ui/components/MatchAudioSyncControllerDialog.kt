@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -936,3 +938,76 @@ private fun MatchAudioSyncStudioManualPreview() {
         initialShowManualControls = true
     )
 }
+
+/**
+ * Transient, visually-invisible 16:9 TextureView host mounted ONLY for the ~3-5 second window
+ * when a 5-minute periodic or post-buffer silent OCR check needs video frames from the secondary
+ * commentary ExoPlayer while [MatchAudioSyncControllerDialog] is closed.
+ *
+ * Uses `alpha = 0.005f` (visually invisible) rather than `0f` so Android HWUI / Amlogic
+ * TextureLayers continue dispatching `onFrameAvailable` updates during silent OCR capture.
+ * Zero views are mounted during normal playback when `isSilentCaptureSurfaceNeeded` is false.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+fun SilentCommentarySyncSurface(
+    liveAudioInjectorManager: com.eliteprime.app.player.LiveAudioInjectorManager,
+    modifier: Modifier = Modifier
+) {
+    val isNeeded by liveAudioInjectorManager.isSilentCaptureSurfaceNeeded.collectAsState()
+    val secondaryPlayer by liveAudioInjectorManager.secondaryPlayerFlow.collectAsState()
+
+    if (!isNeeded || secondaryPlayer == null) return
+
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+
+    DisposableEffect(liveAudioInjectorManager) {
+        onDispose {
+            playerViewRef?.let { view ->
+                liveAudioInjectorManager.unbindSilentCaptureView(view)
+            }
+            playerViewRef = null
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(320.dp, 180.dp)
+            .alpha(0.005f)
+            .focusable(false)
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                (android.view.LayoutInflater.from(ctx).inflate(com.eliteprime.app.R.layout.player_texture, null) as PlayerView).apply {
+                    useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    isClickable = false
+                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    setKeepContentOnPlayerReset(true)
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    playerViewRef = this
+                    liveAudioInjectorManager.bindSilentCaptureView(this)
+                }
+            },
+            update = { view ->
+                playerViewRef = view
+                liveAudioInjectorManager.bindSilentCaptureView(view)
+            },
+            onRelease = { view ->
+                liveAudioInjectorManager.unbindSilentCaptureView(view)
+                if (playerViewRef === view) {
+                    playerViewRef = null
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .focusable(false)
+        )
+    }
+}
+

@@ -178,4 +178,208 @@ class SportsRadarModelsTest {
         assertFalse(goals[2].isPenalty)
         assertFalse(goals[2].isOwnGoal)
     }
+
+    @Test
+    fun `finished match never regresses to live and pickMoreProgressedEvent prefers FT over stale 1H`() {
+        val repo = com.eliteprime.app.data.repository.SportsRadarRepository
+        val finishedMatch = RadarMatch(
+            idEvent = "2506397",
+            idLeague = "4335",
+            leagueName = "Spanish La Liga",
+            homeTeam = "Real Sociedad",
+            awayTeam = "Real Madrid",
+            rawStatus = "FT",
+            homeScore = "0",
+            awayScore = "4"
+        )
+        val staleLive = com.eliteprime.app.data.remote.TheSportsDbV2LivescoreDto(
+            idEvent = "2506397",
+            intHomeScore = "0",
+            intAwayScore = "0",
+            strStatus = "1H",
+            strProgress = "15"
+        )
+        val guarded = repo.applyLivescoreOverlay(finishedMatch, staleLive)
+        assertEquals(RadarMatchStatus.FINISHED, guarded.status)
+        assertEquals("FT", guarded.rawStatus)
+        assertEquals("0", guarded.homeScore)
+        assertEquals("4", guarded.awayScore)
+
+        val dtoStale = com.eliteprime.app.data.remote.TheSportsDbEventDto(
+            idEvent = "2506397",
+            strStatus = "1H",
+            intHomeScore = "0",
+            intAwayScore = "0"
+        )
+        val dtoFinished = com.eliteprime.app.data.remote.TheSportsDbEventDto(
+            idEvent = "2506397",
+            strStatus = "FT",
+            intHomeScore = "0",
+            intAwayScore = "4"
+        )
+        assertEquals("FT", repo.pickMoreProgressedEvent(dtoStale, dtoFinished).strStatus)
+        assertEquals("FT", repo.pickMoreProgressedEvent(dtoFinished, dtoStale).strStatus)
+        assertEquals(RadarMatchStatus.HALFTIME, RadarMatchStatus.fromRaw("BT"))
+        assertTrue(RadarMatchStatus.fromRaw("BT").isLiveNow)
+    }
+
+    @Test
+    fun `Nova Sport 4 CZ matches Czech and Slovak feeds but rejects Greek Nova Sports`() {
+        val matcher = SportsChannelMatcher()
+        val match = RadarMatch(
+            idEvent = "2506389",
+            idLeague = "4335",
+            leagueName = "Spanish La Liga",
+            homeTeam = "Barcelona",
+            awayTeam = "Atlético Madrid",
+            tvChannels = listOf(
+                com.eliteprime.app.data.model.MatchTvBroadcaster(
+                    channelName = "Nova Sport 4 CZ",
+                    country = "Czechia"
+                )
+            )
+        )
+        val streams = listOf(
+            com.eliteprime.app.data.local.entity.LiveStream(id = 1L, name = "SK | Nova Sport 4 FHD"),
+            com.eliteprime.app.data.local.entity.LiveStream(id = 2L, name = "CZ/SK | Nova Sport 4 HD"),
+            com.eliteprime.app.data.local.entity.LiveStream(id = 3L, name = "GR | Nova Sports 4 HD")
+        )
+        val matched = matcher.matchChannels(match, streams)
+        assertEquals(1, matched.size)
+        val allMatchedIds = (listOf(matched.first()) + matched.first().variants).map { it.stream.id }.toSet()
+        assertTrue(1L in allMatchedIds || 2L in allMatchedIds)
+        assertFalse(3L in allMatchedIds)
+    }
+
+    @Test
+    fun `TopEuropeanClubs recognizes top 5 clubs across top 5 leagues and rejects others`() {
+        val top = com.eliteprime.app.data.model.TopEuropeanClubs
+
+        val expectedTopClubs = listOf(
+            // England
+            "Manchester City", "Man City", "Arsenal FC", "Liverpool", "Chelsea", "Man Utd", "Manchester United",
+            // Spain
+            "Real Madrid CF", "FC Barcelona", "Atlético Madrid", "Athletic Club", "Villarreal CF",
+            // Italy
+            "Inter", "Inter Milan", "AC Milan", "Juventus", "SSC Napoli", "AS Roma",
+            // Germany
+            "FC Bayern München", "Borussia Dortmund", "Bayer 04 Leverkusen", "RB Leipzig", "Eintracht Frankfurt",
+            // France
+            "Paris Saint-Germain", "Paris SG", "Olympique de Marseille", "AS Monaco", "Olympique Lyonnais", "LOSC Lille"
+        )
+        for (club in expectedTopClubs) {
+            assertTrue("Expected '$club' to be recognized as a top European club", top.isTopClub(club))
+        }
+
+        val nonTopClubs = listOf(
+            "Getafe", "Osasuna", "Nottingham Forest", "Brentford", "Internacional",
+            "Arsenal Women", "Chelsea U21", "Barcelona B", "Al Hilal"
+        )
+        for (club in nonTopClubs) {
+            assertFalse("Expected '$club' NOT to match top European clubs", top.isTopClub(club))
+        }
+    }
+
+    @Test
+    fun `TopEuropeanClubs filterHomeMatches keeps today and tomorrow sorted live then upcoming then finished capped at 20`() {
+        val top = com.eliteprime.app.data.model.TopEuropeanClubs
+        val utc = ZoneId.of("UTC")
+        val today = java.time.LocalDate.of(2026, 4, 12)
+
+        val finishedToday = RadarMatch(
+            idEvent = "ft1", idLeague = "4335", leagueName = "La Liga",
+            homeTeam = "Real Madrid", awayTeam = "Getafe",
+            timestampUtc = "2026-04-12T12:00:00Z", rawStatus = "FT", homeScore = "3", awayScore = "0"
+        )
+        val liveNow = RadarMatch(
+            idEvent = "live1", idLeague = "4328", leagueName = "Premier League",
+            homeTeam = "Arsenal", awayTeam = "Liverpool",
+            timestampUtc = "2026-04-12T15:00:00Z", rawStatus = "62'", homeScore = "1", awayScore = "1"
+        )
+        val upcomingToday = RadarMatch(
+            idEvent = "up1", idLeague = "4332", leagueName = "Serie A",
+            homeTeam = "Inter Milan", awayTeam = "Bologna",
+            timestampUtc = "2026-04-12T19:45:00Z", rawStatus = "NS"
+        )
+        val upcomingTomorrow = RadarMatch(
+            idEvent = "up2", idLeague = "4331", leagueName = "Bundesliga",
+            homeTeam = "Bayern Munich", awayTeam = "Mainz",
+            timestampUtc = "2026-04-13T18:30:00Z", rawStatus = "NS"
+        )
+        val nonTopTeamMatch = RadarMatch(
+            idEvent = "other1", idLeague = "4328", leagueName = "Premier League",
+            homeTeam = "Brentford", awayTeam = "Wolves",
+            timestampUtc = "2026-04-12T16:00:00Z", rawStatus = "NS"
+        )
+        val dayAfterTomorrow = RadarMatch(
+            idEvent = "future1", idLeague = "4334", leagueName = "Ligue 1",
+            homeTeam = "Paris SG", awayTeam = "Nantes",
+            timestampUtc = "2026-04-14T19:00:00Z", rawStatus = "NS"
+        )
+
+        val result = top.filterHomeMatches(
+            matches = listOf(finishedToday, upcomingTomorrow, nonTopTeamMatch, dayAfterTomorrow, upcomingToday, liveNow),
+            limit = 20,
+            zoneId = utc,
+            todayLocal = today
+        )
+
+        assertEquals(listOf("live1", "up1", "up2", "ft1"), result.map { it.idEvent })
+
+        // Verify cap at 20 when > 20 top-club matches exist
+        val manyMatches = (1..25).map { idx ->
+            RadarMatch(
+                idEvent = "m$idx", idLeague = "4480", leagueName = "Champions League",
+                homeTeam = "Barcelona", awayTeam = "Opponent $idx",
+                timestampUtc = "2026-04-12T${"%02d".format(idx % 24)}:00:00Z", rawStatus = "NS"
+            )
+        }
+        assertEquals(20, top.filterHomeMatches(manyMatches, limit = 20, zoneId = utc, todayLocal = today).size)
+    }
+
+    @Test
+    fun `TopEuropeanClubs filterHomeMatches keeps UTC active matchday and live matches past local midnight`() {
+        val top = com.eliteprime.app.data.model.TopEuropeanClubs
+        val riyadh = ZoneId.of("Asia/Riyadh") // UTC+3
+        val todayLocal = java.time.LocalDate.of(2026, 12, 3) // 01:17 AM local
+        val todayUtc = java.time.LocalDate.of(2026, 12, 2)   // 22:17 UTC
+
+        val livePastMidnight = RadarMatch(
+            idEvent = "barca_atleti", idLeague = "4335", leagueName = "La Liga",
+            homeTeam = "Barcelona", awayTeam = "Atlético Madrid",
+            timestampUtc = "2026-12-02T20:30:00Z", dateEvent = "2026-12-02",
+            rawStatus = "86'", homeScore = "2", awayScore = "1"
+        )
+        val finishedSameUtcEvening = RadarMatch(
+            idEvent = "rm_sociedad", idLeague = "4335", leagueName = "La Liga",
+            homeTeam = "Real Sociedad", awayTeam = "Real Madrid",
+            timestampUtc = "2026-12-02T18:00:00Z", dateEvent = "2026-12-02",
+            rawStatus = "FT", homeScore = "1", awayScore = "2"
+        )
+        val upcomingNextDay = RadarMatch(
+            idEvent = "juve_sassuolo", idLeague = "4332", leagueName = "Coppa Italia",
+            homeTeam = "Juventus", awayTeam = "Sassuolo",
+            timestampUtc = "2026-12-03T20:00:00Z", dateEvent = "2026-12-03",
+            rawStatus = "NS"
+        )
+        val twoDaysAgo = RadarMatch(
+            idEvent = "old_match", idLeague = "4328", leagueName = "Premier League",
+            homeTeam = "Arsenal", awayTeam = "Chelsea",
+            timestampUtc = "2026-12-01T19:00:00Z", dateEvent = "2026-12-01",
+            rawStatus = "FT"
+        )
+
+        val result = top.filterHomeMatches(
+            matches = listOf(finishedSameUtcEvening, upcomingNextDay, livePastMidnight, twoDaysAgo),
+            limit = 20,
+            zoneId = riyadh,
+            todayLocal = todayLocal,
+            todayUtc = todayUtc
+        )
+
+        assertEquals(
+            listOf("barca_atleti", "juve_sassuolo", "rm_sociedad"),
+            result.map { it.idEvent }
+        )
+    }
 }

@@ -23,6 +23,16 @@ rules_version = '2';
 //            cache with strict schema validation and 6-hour refresh cooldown
 //            (15-minute retry when previous channel_count == 0); no client deletes.
 //
+// 2b. sports_radar_channels/{eventId} (Document ID: numeric TheSportsDB idEvent, 4..12 digits)
+//    - idEvent: string (must equal document ID)
+//    - schemaVersion: int (1)
+//    - updated_at: timestamp (must equal request.time)
+//    - group_count: int (1..25, must equal groups.size())
+//    - groups: list<map> (1..25 matched IPTV channel ID groups, <= 12 variants per group)
+//    Access: Public single-doc get (non-PII numeric stream IDs & broadcaster metadata);
+//            no collection listing; authenticated write-through cache with strict schema
+//            validation and 6-hour cooldown; no client deletes.
+//
 // 3. sports_radar_timeline/{eventId} (Document ID: numeric TheSportsDB idEvent, 4..12 digits)
 //    - idEvent: string (must equal document ID)
 //    - provider: string ("thesportsdb_v2")
@@ -144,6 +154,85 @@ service cloud.firestore {
           || request.time >= existing.updated_at + duration.value(6, 'h')
           || (existing.channel_count == 0
               && request.time >= existing.updated_at + duration.value(15, 'm'));
+    }
+
+    function isValidMatchedChannelGroup(group) {
+      return group is map
+          && group.keys().hasOnly([
+               'primaryStreamId',
+               'variantStreamIds',
+               'matchedLabel',
+               'displayName',
+               'isArabic',
+               'score',
+               'broadcasterLogoUrl',
+               'countryCode'
+             ])
+          && group.keys().hasAll([
+               'primaryStreamId',
+               'variantStreamIds',
+               'matchedLabel',
+               'displayName',
+               'isArabic',
+               'score',
+               'broadcasterLogoUrl',
+               'countryCode'
+             ])
+          && group.primaryStreamId is int
+          && group.primaryStreamId > 0
+          && group.variantStreamIds is list
+          && group.variantStreamIds.size() >= 1
+          && group.variantStreamIds.size() <= 12
+          && group.matchedLabel is string
+          && group.matchedLabel.size() <= 120
+          && group.displayName is string
+          && group.displayName.size() <= 120
+          && group.isArabic is bool
+          && group.score is int
+          && group.score >= 0
+          && group.score <= 100
+          && group.broadcasterLogoUrl is string
+          && group.broadcasterLogoUrl.size() <= 500
+          && group.countryCode is string
+          && group.countryCode.size() <= 8;
+    }
+
+    function isValidSportsRadarChannelsDoc(eventId, data) {
+      return data.keys().hasOnly([
+               'idEvent',
+               'schemaVersion',
+               'updated_at',
+               'group_count',
+               'groups'
+             ])
+          && data.keys().hasAll([
+               'idEvent',
+               'schemaVersion',
+               'updated_at',
+               'group_count',
+               'groups'
+             ])
+          && data.idEvent is string
+          && data.idEvent == eventId
+          && data.schemaVersion is int
+          && data.schemaVersion == 1
+          && data.updated_at is timestamp
+          && data.updated_at == request.time
+          && data.groups is list
+          && data.groups.size() >= 1
+          && data.groups.size() <= 25
+          && data.group_count is int
+          && data.group_count >= 1
+          && data.group_count <= 25
+          && data.group_count == data.groups.size()
+          && isValidMatchedChannelGroup(data.groups[0]);
+    }
+
+    function isMatchedChannelsCacheStale(existing) {
+      return !(existing.updated_at is timestamp)
+          || !(existing.schemaVersion is int)
+          || existing.schemaVersion != 1
+          || request.time >= existing.updated_at + duration.value(6, 'h');
     }
 
     function isValidSportsRadarTimelineDoc(eventId, data) {
@@ -312,6 +401,20 @@ service cloud.firestore {
                     && isValidEventId(eventId)
                     && isValidSportsRadarTvDoc(eventId, request.resource.data)
                     && isTvCacheStale(resource.data);
+      allow delete: if false;
+    }
+
+    // Sports Radar per-event matched IPTV channel IDs cache: public single-doc get, 6-hour shared cache
+    match /sports_radar_channels/{eventId} {
+      allow get: if isValidEventId(eventId);
+      allow list: if false;
+      allow create: if isAuthenticated()
+                    && isValidEventId(eventId)
+                    && isValidSportsRadarChannelsDoc(eventId, request.resource.data);
+      allow update: if isAuthenticated()
+                    && isValidEventId(eventId)
+                    && isValidSportsRadarChannelsDoc(eventId, request.resource.data)
+                    && isMatchedChannelsCacheStale(resource.data);
       allow delete: if false;
     }
 

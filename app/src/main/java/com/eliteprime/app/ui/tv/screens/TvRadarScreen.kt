@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -351,21 +350,30 @@ private fun TvCompetitionMatchesRow(
 }
 
 @Composable
-private fun TvCompactRadarMatchCard(
+internal fun TvCompactRadarMatchCard(
     match: RadarMatch,
+    showLeagueLabel: Boolean = false,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val isLive = match.status.isLiveNow
+    val isFinished = match.status == com.eliteprime.app.data.model.RadarMatchStatus.FINISHED
     val homeAccent = remember(match.homeTeam) { teamAccentColor(match.homeTeam) }
     val awayAccent = remember(match.awayTeam) { teamAccentColor(match.awayTeam) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isFocused) Color(0xFF1A2538) else Color(0xFF131924),
+        color = when {
+            isFinished && isFocused -> Color(0xFF252A34)
+            isFinished -> Color(0xFF191C22)
+            isFocused -> Color(0xFF1A2538)
+            else -> Color(0xFF131924)
+        },
         border = BorderStroke(
             width = if (isFocused) 2.5.dp else 1.dp,
             color = when {
+                isFinished && isFocused -> Color(0xFFD8DEE9)
+                isFinished -> Color(0x389EA6B5)
                 isFocused -> Color(0xFF00E5FF)
                 isLive -> Color(0x88FF1744)
                 else -> Color(0x22FFFFFF)
@@ -379,23 +387,35 @@ private fun TvCompactRadarMatchCard(
                 scaleY = scale
             }
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            homeAccent.copy(alpha = if (isFocused) 0.30f else 0.22f),
-                            if (isFocused) Color(0xFF1A2538) else Color(0xFF131924),
-                            awayAccent.copy(alpha = if (isFocused) 0.30f else 0.22f)
+                    if (isFinished) {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                if (isFocused) Color(0xFF2E333E) else Color(0xFF232730),
+                                if (isFocused) Color(0xFF252A34) else Color(0xFF191C22),
+                                if (isFocused) Color(0xFF2E333E) else Color(0xFF232730)
+                            )
                         )
-                    )
+                    } else {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                homeAccent.copy(alpha = if (isFocused) 0.30f else 0.22f),
+                                if (isFocused) Color(0xFF1A2538) else Color(0xFF131924),
+                                awayAccent.copy(alpha = if (isFocused) 0.30f else 0.22f)
+                            )
+                        )
+                    }
                 )
         ) {
-            CompactMatchCardContent(match = match)
+            CompactMatchCardContent(
+                match = match,
+                showLeagueLabel = showLeagueLabel
+            )
         }
     }
 }
@@ -427,7 +447,6 @@ private fun TvRadarSubTabButton(
         ),
         modifier = Modifier
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Row(
@@ -476,7 +495,6 @@ private fun TvLeagueChip(
         ),
         modifier = Modifier
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Text(
@@ -518,7 +536,6 @@ private fun TvTrendingMediaCard(
                 scaleY = scale
             }
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Column {

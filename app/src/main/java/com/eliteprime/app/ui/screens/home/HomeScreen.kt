@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,9 +49,12 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
+import com.eliteprime.app.ui.screens.radar.CompactRadarMatchCard
+import com.eliteprime.app.ui.screens.radar.MatchChannelsDialog
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.TvHomeScreen
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
@@ -179,6 +183,8 @@ fun HomeScreen(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -200,6 +206,8 @@ fun HomeScreen(
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
             onResumeHistoryItem = onResumeHistoryItem,
+            onPlayMatchChannel = onPlayMatchChannel,
+            onSearchTeam = onSearchTeam,
             viewModel = viewModel
         )
     } else {
@@ -209,6 +217,7 @@ fun HomeScreen(
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToRadar = onNavigateToRadar,
                 onNavigateToMovies = onNavigateToMovies,
                 onNavigateToSeries = onNavigateToSeries,
                 onNavigateToTrending = onNavigateToTrending,
@@ -218,6 +227,8 @@ fun HomeScreen(
                 onSeriesClick = onSeriesClick,
                 onCategoryClick = onCategoryClick,
                 onResumeHistoryItem = onResumeHistoryItem,
+                onPlayMatchChannel = onPlayMatchChannel,
+                onSearchTeam = onSearchTeam,
                 viewModel = viewModel
             )
         } else {
@@ -237,6 +248,8 @@ fun HomeScreen(
                 onSeriesClick = onSeriesClick,
                 onCategoryClick = onCategoryClick,
                 onResumeHistoryItem = onResumeHistoryItem,
+                onPlayMatchChannel = onPlayMatchChannel,
+                onSearchTeam = onSearchTeam,
                 viewModel = viewModel
             )
         }
@@ -260,6 +273,8 @@ private fun MobileHomeScreenContent(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -283,6 +298,25 @@ private fun MobileHomeScreenContent(
 
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
+
+    uiState.selectedMatch?.let { selectedMatch ->
+        MatchChannelsDialog(
+            match = selectedMatch,
+            isLoading = uiState.isLoadingMatchChannels,
+            channels = uiState.matchedMatchChannels,
+            isLoadingGoals = uiState.isLoadingMatchGoals,
+            goals = uiState.matchGoals,
+            onChannelClick = { matched ->
+                viewModel.dismissMatchChannelsDialog()
+                onPlayMatchChannel(matched)
+            },
+            onSearchTeam = { team ->
+                viewModel.dismissMatchChannelsDialog()
+                onSearchTeam(team)
+            },
+            onDismiss = { viewModel.dismissMatchChannelsDialog() }
+        )
+    }
 
     // --- MOBILE HERO POOL SELECTION & AUTO-SHUFFLE (STRICT: ONLY ITEMS WITH PLOT INFO) ---
     val eligibleHeroItems = remember(uiState.recentlyAdded, uiState.trendingMovies, uiState.continueWatching) {
@@ -495,6 +529,33 @@ private fun MobileHomeScreenContent(
         // 3. ROW SPACER
         item {
             Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // 3.2 TOP EUROPEAN CLUBS MATCHES (Today & Tomorrow)
+        if (uiState.topTeamMatches.isNotEmpty()) {
+            item(key = "home_top_matches_row") {
+                MobileSectionHeader(
+                    title = stringResource(R.string.home_top_matches_title),
+                    onClick = onNavigateToRadar
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        items(
+                            uiState.topTeamMatches,
+                            key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                        ) { match ->
+                            CompactRadarMatchCard(
+                                match = match,
+                                width = 232.dp,
+                                showLeagueLabel = true,
+                                onClick = { viewModel.onMatchClicked(match) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // 3.5 WEEKLY TRENDING ON APP SHELF (Movies & Series watched this week)

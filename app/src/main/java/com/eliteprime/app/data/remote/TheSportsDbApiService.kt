@@ -41,6 +41,12 @@ interface TheSportsDbApiService {
         @Path("leagueId") leagueId: String
     ): TheSportsDbV2ScheduleResponse
 
+    @GET("api/v2/json/schedule/previous/league/{leagueId}")
+    suspend fun getPreviousLeagueScheduleV2(
+        @Header("X-API-KEY") apiKey: String,
+        @Path("leagueId") leagueId: String
+    ): TheSportsDbV2ScheduleResponse
+
     @GET("api/v2/json/livescore/soccer")
     suspend fun getLiveSoccerScoresV2(
         @Header("X-API-KEY") apiKey: String
