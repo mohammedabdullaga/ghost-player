@@ -5,10 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
+import com.eliteprime.app.util.SearchTextNormalizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
-import io.objectbox.Property
-import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -89,9 +88,10 @@ class SearchViewModel @Inject constructor(
             
             // Perform search in background
             val results = withContext(Dispatchers.Default) {
-                val live = performIntelligentSearch(LiveStream::class.java, LiveStream_.name, trimmed)
-                val movies = performIntelligentSearch(Movie::class.java, Movie_.name, trimmed)
-                val series = performIntelligentSearch(Series::class.java, Series_.name, trimmed)
+                val preparedQuery = SearchTextNormalizer.prepareQuery(trimmed)
+                val live = performIntelligentSearch(LiveStream::class.java, preparedQuery)
+                val movies = performIntelligentSearch(Movie::class.java, preparedQuery)
+                val series = performIntelligentSearch(Series::class.java, preparedQuery)
                 Triple(live, movies, series)
             }
 
@@ -108,64 +108,36 @@ class SearchViewModel @Inject constructor(
 
     private fun <T> performIntelligentSearch(
         entityClass: Class<T>,
-        nameProperty: Property<T>,
-        query: String
+        preparedQuery: SearchTextNormalizer.PreparedQuery
     ): List<T> {
+        if (preparedQuery.isEmpty) return emptyList()
         val box = boxStore.boxFor(entityClass)
-        val queryLower = query.lowercase()
         val hideNonAr = preferenceRepository.hideNonArContent.value
 
-        // 1. Fetch potential matches from DB (broad contains) - Capped to 500 items
-        val allMatches = runCatching {
-            box.query()
-                .contains(nameProperty, query, StringOrder.CASE_INSENSITIVE)
-                .build().use { it.find(0, 500) }
-        }.getOrDefault(emptyList())
+        val allEntities = runCatching { box.all }.getOrDefault(emptyList())
 
-        // 2. Refine, filter and sort in memory using Sequence to avoid duplicate copies
-        return allMatches.asSequence()
+        // Fast Arabic/Latin-normalized filter first, then relevance-score only matched entries
+        return allEntities.asSequence()
             .filter { entity ->
-                shouldShowByContentFilter(getEntityName(entity), hideNonAr)
+                if (entity is LiveStream && entity.isHidden) return@filter false
+                val originalName = getEntityName(entity)
+                shouldShowByContentFilter(originalName, hideNonAr) &&
+                    SearchTextNormalizer.matchesQuery(originalName, preparedQuery)
             }
             .map { entity ->
                 val originalName = getEntityName(entity)
-                
-                // Clean the title: Ignore anything before the (-) symbol
-                val searchableName = originalName.getSearchablePart()
-                val searchableLower = searchableName.lowercase()
-                
-                var score = 0
-                if (searchableLower.startsWith(queryLower)) {
-                    score = 100 // Highest priority: Keyword is the first one in the cleaned title
-                } else if (searchableLower.contains(queryLower)) {
-                    score = 50 // High priority: Keyword is in the title but not at start
-                } else if (originalName.lowercase().contains(queryLower)) {
-                    score = 10 // Low priority: Keyword was only in the prefix part
-                }
-                
-                entity to score
+                val score = SearchTextNormalizer.scoreSearchMatch(originalName, preparedQuery)
+                Triple(entity, score, SearchTextNormalizer.extractSearchableTitle(originalName).length)
             }
             .filter { it.second > 0 }
-            .sortedWith(compareByDescending<Pair<T, Int>> { it.second }
-                .thenBy { getEntityName(it.first).getSearchablePart().length } // Prefer shorter matches
-                .thenBy { getEntityName(it.first) })
+            .sortedWith(
+                compareByDescending<Triple<T, Int, Int>> { it.second }
+                    .thenBy { it.third } // Prefer shorter cleaned title matches
+                    .thenBy { getEntityName(it.first) }
+            )
+            .take(500)
             .map { it.first }
             .toList()
-    }
-
-    private fun String.getSearchablePart(): String {
-        return when {
-            this.contains(" - ") -> this.substringAfterLast(" - ").trim()
-            this.contains("-") -> {
-                val parts = this.split("-")
-                // If it's something like "fr-4k-title", we take the last part
-                // But avoid breaking "Spider-Man" (if there's only one dash and no spaces, it might be a single word title)
-                if (parts.size > 2) parts.last().trim() 
-                else if (parts.size == 2 && this.length > 20) parts.last().trim() // Likely "Category-Title"
-                else this // Likely a dashed title like "Spider-Man"
-            }
-            else -> this.trim()
-        }
     }
 
     private fun getEntityName(entity: Any?): String {

@@ -65,6 +65,9 @@ class SportsRadarRepository @Inject constructor(
         private const val COLLECTION_SPORTS_RADAR = "sports_radar"
         private const val COLLECTION_SPORTS_RADAR_TV = "sports_radar_tv"
         private const val COLLECTION_SPORTS_RADAR_CHANNELS = "sports_radar_channels"
+        // GHOST TV uses a separate Xtream server with different numeric stream IDs than Arena Live,
+        // so matched channel IDs must stay local in RAM instead of sharing Firestore sports_radar_channels.
+        private const val ENABLE_SHARED_CHANNEL_ID_FIRESTORE_CACHE = false
         private const val COLLECTION_SPORTS_RADAR_TIMELINE = "sports_radar_timeline"
         private const val PREFS_NAME = "sports_radar_fallback_cache"
         private const val KEY_DATE_RANGE = "cached_date_range_utc"
@@ -312,6 +315,9 @@ class SportsRadarRepository @Inject constructor(
             return@withContext null
         }
         matchedChannelGroupsMemoryMap[cleanId]?.let { return@withContext it }
+        if (!ENABLE_SHARED_CHANNEL_ID_FIRESTORE_CACHE) {
+            return@withContext null
+        }
 
         val existing = inFlightMatchedChannelLookups[cleanId]
         if (existing != null && existing.isActive) {
@@ -352,6 +358,7 @@ class SportsRadarRepository @Inject constructor(
         if (!VALID_EVENT_ID_REGEX.matches(cleanId) || groups.isEmpty()) return
         val capped = groups.take(MAX_FIRESTORE_CHANNEL_GROUPS)
         matchedChannelGroupsMemoryMap[cleanId] = capped
+        if (!ENABLE_SHARED_CHANNEL_ID_FIRESTORE_CACHE) return
 
         repoScope.launch {
             if (!ensureFirebaseSignedIn()) return@launch

@@ -1,6 +1,7 @@
 package com.eliteprime.app.ui.tv.screens
 
 import androidx.activity.compose.BackHandler
+import com.eliteprime.app.util.SearchTextNormalizer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -95,7 +96,11 @@ fun CategoryDetailScreen(
 
     val filteredMovies = remember(movies, searchQuery) {
         if (searchQuery.isBlank()) movies
-        else movies.filter { it.name.contains(searchQuery, ignoreCase = true) }
+        else {
+            val prepared = SearchTextNormalizer.prepareQuery(searchQuery)
+            if (prepared.isEmpty) movies
+            else movies.filter { SearchTextNormalizer.matchesQuery(it.name, prepared) }
+        }
     }
 
     val firstItemFocusRequester = remember { FocusRequester() }

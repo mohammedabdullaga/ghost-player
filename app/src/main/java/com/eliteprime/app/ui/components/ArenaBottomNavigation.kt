@@ -245,8 +245,8 @@ fun ArenaBottomNavigationBar(
 
             tabs.forEach { (route, icon, label) ->
                 val isSelected = currentRoute == route
-                val activeTint = if (route == "radar") Color(0xFFFFB300) else Color(0xFF00E5FF)
-                val activeBg = if (route == "radar") Color(0x26FFB300) else Color(0x2600E5FF)
+                val activeTint = if (route == "radar") Color(0xFFA855F7) else Color(0xFF00E5FF)
+                val activeBg = if (route == "radar") Color(0x28A855F7) else Color(0x2600E5FF)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -487,7 +487,7 @@ fun ArenaSideMenuDialog(
                     // 2. Action Items
                     SideMenuItem(
                         icon = Icons.Default.History,
-                        iconTint = Color(0xFFFFB300),
+                        iconTint = Color(0xFFC084FC),
                         title = stringResource(R.string.nav_catch_up),
                         subtitle = stringResource(R.string.nav_catch_up_subtitle),
                         onClick = {

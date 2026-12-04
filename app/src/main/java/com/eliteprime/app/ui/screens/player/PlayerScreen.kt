@@ -561,10 +561,10 @@ fun PlayerScreen(
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xEB0F141F),
+                    color = Color(0xEB110A24),
                     border = BorderStroke(
                         width = if (isEnableFocused || isCloseFocused) 1.8.dp else 1.2.dp,
-                        color = if (isEnableFocused || isCloseFocused) Color(0xFFFFCA28) else Color(0xAAFFB300)
+                        color = if (isEnableFocused || isCloseFocused) Color(0xFFD8B4FE) else Color(0xAAA855F7)
                     ),
                     tonalElevation = 10.dp
                 ) {
@@ -578,7 +578,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = Icons.Default.Audiotrack,
                             contentDescription = null,
-                            tint = Color(0xFFFFB300),
+                            tint = Color(0xFFC084FC),
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
@@ -590,7 +590,7 @@ fun PlayerScreen(
                         )
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isEnableFocused) Color(0xFFFFD54F) else Color(0xFFFFB300),
+                            color = if (isEnableFocused) Color(0xFFC084FC) else Color(0xFFA855F7),
                             border = if (isEnableFocused) BorderStroke(2.dp, Color.White) else null,
                             modifier = Modifier
                                 .height(34.dp)
@@ -607,7 +607,7 @@ fun PlayerScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.player_foreign_commentary_enable),
-                                    color = Color(0xFF0B0E14),
+                                    color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )

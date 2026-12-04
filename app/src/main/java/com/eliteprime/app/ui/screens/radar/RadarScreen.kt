@@ -99,7 +99,11 @@ fun RadarScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0E14))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF140B29), Color(0xFF090514))
+                )
+            )
     ) {
         if (isLandscape) {
             MobileTopBar(
@@ -133,7 +137,7 @@ fun RadarScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF141923))
+                        .background(Color(0xFF160E2B))
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -141,7 +145,7 @@ fun RadarScreen(
                         title = stringResource(R.string.radar_tab_matches),
                         icon = Icons.Default.SportsSoccer,
                         selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
-                        activeColor = Color(0xFF00E5FF),
+                        activeColor = Color(0xFFA855F7),
                         height = 32.dp,
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
@@ -150,7 +154,7 @@ fun RadarScreen(
                         title = stringResource(R.string.radar_tab_trending),
                         icon = Icons.Default.LocalFireDepartment,
                         selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
-                        activeColor = Color(0xFFFFB300),
+                        activeColor = Color(0xFFC084FC),
                         height = 32.dp,
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.selectSubTab(RadarSubTab.TRENDING_NOW) }
@@ -164,7 +168,7 @@ fun RadarScreen(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = stringResource(R.string.radar_refresh),
-                        tint = Color(0xFF00E5FF),
+                        tint = Color(0xFFC084FC),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -191,7 +195,7 @@ fun RadarScreen(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = stringResource(R.string.radar_refresh),
-                        tint = Color(0xFF00E5FF)
+                        tint = Color(0xFFC084FC)
                     )
                 }
             }
@@ -202,7 +206,7 @@ fun RadarScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF141923))
+                    .background(Color(0xFF160E2B))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -210,7 +214,7 @@ fun RadarScreen(
                     title = stringResource(R.string.radar_tab_matches),
                     icon = Icons.Default.SportsSoccer,
                     selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
-                    activeColor = Color(0xFF00E5FF),
+                    activeColor = Color(0xFFA855F7),
                     height = 38.dp,
                     modifier = Modifier.weight(1f),
                     onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
@@ -219,7 +223,7 @@ fun RadarScreen(
                     title = stringResource(R.string.radar_tab_trending),
                     icon = Icons.Default.LocalFireDepartment,
                     selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
-                    activeColor = Color(0xFFFFB300),
+                    activeColor = Color(0xFFC084FC),
                     height = 38.dp,
                     modifier = Modifier.weight(1f),
                     onClick = { viewModel.selectSubTab(RadarSubTab.TRENDING_NOW) }
@@ -265,7 +269,7 @@ fun RadarScreen(
                 when {
                     uiState.isLoadingMatches -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color(0xFF00E5FF))
+                            CircularProgressIndicator(color = Color(0xFFA855F7))
                         }
                     }
 
@@ -310,7 +314,7 @@ fun RadarScreen(
                 when {
                     uiState.isLoadingTrending -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color(0xFFFFB300))
+                            CircularProgressIndicator(color = Color(0xFFA855F7))
                         }
                     }
 
@@ -464,7 +468,7 @@ internal fun CompetitionRowHeader(
             modifier = Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF1A2232)),
+                .background(Color(0xFF1F133A)),
             contentAlignment = Alignment.Center
         ) {
             if (group.badgeUrl.isNotBlank()) {
@@ -480,7 +484,7 @@ internal fun CompetitionRowHeader(
                 Icon(
                     imageVector = if (isCup) Icons.Default.EmojiEvents else Icons.Default.SportsSoccer,
                     contentDescription = null,
-                    tint = if (isCup) Color(0xFFFFCA28) else Color(0xFF00E5FF),
+                    tint = if (isCup) Color(0xFFD8B4FE) else Color(0xFFA855F7),
                     modifier = Modifier.size(13.dp)
                 )
             }
@@ -497,11 +501,11 @@ internal fun CompetitionRowHeader(
 
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = Color(0x1E00E5FF)
+            color = Color(0x28A855F7)
         ) {
             Text(
                 text = "${group.matches.size}",
-                color = Color(0xFF00E5FF),
+                color = Color(0xFFD8B4FE),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -517,7 +521,7 @@ internal fun TrendingSectionHeader(
     isMovie: Boolean,
     topPadding: Dp = 0.dp
 ) {
-    val accent = if (isMovie) Color(0xFFFFB300) else Color(0xFF00E5FF)
+    val accent = if (isMovie) Color(0xFFA855F7) else Color(0xFF00E5FF)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -577,13 +581,13 @@ internal fun CompactRadarMatchCard(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isFinished) Color(0xFF191C22) else Color(0xFF131924),
+        color = if (isFinished) Color(0xFF181424) else Color(0xFF160E2B),
         border = BorderStroke(
             width = 1.dp,
             color = when {
                 isFinished -> Color(0x389EA6B5)
                 isLive -> Color(0x88FF1744)
-                else -> Color(0x22FFFFFF)
+                else -> Color(0x36A855F7)
             }
         ),
         modifier = Modifier
@@ -598,16 +602,16 @@ internal fun CompactRadarMatchCard(
                     if (isFinished) {
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xFF232730),
-                                Color(0xFF191C22),
-                                Color(0xFF232730)
+                                Color(0xFF211C30),
+                                Color(0xFF181424),
+                                Color(0xFF211C30)
                             )
                         )
                     } else {
                         Brush.horizontalGradient(
                             colors = listOf(
                                 homeAccent.copy(alpha = 0.22f),
-                                Color(0xFF131924),
+                                Color(0xFF160E2B),
                                 awayAccent.copy(alpha = 0.22f)
                             )
                         )
@@ -779,7 +783,7 @@ internal fun CompactMatchCardContent(
                 } else {
                     stringResource(R.string.radar_watch_channels)
                 },
-                color = if (isFinished) Color(0xFFA0A8B8) else Color(0xFF00E5FF),
+                color = if (isFinished) Color(0xFFA0A8B8) else Color(0xFFC084FC),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -808,15 +812,15 @@ internal fun MatchDayTimePill(match: RadarMatch) {
                 stringResource(R.string.radar_status_live)
             }
         )
-        RadarMatchStatus.HALFTIME -> Triple(Color(0x33FFB300), Color(0xFFFFCA28), stringResource(R.string.radar_status_ht))
-        RadarMatchStatus.FINISHED -> Triple(Color(0xFF2B303A), Color(0xFFAAB2C0), "${stringResource(R.string.radar_status_ft)} • $dayLabel")
-        RadarMatchStatus.POSTPONED -> Triple(Color(0x22FF9100), Color(0xFFFFAB40), stringResource(R.string.radar_status_postponed))
+        RadarMatchStatus.HALFTIME -> Triple(Color(0x38A855F7), Color(0xFFD8B4FE), stringResource(R.string.radar_status_ht))
+        RadarMatchStatus.FINISHED -> Triple(Color(0xFF282238), Color(0xFFAAB2C0), "${stringResource(R.string.radar_status_ft)} • $dayLabel")
+        RadarMatchStatus.POSTPONED -> Triple(Color(0x28C084FC), Color(0xFFE9D5FF), stringResource(R.string.radar_status_postponed))
         RadarMatchStatus.NOT_STARTED -> {
             val isTomorrow = match.matchDayRelation() == MatchDayRelation.TOMORROW
             if (isTomorrow) {
-                Triple(Color(0x24FFB300), Color(0xFFFFCA28), scheduledLabel)
-            } else {
                 Triple(Color(0x2400E5FF), Color(0xFF00E5FF), scheduledLabel)
+            } else {
+                Triple(Color(0x30A855F7), Color(0xFFD8B4FE), scheduledLabel)
             }
         }
     }
@@ -930,10 +934,10 @@ private fun LeagueChip(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) Color(0xFF00E5FF).copy(alpha = 0.2f) else Color(0xFF151B27),
+        color = if (selected) Color(0xFFA855F7).copy(alpha = 0.24f) else Color(0xFF160E2B),
         border = BorderStroke(
             width = 1.dp,
-            color = if (selected) Color(0xFF00E5FF) else Color(0x1FFFFFFF)
+            color = if (selected) Color(0xFFA855F7) else Color(0x26A855F7)
         ),
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
@@ -941,7 +945,7 @@ private fun LeagueChip(
     ) {
         Text(
             text = label,
-            color = if (selected) Color(0xFF00E5FF) else Color(0xFFB5BDCB),
+            color = if (selected) Color(0xFFE9D5FF) else Color(0xFFB8B2C8),
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = verticalPad)
@@ -1003,10 +1007,10 @@ private fun MobileTrendingCard(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF141A26),
+        color = Color(0xFF160E2B),
         border = BorderStroke(
             1.dp,
-            if (resolved.isPlayableInCatalog) Color(0x33FFB300) else Color(0x18FFFFFF)
+            if (resolved.isPlayableInCatalog) Color(0x55A855F7) else Color(0x22FFFFFF)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -1018,7 +1022,7 @@ private fun MobileTrendingCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.68f)
-                    .background(Color(0xFF1B2230))
+                    .background(Color(0xFF1E1338))
             ) {
                 if (posterUrl.isNotBlank()) {
                     AsyncImage(
@@ -1031,7 +1035,7 @@ private fun MobileTrendingCard(
                     Icon(
                         imageVector = if (item.isMovie) Icons.Default.Movie else Icons.Default.Tv,
                         contentDescription = null,
-                        tint = Color(0xFF566074),
+                        tint = Color(0xFF6B5B8A),
                         modifier = Modifier
                             .size(40.dp)
                             .align(Alignment.Center)
@@ -1045,22 +1049,22 @@ private fun MobileTrendingCard(
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xEE0B0E14))
+                                colors = listOf(Color.Transparent, Color(0xEE090514))
                             )
                         )
                 )
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xCC0B0E14),
-                    border = BorderStroke(1.dp, Color(0xFFFFB300)),
+                    color = Color(0xCC090514),
+                    border = BorderStroke(1.dp, Color(0xFFA855F7)),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                 ) {
                     Text(
                         text = "#$rank",
-                        color = Color(0xFFFFB300),
+                        color = Color(0xFFD8B4FE),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -1069,15 +1073,15 @@ private fun MobileTrendingCard(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xDD1A1108),
-                    border = BorderStroke(1.dp, Color(0x66FF6D00)),
+                    color = Color(0xDD190E2E),
+                    border = BorderStroke(1.dp, Color(0x88A855F7)),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(8.dp)
                 ) {
                     Text(
                         text = "${stringResource(R.string.radar_trending_watching_now)} • ${item.viewsCount}",
-                        color = Color(0xFFFFCA28),
+                        color = Color(0xFFE9D5FF),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)

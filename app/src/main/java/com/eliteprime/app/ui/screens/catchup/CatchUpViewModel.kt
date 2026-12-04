@@ -11,6 +11,7 @@ import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
+import com.eliteprime.app.util.SearchTextNormalizer
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
@@ -118,7 +119,9 @@ class CatchUpViewModel @Inject constructor(
         if (query.isBlank()) {
             byCat
         } else {
-            byCat.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            val prepared = SearchTextNormalizer.prepareQuery(query)
+            if (prepared.isEmpty) byCat
+            else byCat.filter { SearchTextNormalizer.matchesQuery(it.name, prepared) }
         }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

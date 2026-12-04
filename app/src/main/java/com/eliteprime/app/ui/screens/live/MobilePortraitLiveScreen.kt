@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
+import com.eliteprime.app.util.SearchTextNormalizer
 import com.eliteprime.app.ui.components.SilentCommentarySyncSurface
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import com.eliteprime.app.ui.theme.AppColors
@@ -136,8 +137,9 @@ fun MobilePortraitLiveScreen(
         if (channelSearchQuery.isBlank()) {
             candidateChannels
         } else {
-            val q = channelSearchQuery.trim()
-            candidateChannels.filter { it.name.contains(q, ignoreCase = true) }
+            val prepared = SearchTextNormalizer.prepareQuery(channelSearchQuery)
+            if (prepared.isEmpty) candidateChannels
+            else candidateChannels.filter { SearchTextNormalizer.matchesQuery(it.name, prepared) }
         }
     }
 

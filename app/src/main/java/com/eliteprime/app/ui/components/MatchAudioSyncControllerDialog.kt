@@ -373,7 +373,7 @@ fun MatchAudioSyncControllerOverlay(
                                 activeHoldStatus != null -> Color.Yellow
                                 autoSyncState is AutoSyncUiState.Scanning -> Color(0xFF00E676)
                                 autoSyncState is AutoSyncUiState.Success -> Color(0xFF00E676)
-                                autoSyncState is AutoSyncUiState.Error -> Color(0xFFFF9100)
+                                autoSyncState is AutoSyncUiState.Error -> Color(0xFFF472B6)
                                 else -> Color.Yellow
                             }
                             if (headerStatusText != null) {
@@ -444,7 +444,7 @@ fun MatchAudioSyncControllerOverlay(
                                 shape = RoundedCornerShape(8.dp),
                                 color = when {
                                     isAutoSyncFocused -> Color.White
-                                    isAutoSyncScanning -> Color(0xFFFF6D00)
+                                    isAutoSyncScanning -> Color(0xFFA855F7)
                                     canAutoSync -> Color(0xFF00C853)
                                     else -> Color(0x22FFFFFF)
                                 },
@@ -452,7 +452,7 @@ fun MatchAudioSyncControllerOverlay(
                                     width = if (isAutoSyncFocused) 2.dp else 1.dp,
                                     color = when {
                                         isAutoSyncFocused -> Color.Yellow
-                                        isAutoSyncScanning -> Color(0xFFFF9100)
+                                        isAutoSyncScanning -> Color(0xFFC084FC)
                                         canAutoSync -> Color(0xFF00E676)
                                         else -> Color(0x44FFFFFF)
                                     }

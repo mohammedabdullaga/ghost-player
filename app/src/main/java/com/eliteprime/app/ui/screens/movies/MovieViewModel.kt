@@ -14,6 +14,7 @@ import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
+import com.eliteprime.app.util.SearchTextNormalizer
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -227,14 +228,26 @@ class MovieViewModel @Inject constructor(
         val limit = (page + 1) * PAGE_SIZE
         val fetchLimit = if (hideNonAr) (limit * 3).toLong() else limit.toLong()
 
-        val rawList = if (query.isNotEmpty()) {
-            runCatching {
-                movieBox.query()
-                    .contains(Movie_.name, query, StringOrder.CASE_INSENSITIVE)
-                    .order(Movie_.order)
-                    .build()
-                    .use { it.find(0, fetchLimit) }
-            }.getOrDefault(emptyList())
+        val rawList = if (query.isNotBlank()) {
+            val preparedQuery = SearchTextNormalizer.prepareQuery(query)
+            if (preparedQuery.isEmpty) {
+                emptyList()
+            } else {
+                val applyArFilter = hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_CONTINUE
+                runCatching {
+                    movieBox.query()
+                        .order(Movie_.order)
+                        .build()
+                        .use { it.find() }
+                        .asSequence()
+                        .filter {
+                            (!applyArFilter || shouldShowByContentFilter(it.name, true)) &&
+                                SearchTextNormalizer.matchesQuery(it.name, preparedQuery)
+                        }
+                        .take(limit)
+                        .toList()
+                }.getOrDefault(emptyList())
+            }
         } else {
             runCatching {
                 when (currentId) {

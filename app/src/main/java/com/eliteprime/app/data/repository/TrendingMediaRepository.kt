@@ -2,11 +2,13 @@ package com.eliteprime.app.data.repository
 
 import android.content.Context
 import android.util.Log
+import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
 import com.eliteprime.app.data.model.TrendingMediaItem
+import com.eliteprime.app.util.SearchTextNormalizer
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -24,6 +26,9 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 @Singleton
 class TrendingMediaRepository @Inject constructor(
@@ -73,23 +78,685 @@ class TrendingMediaRepository @Inject constructor(
                 isWithinWeeklyWindow(lastWatchedAtMs, nowMs)
         }
 
-        internal fun normalizeTitleKey(rawTitle: String): String {
-            val (cleaned, _) = TheIntroDbRepository.cleanTitleForTmdbSearch(rawTitle)
-            return cleaned.lowercase(Locale.US)
-                .replace(Regex("""[^\p{L}\p{Nd}]+"""), " ")
-                .trim()
+        private val EXTRA_PROVIDER_PREFIX_REGEX = Regex(
+            """^\s*(?:[A-Z](?:\s+[-–—]\s+|\s*[:|/]\s*)|(?:SHAHID|NETFLIX|OSN|WATCHIT|WATCH\s*IT|STARZPLAY|STARZ|APPLE\s*TV|APPLE|PRIME|DISNEY\+?|MBC|ROTANA|ARABIC|TURKISH|INDIAN|KOREAN|ANIME|KIDS|RAMADAN|EGYPT|EGYPTIAN|GULF|SYRIAN|LEBANESE|ENG|ARA|TRK|IND|TOP\s*\d+|BEST|NEW\s*RELEASE|رمضان(?:\s*\d{4})?)\s*[-–—:|/]\s*)+""",
+            RegexOption.IGNORE_CASE
+        )
+        private val PARENTHETICAL_ALIAS_REGEX = Regex("""[\[(]([^\[\]()]{3,60})[])]""")
+        private val BILINGUAL_SPLIT_REGEX = Regex("""\s*(?:\||/|\s[-–—:]\s)\s*""")
+        private val PURE_NOISE_BRACKET_REGEX = Regex(
+            """^(?:19\d\d|20\d\d|4k|uhd|fhd|hd|sd|hevc|h264|h265|x264|x265|1080p|720p|2160p|webrip|web-dl|bluray|hdr|cam|ts|multi|sub|dub|dubbed|subbed|ar|en|tr|fr|es|de|in|kr|jp|us|uk|vip|new|top|raw|مترجم|مدبلج|حصري|كامل|جديد|عربي|تركي|هندي|اجنبي|أجنبي)$""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ARABIC_SEASON_TAG_REGEX = Regex("""(?:^|\s)(?:الموسم|موسم)\s*\d{1,2}(?=\s|$)""")
+        private val ARABIC_RAMADAN_YEAR_REGEX = Regex("""(?:^|\s)(?:موسم\s+)?رمضان\s*(?:19\d\d|20\d\d)(?=\s|$)""")
+        private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{Nd}]+""")
+        private val MULTI_SPACE_REGEX = Regex("""\s+""")
+        private val NUMBER_TOKEN_REGEX = Regex("""\d+""")
+
+        // Wrapper words that different IPTV servers prepend or append around identical titles
+        private val WRAPPER_EDGE_WORDS = setOf(
+            "مسلسل", "فيلم", "فلم", "انمي", "كرتون", "برنامج",
+            "مترجم", "مدبلج", "حصري", "حصريا", "كامل", "جديد",
+            "عربي", "تركي", "هندي", "اجنبي", "خليجي", "مصري", "سوري", "لبناني",
+            "arabic", "turkish", "indian", "korean", "subbed", "dubbed", "multi", "cam", "ts"
+        )
+
+        /**
+         * Normalizes Arabic orthographic variants (`أ إ آ ٱ` -> `ا`, `ة` -> `ه`, `ى ئ ی` -> `ي`,
+         * `ؤ` -> `و`, `ک` -> `ك`), removes Arabic diacritics/tashkeel & tatweel, folds Turkish
+         * `ı`/`İ` -> `i`, converts Arabic-Indic numerals (`٠-٩`, `۰-۹`) to ASCII digits, and folds
+         * Latin accents via [SearchTextNormalizer].
+         */
+        internal fun normalizeArabicAndLatinText(input: String): String =
+            SearchTextNormalizer.normalize(input)
+
+        private fun trimWrapperEdgeWords(tokens: List<String>): String {
+            if (tokens.isEmpty()) return ""
+            val trimmed = tokens.toMutableList()
+            while (trimmed.size > 1 && trimmed.first() in WRAPPER_EDGE_WORDS) {
+                trimmed.removeAt(0)
+            }
+            while (trimmed.size > 1 && trimmed.last() in WRAPPER_EDGE_WORDS) {
+                trimmed.removeAt(trimmed.lastIndex)
+            }
+            return trimmed.joinToString(" ")
         }
+
+        internal fun normalizeTitleKey(rawTitle: String): String {
+            if (rawTitle.isBlank()) return ""
+            val strippedPrefix = EXTRA_PROVIDER_PREFIX_REGEX.replace(rawTitle.trim(), "")
+            val (cleaned, _) = TheIntroDbRepository.cleanTitleForTmdbSearch(strippedPrefix)
+            var normalized = normalizeArabicAndLatinText(cleaned)
+            normalized = ARABIC_RAMADAN_YEAR_REGEX.replace(normalized, " ")
+            normalized = ARABIC_SEASON_TAG_REGEX.replace(normalized, " ")
+            normalized = NON_ALNUM_REGEX.replace(normalized, " ")
+            normalized = MULTI_SPACE_REGEX.replace(normalized, " ").trim()
+            if (normalized.isEmpty()) return ""
+
+            val tokens = normalized.split(' ').filter { it.isNotEmpty() }
+            return trimWrapperEdgeWords(tokens)
+        }
+
+        /**
+         * When a normalized title mixes Arabic and Latin words without a separator
+         * (e.g. `"yeralti تحت الارض"` from `"S - Yeralti تحت الارض"`), splits out the
+         * Arabic-only and Latin-only sub-titles as independent candidates.
+         */
+        private fun extractMixedScriptCandidates(normalized: String): List<String> {
+            val hasArabic = normalized.any { it in '\u0600'..'\u06FF' }
+            val hasLatin = normalized.any { it in 'a'..'z' }
+            if (!hasArabic || !hasLatin) return emptyList()
+
+            val tokens = normalized.split(' ').filter { it.isNotEmpty() }
+            val arabicTokens = ArrayList<String>(tokens.size)
+            val latinTokens = ArrayList<String>(tokens.size)
+            var lastScript = 0 // 1 = arabic, 2 = latin
+
+            for (tok in tokens) {
+                val tokArabic = tok.any { it in '\u0600'..'\u06FF' }
+                val tokLatin = tok.any { it in 'a'..'z' }
+                val tokDigitOnly = tok.all { it.isDigit() }
+                when {
+                    tokArabic && !tokLatin -> {
+                        arabicTokens.add(tok)
+                        lastScript = 1
+                    }
+                    tokLatin && !tokArabic -> {
+                        latinTokens.add(tok)
+                        lastScript = 2
+                    }
+                    tokDigitOnly -> {
+                        if (lastScript == 1) arabicTokens.add(tok)
+                        else if (lastScript == 2) latinTokens.add(tok)
+                    }
+                    else -> {
+                        if (tokArabic) arabicTokens.add(tok)
+                        if (tokLatin) latinTokens.add(tok)
+                    }
+                }
+            }
+
+            val out = ArrayList<String>(2)
+            val arabicKey = trimWrapperEdgeWords(arabicTokens)
+            if (arabicKey.length >= 3 && arabicKey != normalized) {
+                out.add(arabicKey)
+            }
+            val latinKey = trimWrapperEdgeWords(latinTokens)
+            if (latinKey.length >= 3 && latinKey != normalized) {
+                out.add(latinKey)
+            }
+            return out
+        }
+
+        /**
+         * Extracts normalized candidate keys from a raw IPTV title, including the full cleaned
+         * title, mixed-script Arabic/Latin splits (e.g. `"S - Yeralti تحت الارض"` -> `"تحت الارض"`
+         * and `"yeralti"`), bilingual delimited segments (e.g. `"Breaking Bad | اختلال ضال"`),
+         * and meaningful parenthetical aliases (e.g. `"الحفرة (Çukur)"`).
+         */
+        internal fun extractTitleCandidates(rawTitle: String): List<String> {
+            if (rawTitle.isBlank()) return emptyList()
+            val results = LinkedHashSet<String>()
+
+            fun addWithMixedScriptSplits(key: String) {
+                if (key.length < 2) return
+                results.add(key)
+                for (splitKey in extractMixedScriptCandidates(key)) {
+                    results.add(splitKey)
+                }
+            }
+
+            addWithMixedScriptSplits(normalizeTitleKey(rawTitle))
+
+            // Capture non-noise parenthetical aliases before bracket stripping (e.g., "الحفرة (Çukur)")
+            PARENTHETICAL_ALIAS_REGEX.findAll(rawTitle).forEach { match ->
+                val inner = match.groupValues.getOrNull(1)?.trim().orEmpty()
+                if (inner.length >= 3 && !PURE_NOISE_BRACKET_REGEX.matches(inner)) {
+                    addWithMixedScriptSplits(normalizeTitleKey(inner))
+                }
+            }
+
+            // Split bilingual or multi-segment titles (e.g. "AR - الارض الطيبة | The Good Earth")
+            val withoutLeadingTags = EXTRA_PROVIDER_PREFIX_REGEX.replace(rawTitle.trim(), "")
+            val segments = BILINGUAL_SPLIT_REGEX.split(withoutLeadingTags)
+            if (segments.size > 1) {
+                for (segment in segments) {
+                    addWithMixedScriptSplits(normalizeTitleKey(segment))
+                }
+            }
+
+            return results.toList()
+        }
+
+        private fun compactKey(normalized: String): String = normalized.replace(" ", "")
+
+        private fun stripArabicDefiniteArticles(normalized: String): String {
+            if (normalized.none { it in '\u0600'..'\u06FF' }) return ""
+            val stripped = normalized.split(' ')
+                .filter { it.isNotEmpty() }
+                .joinToString(" ") { word ->
+                    if (word.startsWith("ال") && word.length >= 4) word.substring(2) else word
+                }
+            return if (stripped.length >= 3 && stripped != normalized) stripped else ""
+        }
+
+        private fun extractNumberSignature(normalized: String): List<String> =
+            NUMBER_TOKEN_REGEX.findAll(normalized).map { it.value }.toList()
+
+        private fun levenshteinDistanceBounded(a: String, b: String, maxAllowed: Int): Int {
+            val lenA = a.length
+            val lenB = b.length
+            if (abs(lenA - lenB) > maxAllowed) return maxAllowed + 1
+            if (a == b) return 0
+
+            var prev = IntArray(lenB + 1) { it }
+            var curr = IntArray(lenB + 1)
+
+            for (i in 1..lenA) {
+                curr[0] = i
+                var rowMin = curr[0]
+                val ca = a[i - 1]
+                for (j in 1..lenB) {
+                    val cost = if (ca == b[j - 1]) 0 else 1
+                    val value = min(
+                        min(curr[j - 1] + 1, prev[j] + 1),
+                        prev[j - 1] + cost
+                    )
+                    curr[j] = value
+                    if (value < rowMin) rowMin = value
+                }
+                if (rowMin > maxAllowed) return maxAllowed + 1
+                val tmp = prev
+                prev = curr
+                curr = tmp
+            }
+            return prev[lenB]
+        }
+
+        private val TRANSLATED_OR_DUBBED_REGEX = Regex(
+            """مترجم|مترجمه|مدبلج|مدبلجه|ترجمه|دبلجه|\b(?:sub|subbed|subtitled|dub|dubbed)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TURKISH_ORIGIN_REGEX = Regex(
+            """ترك|\bturk(?:ish|ey)?\b|^\s*tr\s*[-–—:|/]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TURKISH_RAW_CHARS_REGEX = Regex("""[ğĞşŞıİ]""")
+        private val KOREAN_ASIAN_ORIGIN_REGEX = Regex(
+            """كوري|اسيوي|صيني|ياباني|\b(?:korean|korea|kdrama|k-drama|asian|chinese|japanese|thai)\b|^\s*(?:kr|jp|cn)\s*[-–—:|/]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val INDIAN_ORIGIN_REGEX = Regex(
+            """هندي|بوليود|\b(?:indian|india|bollywood|hindi)\b|^\s*(?:in|ind)\s*[-–—:|/]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ANIME_ORIGIN_REGEX = Regex(
+            """انمي|كرتون|اطفال|\b(?:anime|animation|cartoon|kids)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val WESTERN_FOREIGN_ORIGIN_REGEX = Regex(
+            """اجنبي|امريكي|انجليزي|غربي|اسباني|فرنسي|الماني|ايطالي|روسي|\b(?:english|foreign|western|american|british|spanish|french|german|italian|russian|netflix|hbo|disney|apple\s*tv|prime\s*video|osn)\b|^\s*(?:en|eng|us|uk|fr|es|de|it|ru)\s*[-–—:|/]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ARABIC_NATIVE_ORIGIN_REGEX = Regex(
+            """مصري|عربي|خليجي|سوري|لبناني|اردني|عراقي|مغربي|تونسي|كويتي|سعودي|رمضان|شاهد|\b(?:arabic|egypt|egyptian|gulf|syrian|lebanese|ramadan|shahid|mbc|rotana|watch\s*it|watchit)\b|^\s*(?:ar|ara|eg|sa|kw|sy|lb)\s*[-–—:|/]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val YEAR_4DIGIT_REGEX = Regex("""\b(19\d\d|20\d\d)\b""")
+
+        private enum class TitleOrigin {
+            UNKNOWN,
+            TURKISH,
+            ARABIC_NATIVE,
+            KOREAN_ASIAN,
+            INDIAN,
+            ANIME,
+            WESTERN_FOREIGN
+        }
+
+        private data class TitleContext(
+            val origin: TitleOrigin,
+            val isTranslatedOrDubbed: Boolean,
+            val isMixedLatinArabic: Boolean,
+            val isPureLatin: Boolean,
+            val year: Int?
+        ) {
+            val isForeignOrTranslated: Boolean
+                get() = isMixedLatinArabic ||
+                    isPureLatin ||
+                    isTranslatedOrDubbed ||
+                    (origin != TitleOrigin.UNKNOWN && origin != TitleOrigin.ARABIC_NATIVE)
+        }
+
+        private fun extractTitleContext(
+            rawTitle: String,
+            categoryName: String? = null,
+            releaseDate: String? = null
+        ): TitleContext {
+            val strippedPrefix = EXTRA_PROVIDER_PREFIX_REGEX.replace(rawTitle.trim(), "")
+            val (cleaned, titleYear) = TheIntroDbRepository.cleanTitleForTmdbSearch(strippedPrefix)
+            val normCleaned = normalizeArabicAndLatinText(cleaned)
+            val hasArabic = normCleaned.any { it in '\u0600'..'\u06FF' }
+            val hasLatin = normCleaned.any { it in 'a'..'z' }
+            val isMixed = hasArabic && hasLatin
+            val isPureLatin = hasLatin && !hasArabic
+
+            val normRawTitle = normalizeArabicAndLatinText(rawTitle)
+            val normCategory = categoryName?.let { normalizeArabicAndLatinText(it) }.orEmpty()
+            val combined = if (normCategory.isNotEmpty()) "$normRawTitle $normCategory" else normRawTitle
+
+            val isTranslatedOrDubbed = TRANSLATED_OR_DUBBED_REGEX.containsMatchIn(combined)
+
+            val origin = when {
+                TURKISH_ORIGIN_REGEX.containsMatchIn(combined) ||
+                    TURKISH_RAW_CHARS_REGEX.containsMatchIn(cleaned) -> TitleOrigin.TURKISH
+                KOREAN_ASIAN_ORIGIN_REGEX.containsMatchIn(combined) -> TitleOrigin.KOREAN_ASIAN
+                INDIAN_ORIGIN_REGEX.containsMatchIn(combined) -> TitleOrigin.INDIAN
+                ANIME_ORIGIN_REGEX.containsMatchIn(combined) -> TitleOrigin.ANIME
+                WESTERN_FOREIGN_ORIGIN_REGEX.containsMatchIn(combined) -> TitleOrigin.WESTERN_FOREIGN
+                !isTranslatedOrDubbed && !isMixed && !isPureLatin &&
+                    ARABIC_NATIVE_ORIGIN_REGEX.containsMatchIn(combined) -> TitleOrigin.ARABIC_NATIVE
+                else -> TitleOrigin.UNKNOWN
+            }
+
+            val releaseYear = titleYear ?: releaseDate?.let {
+                YEAR_4DIGIT_REGEX.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }
+
+            return TitleContext(
+                origin = origin,
+                isTranslatedOrDubbed = isTranslatedOrDubbed,
+                isMixedLatinArabic = isMixed,
+                isPureLatin = isPureLatin,
+                year = releaseYear
+            )
+        }
+
+        private fun qualityPreferenceScore(rawName: String, posterUrl: String?): Int {
+            var score = 0
+            if (!posterUrl.isNullOrBlank()) score += 5
+            val upper = rawName.uppercase(Locale.ROOT)
+            score += when {
+                "4K" in upper || "UHD" in upper || "2160" in upper -> 8
+                "FHD" in upper || "1080" in upper -> 6
+                "HD" in upper || "720" in upper -> 4
+                "CAM" in upper || "HDTS" in upper || "HDCAM" in upper -> -6
+                else -> 2
+            }
+            return score
+        }
+
+        private class IndexedCatalogEntry<T>(
+            val item: T,
+            val tmdbId: Long,
+            val primaryKey: String,
+            val compactPrimaryKey: String,
+            val tokens: Set<String>,
+            val numberSignature: List<String>,
+            val context: TitleContext,
+            val recencyEpochSec: Long,
+            val qualityScore: Int
+        )
+
+        /**
+         * Fast multi-tier local catalog matcher built once per trending resolution pass:
+         *  1. Exact TMDB ID (O(1))
+         *  2. Exact normalized title / mixed-script / bilingual segment / parenthetical alias (O(1))
+         *  3. Compact space-insensitive key (O(1), e.g. `"ابو جبل"` == `"أبوجبل"`)
+         *  4. Arabic `ال`-stripped key (O(1), e.g. `"الأرض"` == `"ارض"`)
+         *  5. Controlled fuzzy similarity fallback (Levenshtein >= 0.84 or token Jaccard >= 0.80,
+         *     requiring identical sequel/part numbers so `"ولاد رزق 3"` never matches `"ولاد رزق 2"`).
+         *
+         * When multiple local entries share the same normalized title (e.g. Turkish `"تحت الأرض - مترجم"`
+         * vs Egyptian `"تحت الأرض"`), all colliding entries are retained and disambiguated per query
+         * using TMDB conflict guards, foreign/translated/category origin cues, release year, and recency.
+         */
+        private class CatalogMatcher<T>(
+            entries: List<T>,
+            tmdbIdOf: (T) -> Long,
+            nameOf: (T) -> String,
+            posterOf: (T) -> String?,
+            categoryNameOf: (T) -> String? = { null },
+            releaseDateOf: (T) -> String? = { null },
+            recencyEpochSecOf: (T) -> Long = { 0L }
+        ) {
+            private val byTmdb = HashMap<Long, IndexedCatalogEntry<T>>(entries.size)
+            private val byNormalized = HashMap<String, MutableList<IndexedCatalogEntry<T>>>(entries.size * 2)
+            private val byCompact = HashMap<String, MutableList<IndexedCatalogEntry<T>>>(entries.size * 2)
+            private val byNoAl = HashMap<String, MutableList<IndexedCatalogEntry<T>>>(entries.size)
+            private val tokenIndex = HashMap<String, MutableList<IndexedCatalogEntry<T>>>()
+            private val singleWordByFirstChar = HashMap<Char, MutableList<IndexedCatalogEntry<T>>>()
+
+            init {
+                for (entry in entries) {
+                    val tmdb = tmdbIdOf(entry)
+                    val name = nameOf(entry)
+                    val quality = qualityPreferenceScore(name, posterOf(entry))
+                    val context = extractTitleContext(
+                        rawTitle = name,
+                        categoryName = categoryNameOf(entry),
+                        releaseDate = releaseDateOf(entry)
+                    )
+                    val recency = recencyEpochSecOf(entry)
+
+                    val candidates = extractTitleCandidates(name)
+                    val primaryKey = candidates.firstOrNull().orEmpty()
+                    val indexed = IndexedCatalogEntry(
+                        item = entry,
+                        tmdbId = tmdb,
+                        primaryKey = primaryKey,
+                        compactPrimaryKey = compactKey(primaryKey),
+                        tokens = if (primaryKey.isNotEmpty()) primaryKey.split(' ').filter { it.length >= 2 }.toSet() else emptySet(),
+                        numberSignature = extractNumberSignature(primaryKey),
+                        context = context,
+                        recencyEpochSec = recency,
+                        qualityScore = quality
+                    )
+
+                    if (tmdb > 0L) {
+                        val existing = byTmdb[tmdb]
+                        if (existing == null || indexed.qualityScore > existing.qualityScore) {
+                            byTmdb[tmdb] = indexed
+                        }
+                    }
+
+                    if (candidates.isEmpty()) continue
+
+                    for (key in candidates) {
+                        addToBucket(byNormalized, key, indexed)
+
+                        val compact = compactKey(key)
+                        if (compact.length >= 4) {
+                            addToBucket(byCompact, compact, indexed)
+                        }
+
+                        val noAl = stripArabicDefiniteArticles(key)
+                        if (noAl.isNotEmpty()) {
+                            addToBucket(byNoAl, noAl, indexed)
+                            val noAlCompact = compactKey(noAl)
+                            if (noAlCompact.length >= 4) {
+                                addToBucket(byNoAl, noAlCompact, indexed)
+                            }
+                        }
+                    }
+
+                    if (indexed.tokens.size == 1 && indexed.primaryKey.length >= 4) {
+                        singleWordByFirstChar
+                            .getOrPut(indexed.primaryKey.first()) { ArrayList() }
+                            .add(indexed)
+                    } else {
+                        for (token in indexed.tokens) {
+                            if (token.length >= 3) {
+                                tokenIndex.getOrPut(token) { ArrayList() }.add(indexed)
+                            }
+                        }
+                    }
+                }
+            }
+
+            private fun addToBucket(
+                map: MutableMap<String, MutableList<IndexedCatalogEntry<T>>>,
+                key: String,
+                candidate: IndexedCatalogEntry<T>
+            ) {
+                val list = map.getOrPut(key) { ArrayList(2) }
+                if (list.none { it === candidate }) {
+                    list.add(candidate)
+                }
+            }
+
+            private fun disambiguationScore(
+                item: TrendingMediaItem,
+                itemContext: TitleContext,
+                candidate: IndexedCatalogEntry<T>,
+                matchedKeyCount: Int,
+                matchedLatinKey: Boolean
+            ): Int {
+                var score = candidate.qualityScore
+
+                // Never allow a provably different TMDB entity to outrank a non-conflicting match
+                val itemTmdb = item.tmdbId.toLong()
+                if (itemTmdb > 0L && candidate.tmdbId > 0L) {
+                    score += if (candidate.tmdbId == itemTmdb) 300 else -300
+                }
+
+                // Multi-key / Latin script hit specificity
+                if (matchedKeyCount >= 2) score += 180
+                if (matchedLatinKey && (itemContext.isMixedLatinArabic || itemContext.isPureLatin)) {
+                    score += 100
+                }
+
+                val candCtx = candidate.context
+
+                // Specific region/origin agreement or conflict
+                if (itemContext.origin != TitleOrigin.UNKNOWN && candCtx.origin != TitleOrigin.UNKNOWN) {
+                    score += if (itemContext.origin == candCtx.origin) 120 else -100
+                }
+
+                // Foreign / bilingual / subtitled vs native Arabic disambiguation
+                // (e.g. Arena Live "S - Yeralti تحت الارض" -> GHOST TV Turkish "تحت الأرض - مترجم"
+                // rather than Egyptian "تحت الأرض")
+                val itemExpectsForeign = itemContext.isForeignOrTranslated
+                val candIsNativeArabic = candCtx.origin == TitleOrigin.ARABIC_NATIVE && !candCtx.isTranslatedOrDubbed
+
+                if (itemExpectsForeign) {
+                    if (candCtx.isTranslatedOrDubbed) score += 90
+                    if (candCtx.isForeignOrTranslated) score += 60
+                    if (candIsNativeArabic) score -= 90
+                } else {
+                    if (candIsNativeArabic) score += 70
+                    if (candCtx.isTranslatedOrDubbed || candCtx.isForeignOrTranslated) score -= 70
+                }
+
+                // Release year alignment & gentle recency tie-breaker for Trending Now
+                val itemYear = itemContext.year
+                val candYear = candCtx.year
+                if (itemYear != null && candYear != null) {
+                    val diff = abs(itemYear - candYear)
+                    score += when {
+                        diff == 0 -> 80
+                        diff == 1 -> 25
+                        diff >= 3 -> -80
+                        else -> 0
+                    }
+                } else if (candYear != null) {
+                    score += when {
+                        candYear >= 2024 -> 20
+                        candYear >= 2021 -> 10
+                        candYear <= 2018 -> -10
+                        else -> 0
+                    }
+                }
+
+                return score
+            }
+
+            private fun selectBestFromHits(
+                item: TrendingMediaItem,
+                itemContext: TitleContext,
+                hits: Map<IndexedCatalogEntry<T>, Pair<Int, Boolean>>
+            ): T? {
+                if (hits.isEmpty()) return null
+                if (hits.size == 1) return hits.keys.first().item
+
+                var bestEntry: IndexedCatalogEntry<T>? = null
+                var bestScore = Int.MIN_VALUE
+                for ((entry, meta) in hits) {
+                    val (keyCount, matchedLatin) = meta
+                    val score = disambiguationScore(item, itemContext, entry, keyCount, matchedLatin)
+                    if (bestEntry == null ||
+                        score > bestScore ||
+                        (score == bestScore && entry.recencyEpochSec > bestEntry.recencyEpochSec)
+                    ) {
+                        bestScore = score
+                        bestEntry = entry
+                    }
+                }
+                return bestEntry?.item
+            }
+
+            private fun collectBucketHits(
+                bucketMap: Map<String, List<IndexedCatalogEntry<T>>>,
+                keys: List<String>
+            ): Map<IndexedCatalogEntry<T>, Pair<Int, Boolean>> {
+                val hits = LinkedHashMap<IndexedCatalogEntry<T>, Pair<Int, Boolean>>()
+                for (k in keys) {
+                    val entries = bucketMap[k] ?: continue
+                    val isLatinKey = k.any { it in 'a'..'z' }
+                    for (entry in entries) {
+                        val prev = hits[entry]
+                        hits[entry] = if (prev == null) {
+                            1 to isLatinKey
+                        } else {
+                            (prev.first + 1) to (prev.second || isLatinKey)
+                        }
+                    }
+                }
+                return hits
+            }
+
+            fun findMatch(item: TrendingMediaItem): T? {
+                // Tier 1: Authoritative TMDB ID match
+                val tmdbId = item.tmdbId.toLong()
+                if (tmdbId > 0L) {
+                    byTmdb[tmdbId]?.let { return it.item }
+                }
+
+                val queryCandidates = extractTitleCandidates(item.title)
+                if (queryCandidates.isEmpty()) return null
+                val itemContext = extractTitleContext(item.title)
+
+                // Tier 2: Exact normalized title / mixed-script / bilingual / parenthetical match
+                val tier2Hits = collectBucketHits(byNormalized, queryCandidates)
+                if (tier2Hits.isNotEmpty()) {
+                    return selectBestFromHits(item, itemContext, tier2Hits)
+                }
+
+                // Tier 3: Compact (space-insensitive) match (e.g. "ابو جبل" == "أبوجبل")
+                val compactKeys = queryCandidates.map(::compactKey).filter { it.length >= 4 }.distinct()
+                val tier3Hits = collectBucketHits(byCompact, compactKeys)
+                if (tier3Hits.isNotEmpty()) {
+                    return selectBestFromHits(item, itemContext, tier3Hits)
+                }
+
+                // Tier 4a: Arabic definite-article ("ال") stripped exact match (e.g. "الأرض" == "ارض")
+                val noAlKeys = LinkedHashSet<String>()
+                for (q in queryCandidates) {
+                    val noAl = stripArabicDefiniteArticles(q)
+                    if (noAl.isNotEmpty()) {
+                        noAlKeys.add(noAl)
+                        val noAlCompact = compactKey(noAl)
+                        if (noAlCompact.length >= 4) noAlKeys.add(noAlCompact)
+                    }
+                    if (q.length >= 3 && q.any { it in '\u0600'..'\u06FF' }) {
+                        noAlKeys.add(q)
+                        val qCompact = compactKey(q)
+                        if (qCompact.length >= 4) noAlKeys.add(qCompact)
+                    }
+                }
+                val tier4aHits = collectBucketHits(byNoAl, noAlKeys.toList())
+                if (tier4aHits.isNotEmpty()) {
+                    return selectBestFromHits(item, itemContext, tier4aHits)
+                }
+
+                // Tier 4b: Controlled fuzzy similarity fallback (typos / minor transliteration diffs)
+                var bestMatch: IndexedCatalogEntry<T>? = null
+                var bestSim = 0.0
+                var bestDisambScore = Int.MIN_VALUE
+
+                for (q in queryCandidates) {
+                    val qCompact = compactKey(q)
+                    if (qCompact.length < 5) continue
+                    val qNumbers = extractNumberSignature(q)
+                    val qTokens = q.split(' ').filter { it.length >= 2 }.toSet()
+                    val qIsLatin = q.any { it in 'a'..'z' }
+
+                    val pool = LinkedHashSet<IndexedCatalogEntry<T>>()
+                    if (qTokens.size == 1) {
+                        singleWordByFirstChar[q.first()]?.let { pool.addAll(it) }
+                    } else {
+                        for (tok in qTokens) {
+                            if (tok.length >= 3) {
+                                tokenIndex[tok]?.let { list ->
+                                    if (list.size <= 250) pool.addAll(list)
+                                }
+                            }
+                        }
+                    }
+
+                    for (candidate in pool) {
+                        if (candidate.numberSignature != qNumbers) continue
+
+                        val maxLen = max(qCompact.length, candidate.compactPrimaryKey.length)
+                        val maxDist = if (maxLen >= 8) 2 else 1
+                        val dist = levenshteinDistanceBounded(qCompact, candidate.compactPrimaryKey, maxDist)
+                        val editSim = if (dist <= maxDist) 1.0 - (dist.toDouble() / maxLen.toDouble()) else 0.0
+
+                        val tokenSim = if (qTokens.size >= 2 && candidate.tokens.size >= 2) {
+                            val intersection = qTokens.count { it in candidate.tokens }
+                            val union = qTokens.size + candidate.tokens.size - intersection
+                            if (union > 0) intersection.toDouble() / union.toDouble() else 0.0
+                        } else 0.0
+
+                        val sim = max(editSim, tokenSim)
+                        val qualifies = (editSim >= 0.84) || (tokenSim >= 0.80)
+                        if (!qualifies) continue
+
+                        val disamb = disambiguationScore(item, itemContext, candidate, 1, qIsLatin)
+                        val isBetter = bestMatch == null ||
+                            sim > bestSim + 0.03 ||
+                            (abs(sim - bestSim) <= 0.03 && (disamb > bestDisambScore ||
+                                (disamb == bestDisambScore && candidate.recencyEpochSec > bestMatch.recencyEpochSec)))
+                        if (isBetter) {
+                            bestSim = sim
+                            bestDisambScore = disamb
+                            bestMatch = candidate
+                        }
+                    }
+                }
+
+                return bestMatch?.item
+            }
+        }
+
+        private fun createMovieMatcher(
+            movies: List<Movie>,
+            categoryNamesById: Map<String, String> = emptyMap()
+        ): CatalogMatcher<Movie> = CatalogMatcher(
+            entries = movies,
+            tmdbIdOf = { it.tmdbId },
+            nameOf = { it.name },
+            posterOf = { it.streamIcon },
+            categoryNameOf = { it.remoteCategoryId?.let(categoryNamesById::get) },
+            releaseDateOf = { it.releaseDate },
+            recencyEpochSecOf = { it.added?.toLongOrNull() ?: 0L }
+        )
+
+        private fun createSeriesMatcher(
+            seriesList: List<Series>,
+            categoryNamesById: Map<String, String> = emptyMap()
+        ): CatalogMatcher<Series> = CatalogMatcher(
+            entries = seriesList,
+            tmdbIdOf = { it.tmdbId },
+            nameOf = { it.name },
+            posterOf = { it.cover },
+            categoryNameOf = { it.remoteCategoryId?.let(categoryNamesById::get) },
+            releaseDateOf = { it.releaseDate },
+            recencyEpochSecOf = { it.lastModified?.toLongOrNull() ?: 0L }
+        )
 
         internal fun resolveLocalMoviesFromList(
             items: List<TrendingMediaItem>,
-            movies: List<Movie>
+            movies: List<Movie>,
+            movieCategoryNames: Map<String, String> = emptyMap()
         ): List<LocalTrendingMedia<Movie>> {
-            val moviesByTmdb = movies.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
-            val moviesByCleanTitle by lazy { movies.associateBy { normalizeTitleKey(it.name) } }
+            val movieItems = items.filter { it.isMovie }
+            if (movieItems.isEmpty() || movies.isEmpty()) return emptyList()
+            val matcher = createMovieMatcher(movies, movieCategoryNames)
             val seenIds = HashSet<Long>()
-            return items.filter { it.isMovie }.mapNotNull { item ->
-                val matched = moviesByTmdb[item.tmdbId.toLong()]
-                    ?: moviesByCleanTitle[normalizeTitleKey(item.title)]
+            return movieItems.mapNotNull { item ->
+                val matched = matcher.findMatch(item)
                 if (matched != null && seenIds.add(matched.id)) {
                     LocalTrendingMedia(
                         media = matched,
@@ -102,14 +769,15 @@ class TrendingMediaRepository @Inject constructor(
 
         internal fun resolveLocalSeriesFromList(
             items: List<TrendingMediaItem>,
-            seriesList: List<Series>
+            seriesList: List<Series>,
+            seriesCategoryNames: Map<String, String> = emptyMap()
         ): List<LocalTrendingMedia<Series>> {
-            val seriesByTmdb = seriesList.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
-            val seriesByCleanTitle by lazy { seriesList.associateBy { normalizeTitleKey(it.name) } }
+            val seriesItems = items.filter { !it.isMovie }
+            if (seriesItems.isEmpty() || seriesList.isEmpty()) return emptyList()
+            val matcher = createSeriesMatcher(seriesList, seriesCategoryNames)
             val seenIds = HashSet<Long>()
-            return items.filter { !it.isMovie }.mapNotNull { item ->
-                val matched = seriesByTmdb[item.tmdbId.toLong()]
-                    ?: seriesByCleanTitle[normalizeTitleKey(item.title)]
+            return seriesItems.mapNotNull { item ->
+                val matched = matcher.findMatch(item)
                 if (matched != null && seenIds.add(matched.id)) {
                     LocalTrendingMedia(
                         media = matched,
@@ -123,19 +791,19 @@ class TrendingMediaRepository @Inject constructor(
         internal fun resolveLocalHomeItemsFromLists(
             items: List<TrendingMediaItem>,
             movies: List<Movie>,
-            seriesList: List<Series>
+            seriesList: List<Series>,
+            movieCategoryNames: Map<String, String> = emptyMap(),
+            seriesCategoryNames: Map<String, String> = emptyMap()
         ): List<LocalTrendingMedia<Any>> {
-            val moviesByTmdb = movies.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
-            val seriesByTmdb = seriesList.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
-            val moviesByCleanTitle by lazy { movies.associateBy { normalizeTitleKey(it.name) } }
-            val seriesByCleanTitle by lazy { seriesList.associateBy { normalizeTitleKey(it.name) } }
+            if (items.isEmpty()) return emptyList()
+            val movieMatcher by lazy { createMovieMatcher(movies, movieCategoryNames) }
+            val seriesMatcher by lazy { createSeriesMatcher(seriesList, seriesCategoryNames) }
             val seenMovieIds = HashSet<Long>()
             val seenSeriesIds = HashSet<Long>()
 
             return items.mapNotNull { item ->
                 if (item.isMovie) {
-                    val matched = moviesByTmdb[item.tmdbId.toLong()]
-                        ?: moviesByCleanTitle[normalizeTitleKey(item.title)]
+                    val matched = movieMatcher.findMatch(item)
                     if (matched != null && seenMovieIds.add(matched.id)) {
                         LocalTrendingMedia<Any>(
                             media = matched,
@@ -144,8 +812,7 @@ class TrendingMediaRepository @Inject constructor(
                         )
                     } else null
                 } else {
-                    val matched = seriesByTmdb[item.tmdbId.toLong()]
-                        ?: seriesByCleanTitle[normalizeTitleKey(item.title)]
+                    val matched = seriesMatcher.findMatch(item)
                     if (matched != null && seenSeriesIds.add(matched.id)) {
                         LocalTrendingMedia<Any>(
                             media = matched,
@@ -160,22 +827,16 @@ class TrendingMediaRepository @Inject constructor(
         internal fun resolveAgainstLists(
             items: List<TrendingMediaItem>,
             movies: List<Movie>,
-            seriesList: List<Series>
+            seriesList: List<Series>,
+            movieCategoryNames: Map<String, String> = emptyMap(),
+            seriesCategoryNames: Map<String, String> = emptyMap()
         ): List<ResolvedTrendingMedia> {
-            val moviesByTmdb = movies.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
-            val seriesByTmdb = seriesList.filter { it.tmdbId > 0L }.associateBy { it.tmdbId }
-
-            val moviesByCleanTitle by lazy {
-                movies.associateBy { normalizeTitleKey(it.name) }
-            }
-            val seriesByCleanTitle by lazy {
-                seriesList.associateBy { normalizeTitleKey(it.name) }
-            }
+            val movieMatcher by lazy { createMovieMatcher(movies, movieCategoryNames) }
+            val seriesMatcher by lazy { createSeriesMatcher(seriesList, seriesCategoryNames) }
 
             return items.map { item ->
                 if (item.isMovie) {
-                    val matched = moviesByTmdb[item.tmdbId.toLong()]
-                        ?: moviesByCleanTitle[normalizeTitleKey(item.title)]
+                    val matched = movieMatcher.findMatch(item)
                     ResolvedTrendingMedia(
                         item = item,
                         localMovieId = matched?.id,
@@ -183,8 +844,7 @@ class TrendingMediaRepository @Inject constructor(
                         localPosterUrl = matched?.streamIcon
                     )
                 } else {
-                    val matched = seriesByTmdb[item.tmdbId.toLong()]
-                        ?: seriesByCleanTitle[normalizeTitleKey(item.title)]
+                    val matched = seriesMatcher.findMatch(item)
                     ResolvedTrendingMedia(
                         item = item,
                         localSeriesId = matched?.id,
@@ -428,6 +1088,20 @@ class TrendingMediaRepository @Inject constructor(
         resolveAgainstLocalCatalog(items)
     }
 
+    private fun loadCategoryNamesByType(): Pair<Map<String, String>, Map<String, String>> {
+        val allCategories = runCatching { boxStore.boxFor(Category::class.java).all }.getOrDefault(emptyList())
+        val movieCats = HashMap<String, String>()
+        val seriesCats = HashMap<String, String>()
+        for (cat in allCategories) {
+            if (cat.isVirtual || cat.categoryId.isBlank() || cat.categoryName.isBlank()) continue
+            when {
+                cat.type.equals("movie", ignoreCase = true) -> movieCats[cat.categoryId] = cat.categoryName
+                cat.type.equals("series", ignoreCase = true) -> seriesCats[cat.categoryId] = cat.categoryName
+            }
+        }
+        return movieCats to seriesCats
+    }
+
     /**
      * Returns weekly trending Movies resolved directly to local [Movie] entities
      * paired with their view counts for the Movies page row.
@@ -442,7 +1116,8 @@ class TrendingMediaRepository @Inject constructor(
 
         try {
             val movies = runCatching { boxStore.boxFor(Movie::class.java).all }.getOrDefault(emptyList())
-            resolveLocalMoviesFromList(movieItems, movies).take(limit)
+            val (movieCats, _) = loadCategoryNamesByType()
+            resolveLocalMoviesFromList(movieItems, movies, movieCats).take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -462,7 +1137,8 @@ class TrendingMediaRepository @Inject constructor(
 
         try {
             val seriesList = runCatching { boxStore.boxFor(Series::class.java).all }.getOrDefault(emptyList())
-            resolveLocalSeriesFromList(seriesItems, seriesList).take(limit)
+            val (_, seriesCats) = loadCategoryNamesByType()
+            resolveLocalSeriesFromList(seriesItems, seriesList, seriesCats).take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -482,7 +1158,8 @@ class TrendingMediaRepository @Inject constructor(
         try {
             val movies = runCatching { boxStore.boxFor(Movie::class.java).all }.getOrDefault(emptyList())
             val seriesList = runCatching { boxStore.boxFor(Series::class.java).all }.getOrDefault(emptyList())
-            resolveLocalHomeItemsFromLists(items, movies, seriesList).take(limit)
+            val (movieCats, seriesCats) = loadCategoryNamesByType()
+            resolveLocalHomeItemsFromLists(items, movies, seriesList, movieCats, seriesCats).take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -492,7 +1169,8 @@ class TrendingMediaRepository @Inject constructor(
         return try {
             val movies = runCatching { boxStore.boxFor(Movie::class.java).all }.getOrDefault(emptyList())
             val seriesList = runCatching { boxStore.boxFor(Series::class.java).all }.getOrDefault(emptyList())
-            resolveAgainstLists(items, movies, seriesList)
+            val (movieCats, seriesCats) = loadCategoryNamesByType()
+            resolveAgainstLists(items, movies, seriesList, movieCats, seriesCats)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }

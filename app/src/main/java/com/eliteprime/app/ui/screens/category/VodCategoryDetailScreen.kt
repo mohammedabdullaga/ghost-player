@@ -2,6 +2,7 @@ package com.eliteprime.app.ui.screens.category
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import com.eliteprime.app.util.SearchTextNormalizer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,12 +79,20 @@ fun VodCategoryDetailScreen(
 
     val filteredMovies = remember(rawMovies, searchQuery) {
         if (searchQuery.isBlank()) rawMovies
-        else rawMovies.filter { it.name.contains(searchQuery, ignoreCase = true) }
+        else {
+            val prepared = SearchTextNormalizer.prepareQuery(searchQuery)
+            if (prepared.isEmpty) rawMovies
+            else rawMovies.filter { SearchTextNormalizer.matchesQuery(it.name, prepared) }
+        }
     }
 
     val filteredSeries = remember(rawSeries, searchQuery) {
         if (searchQuery.isBlank()) rawSeries
-        else rawSeries.filter { it.name.contains(searchQuery, ignoreCase = true) }
+        else {
+            val prepared = SearchTextNormalizer.prepareQuery(searchQuery)
+            if (prepared.isEmpty) rawSeries
+            else rawSeries.filter { SearchTextNormalizer.matchesQuery(it.name, prepared) }
+        }
     }
 
     val totalCount = if (isMovieType) rawMovies.size else rawSeries.size

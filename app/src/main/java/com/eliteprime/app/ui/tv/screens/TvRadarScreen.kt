@@ -98,7 +98,11 @@ fun TvRadarScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0E14))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF140B29), Color(0xFF090514))
+                )
+            )
     ) {
         ArenaTopBar(
             activeTab = TvNavTab.RADAR,
@@ -132,14 +136,14 @@ fun TvRadarScreen(
                 title = stringResource(R.string.radar_tab_matches),
                 icon = Icons.Default.SportsSoccer,
                 selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
-                activeColor = Color(0xFF00E5FF),
+                activeColor = Color(0xFFA855F7),
                 onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
             )
             TvRadarSubTabButton(
                 title = stringResource(R.string.radar_tab_trending),
                 icon = Icons.Default.LocalFireDepartment,
                 selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
-                activeColor = Color(0xFFFFB300),
+                activeColor = Color(0xFFC084FC),
                 onClick = { viewModel.selectSubTab(RadarSubTab.TRENDING_NOW) }
             )
             Spacer(modifier = Modifier.weight(1f))
@@ -147,7 +151,7 @@ fun TvRadarScreen(
                 title = stringResource(R.string.radar_refresh),
                 icon = Icons.Default.Refresh,
                 selected = false,
-                activeColor = Color(0xFF00E5FF),
+                activeColor = Color(0xFFC084FC),
                 onClick = { viewModel.refreshCurrentTab() }
             )
         }
@@ -187,7 +191,7 @@ fun TvRadarScreen(
                 when {
                     uiState.isLoadingMatches -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color(0xFF00E5FF))
+                            CircularProgressIndicator(color = Color(0xFFA855F7))
                         }
                     }
 
@@ -224,7 +228,7 @@ fun TvRadarScreen(
                 when {
                     uiState.isLoadingTrending -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color(0xFFFFB300))
+                            CircularProgressIndicator(color = Color(0xFFA855F7))
                         }
                     }
 
@@ -364,19 +368,19 @@ internal fun TvCompactRadarMatchCard(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = when {
-            isFinished && isFocused -> Color(0xFF252A34)
-            isFinished -> Color(0xFF191C22)
-            isFocused -> Color(0xFF1A2538)
-            else -> Color(0xFF131924)
+            isFinished && isFocused -> Color(0xFF28213A)
+            isFinished -> Color(0xFF181424)
+            isFocused -> Color(0xFF241548)
+            else -> Color(0xFF160E2B)
         },
         border = BorderStroke(
             width = if (isFocused) 2.5.dp else 1.dp,
             color = when {
-                isFinished && isFocused -> Color(0xFFD8DEE9)
+                isFinished && isFocused -> Color(0xFFD8B4FE)
                 isFinished -> Color(0x389EA6B5)
-                isFocused -> Color(0xFF00E5FF)
+                isFocused -> Color(0xFFA855F7)
                 isLive -> Color(0x88FF1744)
-                else -> Color(0x22FFFFFF)
+                else -> Color(0x36A855F7)
             }
         ),
         modifier = Modifier
@@ -396,16 +400,16 @@ internal fun TvCompactRadarMatchCard(
                     if (isFinished) {
                         Brush.horizontalGradient(
                             colors = listOf(
-                                if (isFocused) Color(0xFF2E333E) else Color(0xFF232730),
-                                if (isFocused) Color(0xFF252A34) else Color(0xFF191C22),
-                                if (isFocused) Color(0xFF2E333E) else Color(0xFF232730)
+                                if (isFocused) Color(0xFF322848) else Color(0xFF211C30),
+                                if (isFocused) Color(0xFF28213A) else Color(0xFF181424),
+                                if (isFocused) Color(0xFF322848) else Color(0xFF211C30)
                             )
                         )
                     } else {
                         Brush.horizontalGradient(
                             colors = listOf(
                                 homeAccent.copy(alpha = if (isFocused) 0.30f else 0.22f),
-                                if (isFocused) Color(0xFF1A2538) else Color(0xFF131924),
+                                if (isFocused) Color(0xFF241548) else Color(0xFF160E2B),
                                 awayAccent.copy(alpha = if (isFocused) 0.30f else 0.22f)
                             )
                         )
@@ -434,15 +438,15 @@ private fun TvRadarSubTabButton(
         shape = RoundedCornerShape(10.dp),
         color = when {
             isFocused -> activeColor.copy(alpha = 0.28f)
-            selected -> activeColor.copy(alpha = 0.16f)
-            else -> Color(0xFF151B27)
+            selected -> activeColor.copy(alpha = 0.18f)
+            else -> Color(0xFF160E2B)
         },
         border = BorderStroke(
             width = if (isFocused) 2.dp else 1.dp,
             color = when {
                 isFocused -> Color.White
                 selected -> activeColor
-                else -> Color(0x22FFFFFF)
+                else -> Color(0x28A855F7)
             }
         ),
         modifier = Modifier
@@ -481,16 +485,16 @@ private fun TvLeagueChip(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = when {
-            isFocused -> Color(0xFF00E5FF).copy(alpha = 0.28f)
-            selected -> Color(0xFF00E5FF).copy(alpha = 0.18f)
-            else -> Color(0xFF151B27)
+            isFocused -> Color(0xFFA855F7).copy(alpha = 0.32f)
+            selected -> Color(0xFFA855F7).copy(alpha = 0.22f)
+            else -> Color(0xFF160E2B)
         },
         border = BorderStroke(
             width = if (isFocused) 2.dp else 1.dp,
             color = when {
                 isFocused -> Color.White
-                selected -> Color(0xFF00E5FF)
-                else -> Color(0x22FFFFFF)
+                selected -> Color(0xFFA855F7)
+                else -> Color(0x28A855F7)
             }
         ),
         modifier = Modifier
@@ -499,7 +503,7 @@ private fun TvLeagueChip(
     ) {
         Text(
             text = label,
-            color = if (isFocused || selected) Color.White else Color(0xFFB5BDCB),
+            color = if (isFocused || selected) Color.White else Color(0xFFB8B2C8),
             fontSize = 11.5.sp,
             fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -519,13 +523,13 @@ private fun TvTrendingMediaCard(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF141A26),
+        color = Color(0xFF160E2B),
         border = BorderStroke(
             width = if (isFocused) 2.5.dp else 1.dp,
             color = when {
-                isFocused -> Color(0xFF00E5FF)
-                resolved.isPlayableInCatalog -> Color(0x33FFB300)
-                else -> Color(0x18FFFFFF)
+                isFocused -> Color(0xFFA855F7)
+                resolved.isPlayableInCatalog -> Color(0x55A855F7)
+                else -> Color(0x22FFFFFF)
             }
         ),
         modifier = Modifier
@@ -543,7 +547,7 @@ private fun TvTrendingMediaCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.68f)
-                    .background(Color(0xFF1B2230))
+                    .background(Color(0xFF1E1338))
             ) {
                 if (posterUrl.isNotBlank()) {
                     AsyncImage(
@@ -556,7 +560,7 @@ private fun TvTrendingMediaCard(
                     Icon(
                         imageVector = if (item.isMovie) Icons.Default.Movie else Icons.Default.Tv,
                         contentDescription = null,
-                        tint = Color(0xFF566074),
+                        tint = Color(0xFF6B5B8A),
                         modifier = Modifier
                             .size(40.dp)
                             .align(Alignment.Center)
@@ -570,22 +574,22 @@ private fun TvTrendingMediaCard(
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xEE0B0E14))
+                                colors = listOf(Color.Transparent, Color(0xEE090514))
                             )
                         )
                 )
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xCC0B0E14),
-                    border = BorderStroke(1.dp, Color(0xFFFFB300)),
+                    color = Color(0xCC090514),
+                    border = BorderStroke(1.dp, Color(0xFFA855F7)),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                 ) {
                     Text(
                         text = "#$rank",
-                        color = Color(0xFFFFB300),
+                        color = Color(0xFFD8B4FE),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -594,15 +598,15 @@ private fun TvTrendingMediaCard(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xDD1A1108),
-                    border = BorderStroke(1.dp, Color(0x66FF6D00)),
+                    color = Color(0xDD190E2E),
+                    border = BorderStroke(1.dp, Color(0x88A855F7)),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(8.dp)
                 ) {
                     Text(
                         text = "${stringResource(R.string.radar_trending_watching_now)} • ${item.viewsCount}",
-                        color = Color(0xFFFFCA28),
+                        color = Color(0xFFE9D5FF),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

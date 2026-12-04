@@ -18,6 +18,7 @@ import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
+import com.eliteprime.app.util.SearchTextNormalizer
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.Trace
 import com.eliteprime.app.data.model.CommentaryAudioSource
@@ -278,56 +279,64 @@ class LiveViewModel @Inject constructor(
 
         val currentSelected = allCategories.find { it.id == currentId } ?: allCategories.firstOrNull() ?: return@combine emptyList<LiveStream>()
         try {
-            val rawChannels = if (query.isNotEmpty()) {
-                runCatching {
-                    if (scope == LiveSearchScope.ALL_CHANNELS) {
-                        liveBox.query()
-                            .equal(LiveStream_.isHidden, false)
-                            .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
-                            .order(LiveStream_.order)
-                            .build()
-                            .use { it.find() }
-                    } else {
-                        when (currentId) {
-                            CAT_ID_FAVORITES -> {
-                                liveBox.query()
-                                    .equal(LiveStream_.isHidden, false)
-                                    .equal(LiveStream_.isFavorite, true)
-                                    .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
-                                    .order(LiveStream_.order)
-                                    .build().use { it.find() }
-                            }
-                            CAT_ID_RECENT -> {
-                                liveBox.query()
-                                    .equal(LiveStream_.isHidden, false)
-                                    .greater(LiveStream_.lastWatchedAt, 0L)
-                                    .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
-                                    .orderDesc(LiveStream_.lastWatchedAt)
-                                    .build()
-                                    .use { it.find(0, 100) }
-                            }
-                            else -> {
-                                if (currentId >= 1000000) {
-                                    val realGroupId = currentId - 1000000
-                                    val memberships = groupMembershipBox.query()
-                                        .equal(GroupMembership_.groupId, realGroupId)
-                                        .order(GroupMembership_.order)
-                                        .build().use { it.find() }
-                                    val streamIds = memberships.map { it.streamId }
-                                    liveBox.get(streamIds).filterNotNull()
-                                        .filter { !it.isHidden && it.name.contains(query, ignoreCase = true) }
-                                } else {
+            val rawChannels = if (query.isNotBlank()) {
+                val preparedQuery = SearchTextNormalizer.prepareQuery(query)
+                if (preparedQuery.isEmpty) {
+                    emptyList()
+                } else {
+                    runCatching {
+                        if (scope == LiveSearchScope.ALL_CHANNELS) {
+                            liveBox.query()
+                                .equal(LiveStream_.isHidden, false)
+                                .order(LiveStream_.order)
+                                .build()
+                                .use { it.find() }
+                                .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
+                        } else {
+                            when (currentId) {
+                                CAT_ID_FAVORITES -> {
                                     liveBox.query()
                                         .equal(LiveStream_.isHidden, false)
-                                        .equal(LiveStream_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
-                                        .contains(LiveStream_.name, query, StringOrder.CASE_INSENSITIVE)
+                                        .equal(LiveStream_.isFavorite, true)
                                         .order(LiveStream_.order)
                                         .build().use { it.find() }
+                                        .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
+                                }
+                                CAT_ID_RECENT -> {
+                                    liveBox.query()
+                                        .equal(LiveStream_.isHidden, false)
+                                        .greater(LiveStream_.lastWatchedAt, 0L)
+                                        .orderDesc(LiveStream_.lastWatchedAt)
+                                        .build()
+                                        .use { it.find() }
+                                        .asSequence()
+                                        .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
+                                        .take(100)
+                                        .toList()
+                                }
+                                else -> {
+                                    if (currentId >= 1000000) {
+                                        val realGroupId = currentId - 1000000
+                                        val memberships = groupMembershipBox.query()
+                                            .equal(GroupMembership_.groupId, realGroupId)
+                                            .order(GroupMembership_.order)
+                                            .build().use { it.find() }
+                                        val streamIds = memberships.map { it.streamId }
+                                        liveBox.get(streamIds).filterNotNull()
+                                            .filter { !it.isHidden && SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
+                                    } else {
+                                        liveBox.query()
+                                            .equal(LiveStream_.isHidden, false)
+                                            .equal(LiveStream_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
+                                            .order(LiveStream_.order)
+                                            .build().use { it.find() }
+                                            .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
+                                    }
                                 }
                             }
                         }
-                    }
-                }.getOrDefault(emptyList())
+                    }.getOrDefault(emptyList())
+                }
             } else {
                 runCatching {
                     when (currentId) {

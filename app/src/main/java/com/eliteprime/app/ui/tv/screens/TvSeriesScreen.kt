@@ -1050,15 +1050,15 @@ private fun SeriesPosterCard(
             if (trendingViewsCount != null && trendingViewsCount > 0L) {
                 Surface(
                     shape = RoundedCornerShape(7.dp),
-                    color = Color(0xDD1A1108),
-                    border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                    color = Color(0xDD190E2E),
+                    border = BorderStroke(1.dp, Color(0x99A855F7)),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp)
                 ) {
                     Text(
                         text = "🔥 $trendingViewsCount",
-                        color = Color(0xFFFFCA28),
+                        color = Color(0xFFE9D5FF),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
