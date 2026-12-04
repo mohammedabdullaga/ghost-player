@@ -732,6 +732,10 @@ class XtreamRepository @Inject constructor(
                 series.director = info.director
                 series.genre = info.genre
                 series.releaseDate = info.releaseDate
+                val providerTmdbId = (info.tmdbId ?: info.tmdb)?.trim()?.toLongOrNull() ?: 0L
+                if (providerTmdbId > 0L) {
+                    series.tmdbId = providerTmdbId
+                }
                 
                 // --- SMART Poster Enrichment logic ---
                 val providerIcon = info.cover ?: info.movieImage ?: series.cover
@@ -739,6 +743,9 @@ class XtreamRepository @Inject constructor(
                     try {
                         val search = tmdbApi.searchTv(TMDB_API_KEY, series.name)
                         search.results.firstOrNull()?.let { result ->
+                            if (series.tmdbId == 0L && result.id > 0) {
+                                series.tmdbId = result.id.toLong()
+                            }
                             series.cover = result.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" }
                             series.backdropUrl = result.backdrop_path?.let { "https://image.tmdb.org/t/p/original$it" }
                         }
@@ -756,6 +763,9 @@ class XtreamRepository @Inject constructor(
                 seriesBox.get(series.id)?.let { existing ->
                     series.isFavorite = existing.isFavorite
                     series.lastWatchedAt = existing.lastWatchedAt
+                    if (series.tmdbId == 0L && existing.tmdbId > 0L) {
+                        series.tmdbId = existing.tmdbId
+                    }
                 }
                 seriesBox.put(series)
             }
@@ -795,7 +805,7 @@ class XtreamRepository @Inject constructor(
                             id = epId,
                             title = eDto.title ?: eDto.infoMetadata?.name ?: "Episode ${eDto.episodeNum}",
                             containerExtension = eDto.containerExtension,
-                            seasonNumber = eDto.season,
+                            seasonNumber = if (eDto.season > 0) eDto.season else s.seasonNumber,
                             episodeNumber = eDto.episodeNum,
                             duration = eDto.infoMetadata?.duration,
                             plot = eDto.infoMetadata?.plot,
@@ -832,6 +842,10 @@ class XtreamRepository @Inject constructor(
                 movie.genre = info.genre
                 movie.duration = info.duration
                 movie.backdropUrl = info.backdropUrl?.firstOrNull() ?: info.movieImage
+                val providerTmdbId = (info.tmdbId ?: info.tmdb)?.trim()?.toLongOrNull() ?: 0L
+                if (providerTmdbId > 0L) {
+                    movie.tmdbId = providerTmdbId
+                }
 
                 // --- Poster Enrichment logic ---
                 // Only fallback to TMDB if the provider icon is missing or returns 404
@@ -840,6 +854,9 @@ class XtreamRepository @Inject constructor(
                     try {
                         val search = tmdbApi.searchMovie(TMDB_API_KEY, movie.name)
                         search.results.firstOrNull()?.let { result ->
+                            if (movie.tmdbId == 0L && result.id > 0) {
+                                movie.tmdbId = result.id.toLong()
+                            }
                             movie.streamIcon = result.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" }
                             if (movie.backdropUrl.isNullOrBlank() || !isUrlWorking(movie.backdropUrl)) {
                                 movie.backdropUrl = result.backdrop_path?.let { "https://image.tmdb.org/t/p/original$it" }
@@ -871,6 +888,9 @@ class XtreamRepository @Inject constructor(
                     movie.lastWatchedAt = existing.lastWatchedAt
                     movie.watchProgress = existing.watchProgress
                     movie.totalDuration = existing.totalDuration
+                    if (movie.tmdbId == 0L && existing.tmdbId > 0L) {
+                        movie.tmdbId = existing.tmdbId
+                    }
                     if (movie.containerExtension.isNullOrBlank() && !existing.containerExtension.isNullOrBlank()) {
                         movie.containerExtension = existing.containerExtension
                     }

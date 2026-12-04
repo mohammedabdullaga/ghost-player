@@ -1,7 +1,9 @@
 package com.eliteprime.app.player
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import android.media.MediaFormat
 import android.util.Log
 import android.view.View
@@ -103,7 +105,7 @@ class Media3PlayerEngine @Inject constructor(
     private var hasRenderedFirstFrame: Boolean = false
     private var playbackStarted: Boolean = false
     private var videoStallRecoveryAttempt: Int = 0
-    private val ramAudioDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 30)
+    private val ramAudioDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 300)
     @Volatile private var audioDelayOffsetUs: Long = 0L
     @Volatile private var subtitleDelayOffsetUs: Long = 0L
     
@@ -495,6 +497,7 @@ class Media3PlayerEngine @Inject constructor(
         subtitleDelayOffsetUs = 0L
         prepareStartTime = System.currentTimeMillis()
         activeStreamInfo = streamInfo
+        _duration.value = 0L
         _videoFormat.value = VideoFormat(0, 0, 0f, 0)
         val plan = buildPlaybackPreparationPlan(streamInfo) { _playbackState.value == PlaybackState.READY }
         activeStreamType = plan.resolvedStreamType
@@ -527,8 +530,8 @@ class Media3PlayerEngine @Inject constructor(
         Log.i(TAG, "Prepare: ${streamInfo.url} | Resolved: $activeStreamType | Policy: ${bufferPolicy.label} | StartPos: $initialPosMs")
 
         val mediaSource = mediaSourceFactory?.create(streamInfo, activeStreamType, plan.retryPolicy) ?: return
+        _currentPosition.value = initialPosMs
         if (initialPosMs > 0L) {
-            _currentPosition.value = initialPosMs
             exoPlayer?.setMediaSource(mediaSource, initialPosMs)
         } else {
             exoPlayer?.setMediaSource(mediaSource)
@@ -742,12 +745,29 @@ class Media3PlayerEngine @Inject constructor(
         pendingRenderView = null
     }
 
+    override suspend fun captureVideoRegion(
+        normalizedRect: RectF,
+        maxWidth: Int,
+        maxHeight: Int,
+        copyHandler: Handler?
+    ): Bitmap? {
+        val view = boundPlayerView ?: lastMountedPlayerView?.takeIf { it.isAttachedToWindow }
+        return com.eliteprime.app.player.sync.VideoSurfaceFrameCapturer.captureRegion(
+            renderView = view,
+            normalizedRect = normalizedRect,
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            copyHandler = copyHandler
+        )
+    }
+
     private inner class PlayerListener : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             _playbackState.value = when (state) {
                 Player.STATE_BUFFERING -> PlaybackState.BUFFERING
                 Player.STATE_READY -> {
-                    _duration.value = exoPlayer?.duration?.coerceAtLeast(0) ?: 0
+                    val readyDur = exoPlayer?.duration ?: C.TIME_UNSET
+                    _duration.value = if (readyDur != C.TIME_UNSET && readyDur > 0L) readyDur else 0L
                     updateTracks()
                     val f = exoPlayer?.videoFormat
                     val domainF = VideoFormat(
@@ -800,6 +820,12 @@ class Media3PlayerEngine @Inject constructor(
             val newF = VideoFormat(size.width, size.height, current.frameRate, current.bitrate, current.codec)
             _videoFormat.value = newF
             promoteBufferIfNeeded(newF)
+        }
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            val dur = exoPlayer?.duration ?: C.TIME_UNSET
+            if (dur != C.TIME_UNSET && dur > 0L && _duration.value != dur) {
+                _duration.value = dur
+            }
         }
         override fun onTracksChanged(tracks: Tracks) {
             updateTracks()
@@ -1046,6 +1072,10 @@ class Media3PlayerEngine @Inject constructor(
                 if (player != null) {
                     val currentPos = player.currentPosition
                     _currentPosition.value = currentPos
+                    val knownDur = player.duration
+                    if (knownDur != C.TIME_UNSET && knownDur > 0L && _duration.value != knownDur) {
+                        _duration.value = knownDur
+                    }
                     val buffered = player.bufferedPosition - currentPos
                     
                     // Periodic Format Refresh for LIVE streams

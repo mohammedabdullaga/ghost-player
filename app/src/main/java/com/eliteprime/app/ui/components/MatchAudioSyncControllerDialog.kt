@@ -2,16 +2,24 @@ package com.eliteprime.app.ui.components
 
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -23,6 +31,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +42,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.CommentaryAudioSource
+import com.eliteprime.app.player.AutoSyncUiState
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -152,6 +162,7 @@ fun TopLeftZoomedPreviewPlayer(
 ) {
     val secondaryPlayer = liveAudioInjectorManager?.secondaryPlayerFlow?.collectAsState()?.value
     val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
+    val autoSyncState = liveAudioInjectorManager?.autoSyncState?.collectAsState()?.value ?: AutoSyncUiState.Idle
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     DisposableEffect(liveAudioInjectorManager) {
@@ -213,20 +224,24 @@ fun TopLeftZoomedPreviewPlayer(
             }
         }
 
-        if (activeHoldStatus != null) {
+        val topBadgeText = activeHoldStatus ?: (autoSyncState as? AutoSyncUiState.Scanning)?.message
+        val topBadgeColor = if (activeHoldStatus != null) Color(0xFF00E5FF) else Color(0xFF00E676)
+        if (topBadgeText != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 6.dp)
+                    .padding(top = 6.dp, start = 6.dp, end = 6.dp)
                     .background(Color(0xE6000000), RoundedCornerShape(6.dp))
-                    .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(6.dp))
+                    .border(1.dp, topBadgeColor, RoundedCornerShape(6.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = activeHoldStatus,
-                    color = Color(0xFF00E5FF),
+                    text = topBadgeText,
+                    color = topBadgeColor,
                     fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -263,11 +278,15 @@ fun MatchAudioSyncControllerOverlay(
     liveAudioInjectorManager: com.eliteprime.app.player.LiveAudioInjectorManager? = null,
     onApply: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialShowManualControls: Boolean = false
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
+    val autoSyncState = liveAudioInjectorManager?.autoSyncState?.collectAsState()?.value ?: AutoSyncUiState.Idle
+    val isAutoSyncScanning = autoSyncState is AutoSyncUiState.Scanning
 
+    var showManualControls by remember { mutableStateOf(initialShowManualControls) }
     var pendingDeltaMs by remember { mutableStateOf(0L) }
     val coroutineScope = rememberCoroutineScope()
     var debounceJob by remember { mutableStateOf<Job?>(null) }
@@ -275,12 +294,14 @@ fun MatchAudioSyncControllerOverlay(
     DisposableEffect(Unit) {
         onDispose {
             debounceJob?.cancel()
+            liveAudioInjectorManager?.cancelAutoSync()
         }
     }
 
     BackHandler {
         debounceJob?.cancel()
         pendingDeltaMs = 0L
+        liveAudioInjectorManager?.cancelAutoSync()
         onClose()
     }
 
@@ -338,14 +359,32 @@ fun MatchAudioSyncControllerOverlay(
                                 color = Color(0xFF00E5FF),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
+                                letterSpacing = 1.sp,
+                                maxLines = 1
                             )
-                            if (activeHoldStatus != null) {
+                            val headerStatusText: String? = when {
+                                activeHoldStatus != null -> activeHoldStatus
+                                autoSyncState is AutoSyncUiState.Scanning -> autoSyncState.message
+                                autoSyncState is AutoSyncUiState.Success -> autoSyncState.message
+                                autoSyncState is AutoSyncUiState.Error -> autoSyncState.message
+                                else -> null
+                            }
+                            val headerStatusColor: Color = when {
+                                activeHoldStatus != null -> Color.Yellow
+                                autoSyncState is AutoSyncUiState.Scanning -> Color(0xFF00E676)
+                                autoSyncState is AutoSyncUiState.Success -> Color(0xFF00E676)
+                                autoSyncState is AutoSyncUiState.Error -> Color(0xFFFF9100)
+                                else -> Color.Yellow
+                            }
+                            if (headerStatusText != null) {
                                 Text(
-                                    text = activeHoldStatus,
-                                    color = Color.Yellow,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = headerStatusText,
+                                    color = headerStatusColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
                         }
@@ -384,118 +423,250 @@ fun MatchAudioSyncControllerOverlay(
                             }
                         }
 
-                        // Delay Controller Row (Audio +/- with 500ms step and click accumulation debounce)
+                        // Sync Mode Selector: 2 clean options (Auto Sync vs Manual Sync)
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val displayedDelayMs = currentDelayMs + pendingDeltaMs
-                            val sign = if (displayedDelayMs > 0) "+" else ""
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            val canAutoSync = currentSelectedUrl.isNotBlank() && liveAudioInjectorManager != null
+                            var isAutoSyncFocused by remember { mutableStateOf(false) }
+                            Surface(
+                                onClick = {
+                                    if (pendingDeltaMs != 0L) {
+                                        val delta = pendingDeltaMs
+                                        pendingDeltaMs = 0L
+                                        debounceJob?.cancel()
+                                        onAdjustAudioSync(delta)
+                                    }
+                                    liveAudioInjectorManager?.toggleAutoSync()
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                color = when {
+                                    isAutoSyncFocused -> Color.White
+                                    isAutoSyncScanning -> Color(0xFFFF6D00)
+                                    canAutoSync -> Color(0xFF00C853)
+                                    else -> Color(0x22FFFFFF)
+                                },
+                                border = BorderStroke(
+                                    width = if (isAutoSyncFocused) 2.dp else 1.dp,
+                                    color = when {
+                                        isAutoSyncFocused -> Color.Yellow
+                                        isAutoSyncScanning -> Color(0xFFFF9100)
+                                        canAutoSync -> Color(0xFF00E676)
+                                        else -> Color(0x44FFFFFF)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .onFocusChanged { isAutoSyncFocused = it.isFocused }
                             ) {
-                                Text(
-                                    text = "$sign${String.format(java.util.Locale.US, "%.2f", displayedDelayMs / 1000f)}s (Sync Offset)",
-                                    color = if (displayedDelayMs != 0L) Color(0xFF00E5FF) else Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (pendingDeltaMs != 0L) {
-                                    val pendingSign = if (pendingDeltaMs > 0) "+" else ""
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isAutoSyncScanning) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.8.dp,
+                                            color = if (isAutoSyncFocused) Color.Black else Color.White
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                    }
                                     Text(
-                                        text = "($pendingSign${String.format(java.util.Locale.US, "%.1f", pendingDeltaMs / 1000f)}s)",
-                                        color = Color.Yellow,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = if (isAutoSyncScanning) {
+                                            stringResource(R.string.auto_sync_scanning_button)
+                                        } else {
+                                            stringResource(R.string.auto_sync_button)
+                                        },
+                                        color = when {
+                                            isAutoSyncFocused -> Color.Black
+                                            isAutoSyncScanning -> Color.White
+                                            canAutoSync -> Color.Black
+                                            else -> Color(0xAAFFFFFF)
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1
                                     )
                                 }
                             }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            var isManualSyncFocused by remember { mutableStateOf(false) }
+                            val offsetSuffix = if (!showManualControls && currentDelayMs != 0L) {
+                                val sign = if (currentDelayMs > 0L) "+" else ""
+                                " ($sign${String.format(java.util.Locale.US, "%.1f", currentDelayMs / 1000f)}s)"
+                            } else {
+                                ""
+                            }
+                            Surface(
+                                onClick = { showManualControls = !showManualControls },
+                                shape = RoundedCornerShape(8.dp),
+                                color = when {
+                                    isManualSyncFocused -> Color.White
+                                    showManualControls -> Color(0x3300E5FF)
+                                    else -> Color(0xFF141A26)
+                                },
+                                border = BorderStroke(
+                                    width = if (isManualSyncFocused || showManualControls) 1.5.dp else 1.dp,
+                                    color = when {
+                                        isManualSyncFocused -> Color.Yellow
+                                        showManualControls -> Color(0xFF00E5FF)
+                                        else -> Color(0x5500E5FF)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .onFocusChanged { isManualSyncFocused = it.isFocused }
                             ) {
-                                SmallStepButton(
-                                    label = "- 0.5s (Delay)",
-                                    onClick = {
-                                        pendingDeltaMs -= 500L
-                                        debounceJob?.cancel()
-                                        debounceJob = coroutineScope.launch {
-                                            delay(500)
-                                            val delta = pendingDeltaMs
-                                            pendingDeltaMs = 0L
-                                            if (delta != 0L) {
-                                                onAdjustAudioSync(delta)
-                                            }
-                                        }
-                                    }
-                                )
-                                SmallStepButton(
-                                    label = "Reset (0s)",
-                                    isHighlight = currentDelayMs != 0L || pendingDeltaMs != 0L,
-                                    onClick = {
-                                        debounceJob?.cancel()
-                                        pendingDeltaMs = 0L
-                                        onResetAudioSync()
-                                    }
-                                )
-                                SmallStepButton(
-                                    label = "+ 0.5s (Forward)",
-                                    onClick = {
-                                        pendingDeltaMs += 500L
-                                        debounceJob?.cancel()
-                                        debounceJob = coroutineScope.launch {
-                                            delay(500)
-                                            val delta = pendingDeltaMs
-                                            pendingDeltaMs = 0L
-                                            if (delta != 0L) {
-                                                onAdjustAudioSync(delta)
-                                            }
-                                        }
-                                    }
-                                )
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (showManualControls) {
+                                            "${stringResource(R.string.manual_sync_hide_button)} ▴"
+                                        } else {
+                                            "${stringResource(R.string.manual_sync_button)}$offsetSuffix ▾"
+                                        },
+                                        color = when {
+                                            isManualSyncFocused -> Color.Black
+                                            showManualControls -> Color(0xFF00E5FF)
+                                            else -> Color.White
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
-                        // Hold Primary Video Stream Row (OBS Timeshift)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        // Expandable Manual Sync Controls (Hidden by default for a clean Studio UI)
+                        AnimatedVisibility(
+                            visible = showManualControls,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
                         ) {
-                            Text(
-                                text = "HOLD VIDEO STREAM",
-                                color = Color(0xFF00E5FF),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                // Delay Controller Row (Audio +/- with 500ms step and click accumulation debounce)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val displayedDelayMs = currentDelayMs + pendingDeltaMs
+                                    val sign = if (displayedDelayMs > 0) "+" else ""
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "$sign${String.format(java.util.Locale.US, "%.2f", displayedDelayMs / 1000f)}s (Sync Offset)",
+                                            color = if (displayedDelayMs != 0L) Color(0xFF00E5FF) else Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (pendingDeltaMs != 0L) {
+                                            val pendingSign = if (pendingDeltaMs > 0) "+" else ""
+                                            Text(
+                                                text = "($pendingSign${String.format(java.util.Locale.US, "%.1f", pendingDeltaMs / 1000f)}s)",
+                                                color = Color.Yellow,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
 
-                            val holdActions = listOf(
-                                "Pause 1s" to { onHoldPrimaryStream(1000L) },
-                                "Pause 2s" to { onHoldPrimaryStream(2000L) },
-                                "Pause 3s" to { onHoldPrimaryStream(3000L) },
-                                "Pause 5s" to { onHoldPrimaryStream(5000L) },
-                                "Clear" to {
-                                    onHoldPrimaryStream(0L)
-                                    onResetAudioSync()
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        SmallStepButton(
+                                            label = "- 0.5s (Delay)",
+                                            onClick = {
+                                                pendingDeltaMs -= 500L
+                                                debounceJob?.cancel()
+                                                debounceJob = coroutineScope.launch {
+                                                    delay(500)
+                                                    val delta = pendingDeltaMs
+                                                    pendingDeltaMs = 0L
+                                                    if (delta != 0L) {
+                                                        onAdjustAudioSync(delta)
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        SmallStepButton(
+                                            label = "Reset (0s)",
+                                            isHighlight = currentDelayMs != 0L || pendingDeltaMs != 0L,
+                                            onClick = {
+                                                debounceJob?.cancel()
+                                                pendingDeltaMs = 0L
+                                                onResetAudioSync()
+                                            }
+                                        )
+                                        SmallStepButton(
+                                            label = "+ 0.5s (Forward)",
+                                            onClick = {
+                                                pendingDeltaMs += 500L
+                                                debounceJob?.cancel()
+                                                debounceJob = coroutineScope.launch {
+                                                    delay(500)
+                                                    val delta = pendingDeltaMs
+                                                    pendingDeltaMs = 0L
+                                                    if (delta != 0L) {
+                                                        onAdjustAudioSync(delta)
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
-                            )
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                holdActions.forEach { (label, action) ->
-                                    SmallStepButton(
-                                        label = label,
-                                        isHighlight = label == "Clear",
-                                        onClick = action
+                                // Hold Primary Video Stream Row (OBS Timeshift)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF141A26), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "HOLD VIDEO STREAM",
+                                        color = Color(0xFF00E5FF),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
+
+                                    val holdActions = listOf(
+                                        "Pause 1s" to { onHoldPrimaryStream(1000L) },
+                                        "Pause 2s" to { onHoldPrimaryStream(2000L) },
+                                        "Pause 3s" to { onHoldPrimaryStream(3000L) },
+                                        "Pause 5s" to { onHoldPrimaryStream(5000L) },
+                                        "Clear" to {
+                                            onHoldPrimaryStream(0L)
+                                            onResetAudioSync()
+                                        }
+                                    )
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        holdActions.forEach { (label, action) ->
+                                            SmallStepButton(
+                                                label = label,
+                                                isHighlight = label == "Clear",
+                                                onClick = action
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -516,6 +687,7 @@ fun MatchAudioSyncControllerOverlay(
                                         debounceJob?.cancel()
                                         onAdjustAudioSync(delta)
                                     }
+                                    liveAudioInjectorManager?.cancelAutoSync()
                                     onApply()
                                 },
                                 shape = RoundedCornerShape(8.dp),
@@ -544,6 +716,7 @@ fun MatchAudioSyncControllerOverlay(
                                 onClick = {
                                     debounceJob?.cancel()
                                     pendingDeltaMs = 0L
+                                    liveAudioInjectorManager?.cancelAutoSync()
                                     onClose()
                                 },
                                 shape = RoundedCornerShape(8.dp),
@@ -737,3 +910,104 @@ private fun SmallStepButton(
         }
     }
 }
+
+@Preview(name = "Studio - Clean (Auto / Manual Choice)", widthDp = 960, heightDp = 260, showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun MatchAudioSyncStudioCleanPreview() {
+    MatchAudioSyncControllerOverlay(
+        currentSelectedUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208189",
+        currentDelayMs = -2500L,
+        onSourceSelected = {},
+        onDelayChanged = {},
+        onApply = {},
+        onClose = {},
+        initialShowManualControls = false
+    )
+}
+
+@Preview(name = "Studio - Manual Controls Expanded", widthDp = 960, heightDp = 260, showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun MatchAudioSyncStudioManualPreview() {
+    MatchAudioSyncControllerOverlay(
+        currentSelectedUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208189",
+        currentDelayMs = -2500L,
+        onSourceSelected = {},
+        onDelayChanged = {},
+        onApply = {},
+        onClose = {},
+        initialShowManualControls = true
+    )
+}
+
+/**
+ * Transient, visually-invisible 16:9 TextureView host mounted ONLY for the ~3-5 second window
+ * when a 5-minute periodic or post-buffer silent OCR check needs video frames from the secondary
+ * commentary ExoPlayer while [MatchAudioSyncControllerDialog] is closed.
+ *
+ * Uses `alpha = 0.005f` (visually invisible) rather than `0f` so Android HWUI / Amlogic
+ * TextureLayers continue dispatching `onFrameAvailable` updates during silent OCR capture.
+ * Zero views are mounted during normal playback when `isSilentCaptureSurfaceNeeded` is false.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+fun SilentCommentarySyncSurface(
+    liveAudioInjectorManager: com.eliteprime.app.player.LiveAudioInjectorManager,
+    modifier: Modifier = Modifier
+) {
+    val isNeeded by liveAudioInjectorManager.isSilentCaptureSurfaceNeeded.collectAsState()
+    val secondaryPlayer by liveAudioInjectorManager.secondaryPlayerFlow.collectAsState()
+
+    if (!isNeeded || secondaryPlayer == null) return
+
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+
+    DisposableEffect(liveAudioInjectorManager) {
+        onDispose {
+            playerViewRef?.let { view ->
+                liveAudioInjectorManager.unbindSilentCaptureView(view)
+            }
+            playerViewRef = null
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(320.dp, 180.dp)
+            .alpha(0.005f)
+            .focusable(false)
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                (android.view.LayoutInflater.from(ctx).inflate(com.eliteprime.app.R.layout.player_texture, null) as PlayerView).apply {
+                    useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    isClickable = false
+                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    setKeepContentOnPlayerReset(true)
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    playerViewRef = this
+                    liveAudioInjectorManager.bindSilentCaptureView(this)
+                }
+            },
+            update = { view ->
+                playerViewRef = view
+                liveAudioInjectorManager.bindSilentCaptureView(view)
+            },
+            onRelease = { view ->
+                liveAudioInjectorManager.unbindSilentCaptureView(view)
+                if (playerViewRef === view) {
+                    playerViewRef = null
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .focusable(false)
+        )
+    }
+}
+

@@ -72,6 +72,7 @@ fun TvCatchUpScreen(
     onPlayCatchUp: (channelId: Long, title: String, primaryUrl: String, startEpochSec: Long, endEpochSec: Long, rawServerStart: String?) -> Unit,
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -118,6 +119,7 @@ fun TvCatchUpScreen(
                         when (tab) {
                             TvNavTab.HOME -> onNavigateToHome()
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.RADAR -> onNavigateToRadar()
                             TvNavTab.CATCH_UP -> {}
                             TvNavTab.MOVIES -> onNavigateToMovies()
                             TvNavTab.SERIES -> onNavigateToSeries()

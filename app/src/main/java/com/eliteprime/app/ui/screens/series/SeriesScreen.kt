@@ -107,6 +107,7 @@ fun SeriesScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit = onNavigateToSearch,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToFavorites: () -> Unit = onNavigateToSearch,
@@ -124,6 +125,7 @@ fun SeriesScreen(
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
             onNavigateToLive = onNavigateToLiveTv,
+            onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToFavorites = onNavigateToFavorites,
@@ -139,6 +141,7 @@ fun SeriesScreen(
             onNavigateToSearch = onNavigateToSearch,
             onNavigateToSettings = onNavigateToSettings,
             onNavigateToLiveTv = onNavigateToLiveTv,
+            onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToFavorites = onNavigateToFavorites,
@@ -157,6 +160,7 @@ private fun MobileSeriesScreenContent(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToFavorites: () -> Unit,
@@ -176,6 +180,7 @@ private fun MobileSeriesScreenContent(
     var showCategoriesPopup by remember { mutableStateOf(false) }
 
     val recentlyAdded by viewModel.recentlyAddedSeries.collectAsState()
+    val trendingSeries by viewModel.trendingOnAppSeries.collectAsState()
     val topRated by viewModel.topRatedSeries.collectAsState()
     val categoryRows by viewModel.seriesCategoryRows.collectAsState()
     val seriesCategories by viewModel.seriesCategories.collectAsState()
@@ -240,6 +245,7 @@ private fun MobileSeriesScreenContent(
                         when (tab) {
                             MobileNavTab.HOME -> onNavigateToHome()
                             MobileNavTab.LIVE -> onNavigateToLiveTv()
+                            MobileNavTab.RADAR -> onNavigateToRadar()
                             MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                             MobileNavTab.MOVIES -> onNavigateToMovies()
                             MobileNavTab.SERIES -> {}
@@ -488,6 +494,33 @@ private fun MobileSeriesScreenContent(
                                     onClick = { onSeriesClick(hero.series) }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2.5 WEEKLY TRENDING SERIES ON APP
+        if (trendingSeries.isNotEmpty()) {
+            item(key = "mobile_trending_series_row") {
+                MobileSeriesSectionHeader(title = stringResource(R.string.trending_row_series_title)) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(trendingSeries, key = { _, entry -> "trend_series_${entry.media.id}" }) { _, entry ->
+                            val series = entry.media
+                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
+                            MobilePosterCardWithTag(
+                                title = series.name,
+                                posterUrl = series.cover ?: series.backdropUrl,
+                                rating = rating,
+                                year = series.releaseDate?.take(4),
+                                onClick = { onSeriesClick(series) },
+                                isFavorite = series.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(series) },
+                                trendingViewsCount = entry.viewsCount
+                            )
                         }
                     }
                 }

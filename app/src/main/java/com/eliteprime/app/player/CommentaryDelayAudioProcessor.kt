@@ -17,7 +17,7 @@ import java.nio.ByteBuffer
  */
 @OptIn(UnstableApi::class)
 class CommentaryDelayAudioProcessor(
-    private val maxBufferSeconds: Int = 30
+    private val maxBufferSeconds: Int = 300
 ) : BaseAudioProcessor() {
 
     @Volatile
@@ -25,6 +25,7 @@ class CommentaryDelayAudioProcessor(
 
     private var bytesPerMs = 0
     private var bytesPerFrame = 0
+    private var maxRingCapacity = 0
     private var ringBuffer = ByteArray(0)
     private var ringCapacity = 0
     private var head = 0
@@ -36,19 +37,63 @@ class CommentaryDelayAudioProcessor(
         return if (frame > 1) (bytes / frame) * frame else bytes
     }
 
+    private fun delayMsToBytes(ms: Long): Int {
+        if (ms <= 0L || bytesPerMs <= 0 || maxRingCapacity <= 0) return 0
+        val raw = (ms * bytesPerMs.toLong()).coerceIn(0L, maxRingCapacity.toLong()).toInt()
+        return alignToFrame(raw)
+    }
+
+    /**
+     * Lazily allocates or grows [ringBuffer] only when a non-zero delay is actually requested,
+     * keeping idle memory usage at 0 bytes during normal playback.
+     */
+    private fun ensureRingCapacity(minNeededBytes: Int) {
+        if (minNeededBytes <= ringCapacity || maxRingCapacity <= 0) return
+        val headroomBytes = bytesPerMs * 2_000 // +2s headroom to avoid repeated reallocs on nudges
+        val desired = (minNeededBytes.toLong() + headroomBytes.toLong())
+            .coerceIn(minNeededBytes.toLong(), maxRingCapacity.toLong())
+            .toInt()
+        val newCapacity = alignToFrame(desired).coerceAtLeast(alignToFrame(minNeededBytes))
+        if (newCapacity <= ringCapacity) return
+
+        val newBuffer = ByteArray(newCapacity)
+        if (count > 0 && ringCapacity > 0) {
+            val firstChunk = minOf(count, ringCapacity - tail)
+            System.arraycopy(ringBuffer, tail, newBuffer, 0, firstChunk)
+            val secondChunk = count - firstChunk
+            if (secondChunk > 0) {
+                System.arraycopy(ringBuffer, 0, newBuffer, firstChunk, secondChunk)
+            }
+            tail = 0
+            head = count % newCapacity
+        } else {
+            head = 0
+            tail = 0
+            count = 0
+        }
+        ringBuffer = newBuffer
+        ringCapacity = newCapacity
+    }
+
     fun setDelayMs(ms: Long) {
         val maxMs = maxBufferSeconds * 1000L
         val clamped = ms.coerceIn(0L, maxMs)
         synchronized(this) {
             targetDelayMs = clamped
             if (bytesPerMs > 0 && ringCapacity > 0) {
-                val requiredDelayBytes = alignToFrame((clamped * bytesPerMs).toInt()).coerceIn(0, ringCapacity)
+                val requiredDelayBytes = delayMsToBytes(clamped).coerceIn(0, ringCapacity)
                 if (count > requiredDelayBytes) {
                     // When delay is reduced (user clicks + to advance audio back after delaying),
                     // immediately advance the tail pointer in RAM to skip older buffered audio!
                     val skip = alignToFrame(count - requiredDelayBytes).coerceIn(0, count)
                     tail = (tail + skip) % ringCapacity
                     count -= skip
+                }
+                if (clamped == 0L && count == 0) {
+                    ringBuffer = ByteArray(0)
+                    ringCapacity = 0
+                    head = 0
+                    tail = 0
                 }
             }
         }
@@ -72,32 +117,41 @@ class CommentaryDelayAudioProcessor(
         val frameSize = inputAudioFormat.bytesPerFrame
         bytesPerFrame = frameSize
         bytesPerMs = (rate * frameSize) / 1000
-
-        val maxCapacity = alignToFrame(bytesPerMs * maxBufferSeconds * 1000)
-        if (ringBuffer.size < maxCapacity && maxCapacity > 0) {
-            ringBuffer = ByteArray(maxCapacity)
-            ringCapacity = maxCapacity
-        }
+        maxRingCapacity = alignToFrame(
+            (bytesPerMs.toLong() * maxBufferSeconds.toLong() * 1000L)
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+        )
         head = 0
         tail = 0
         count = 0
+        // Keep 0 bytes allocated when delay is 0ms; buffer grows lazily on demand.
+        ringBuffer = ByteArray(0)
+        ringCapacity = 0
         return inputAudioFormat
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
-        if (remaining == 0 || bytesPerMs <= 0 || ringCapacity == 0) return
+        if (remaining == 0 || bytesPerMs <= 0 || maxRingCapacity <= 0) return
 
         synchronized(this) {
-            val requiredDelayBytes = alignToFrame((targetDelayMs * bytesPerMs).toInt()).coerceIn(0, ringCapacity)
+            val requiredDelayBytes = delayMsToBytes(targetDelayMs)
 
             if (requiredDelayBytes <= 0 && count == 0) {
-                // Direct zero-delay passthrough
+                // Direct zero-delay passthrough with 0 bytes allocated
                 val outBuffer = replaceOutputBuffer(remaining)
                 outBuffer.put(inputBuffer)
                 outBuffer.flip()
                 return
             }
+
+            ensureRingCapacity(
+                (requiredDelayBytes.toLong() + remaining.toLong())
+                    .coerceAtMost(maxRingCapacity.toLong())
+                    .toInt()
+            )
+            if (ringCapacity == 0) return
 
             // 1. Write incoming PCM bytes into the RAM ring buffer
             var bytesToWrite = remaining
@@ -157,6 +211,8 @@ class CommentaryDelayAudioProcessor(
                 head = 0
                 tail = 0
                 count = 0
+                ringBuffer = ByteArray(0)
+                ringCapacity = 0
             }
         }
     }
@@ -168,6 +224,7 @@ class CommentaryDelayAudioProcessor(
             count = 0
             ringBuffer = ByteArray(0)
             ringCapacity = 0
+            maxRingCapacity = 0
             bytesPerMs = 0
             bytesPerFrame = 0
         }

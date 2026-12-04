@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,9 +53,12 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
+import com.eliteprime.app.ui.screens.radar.CompactRadarMatchCard
+import com.eliteprime.app.ui.screens.radar.MatchChannelsDialog
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.ui.tv.screens.extractLanguageTag
@@ -169,6 +173,7 @@ fun MobilePortraitHomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onNavigateToTrending: () -> Unit,
@@ -178,6 +183,8 @@ fun MobilePortraitHomeScreen(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -199,6 +206,25 @@ fun MobilePortraitHomeScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
+
+    uiState.selectedMatch?.let { selectedMatch ->
+        MatchChannelsDialog(
+            match = selectedMatch,
+            isLoading = uiState.isLoadingMatchChannels,
+            channels = uiState.matchedMatchChannels,
+            isLoadingGoals = uiState.isLoadingMatchGoals,
+            goals = uiState.matchGoals,
+            onChannelClick = { matched ->
+                viewModel.dismissMatchChannelsDialog()
+                onPlayMatchChannel(matched)
+            },
+            onSearchTeam = { team ->
+                viewModel.dismissMatchChannelsDialog()
+                onSearchTeam(team)
+            },
+            onDismiss = { viewModel.dismissMatchChannelsDialog() }
+        )
+    }
 
     // --- PORTRAIT HERO POOL SELECTION & AUTO-SHUFFLE (STRICT: ONLY ITEMS WITH PLOT INFO) ---
     val eligibleHeroItems: List<PortraitHeroDetails> = remember(uiState.recentlyAdded, uiState.trendingMovies, uiState.continueWatching) {
@@ -353,6 +379,101 @@ fun MobilePortraitHomeScreen(
                                             is Series -> onSeriesClick(item)
                                         }
                                     }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1.2 TOP EUROPEAN CLUBS MATCHES (Today & Tomorrow)
+            if (uiState.topTeamMatches.isNotEmpty()) {
+                item(key = "portrait_top_matches_row") {
+                    PortraitSectionHeader(
+                        title = stringResource(R.string.home_top_matches_title),
+                        onClick = onNavigateToRadar
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            items(
+                                uiState.topTeamMatches,
+                                key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                            ) { match ->
+                                CompactRadarMatchCard(
+                                    match = match,
+                                    width = 224.dp,
+                                    showLeagueLabel = true,
+                                    onClick = { viewModel.onMatchClicked(match) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1.5 WEEKLY TRENDING ON APP SHELF (Movies & Series watched this week)
+            if (uiState.appTrendingItems.isNotEmpty()) {
+                item(key = "portrait_app_trending_row") {
+                    PortraitSectionHeader(title = stringResource(R.string.trending_row_home_title)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(uiState.appTrendingItems, key = { idx, entry ->
+                                when (val media = entry.media) {
+                                    is Movie -> "trend_m_${media.id}"
+                                    is Series -> "trend_s_${media.id}"
+                                    else -> "trend_$idx"
+                                }
+                            }) { _, entry ->
+                                val item = entry.media
+                                val title = when (item) {
+                                    is Movie -> item.name
+                                    is Series -> item.name
+                                    else -> ""
+                                }
+                                val posterUrl = when (item) {
+                                    is Movie -> item.streamIcon ?: item.backdropUrl
+                                    is Series -> item.cover ?: item.backdropUrl
+                                    else -> null
+                                }
+                                val rating = when (item) {
+                                    is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                    else -> null
+                                }
+                                val year = when (item) {
+                                    is Movie -> item.releaseDate?.take(4)
+                                    is Series -> item.releaseDate?.take(4)
+                                    else -> null
+                                }
+                                val isFav = when (item) {
+                                    is Movie -> item.isFavorite
+                                    is Series -> item.isFavorite
+                                    else -> false
+                                }
+
+                                MobilePosterCardWithTag(
+                                    title = title,
+                                    posterUrl = posterUrl,
+                                    rating = rating,
+                                    year = year,
+                                    onClick = {
+                                        when (item) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    },
+                                    isFavorite = isFav,
+                                    onToggleFavorite = {
+                                        when (item) {
+                                            is Movie -> viewModel.toggleFavorite(item)
+                                            is Series -> viewModel.toggleFavorite(item)
+                                        }
+                                    },
+                                    trendingViewsCount = entry.viewsCount
                                 )
                             }
                         }

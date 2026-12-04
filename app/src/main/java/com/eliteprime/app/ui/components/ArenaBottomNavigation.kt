@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -65,6 +66,7 @@ import javax.inject.Inject
 sealed class BottomNavScreen(val route: String, @param:StringRes val titleRes: Int, val icon: ImageVector) {
     object Home : BottomNavScreen("home", R.string.nav_home, Icons.Rounded.Home)
     object Live : BottomNavScreen("live", R.string.nav_live_tv, Icons.Rounded.LiveTv)
+    object Radar : BottomNavScreen("radar", R.string.nav_radar, Icons.Default.Radar)
     object CatchUp : BottomNavScreen("catchup", R.string.nav_catch_up, Icons.Default.History)
     object Movies : BottomNavScreen("movies", R.string.nav_movies, Icons.Rounded.Movie)
     object Series : BottomNavScreen("series", R.string.nav_series, Icons.Rounded.Tv)
@@ -236,15 +238,15 @@ fun ArenaBottomNavigationBar(
             val tabs = listOf(
                 Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)),
                 Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)),
-                Triple("catchup", Icons.Default.History, stringResource(R.string.nav_catch_up)),
+                Triple("radar", Icons.Default.Radar, stringResource(R.string.nav_radar)),
                 Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)),
                 Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series))
             )
 
             tabs.forEach { (route, icon, label) ->
                 val isSelected = currentRoute == route
-                val activeTint = if (route == "catchup") Color(0xFFFFB300) else Color(0xFF00E5FF)
-                val activeBg = if (route == "catchup") Color(0x26FFB300) else Color(0x2600E5FF)
+                val activeTint = if (route == "radar") Color(0xFFFFB300) else Color(0xFF00E5FF)
+                val activeBg = if (route == "radar") Color(0x26FFB300) else Color(0x2600E5FF)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -483,6 +485,17 @@ fun ArenaSideMenuDialog(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // 2. Action Items
+                    SideMenuItem(
+                        icon = Icons.Default.History,
+                        iconTint = Color(0xFFFFB300),
+                        title = stringResource(R.string.nav_catch_up),
+                        subtitle = stringResource(R.string.nav_catch_up_subtitle),
+                        onClick = {
+                            onDismiss()
+                            onNavigate("catchup")
+                        }
+                    )
+
                     SideMenuItem(
                         icon = Icons.Default.Search,
                         iconTint = Color(0xFF00E5FF),

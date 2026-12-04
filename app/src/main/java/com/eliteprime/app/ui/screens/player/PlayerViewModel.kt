@@ -29,7 +29,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URLDecoder
 import com.eliteprime.app.data.model.CommentaryAudioSource
+import com.eliteprime.app.data.repository.TheIntroDbRepository
+import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.player.LiveAudioInjectorManager
+import com.eliteprime.app.player.intro.ActiveSkipOverlay
+import com.eliteprime.app.player.intro.IntroSkipEngine
+import com.eliteprime.app.player.intro.ProcessedMediaSegments
 import java.util.Date
 import javax.inject.Inject
 
@@ -42,6 +47,8 @@ class PlayerViewModel @Inject constructor(
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     private val downloadManager: DownloadManager,
     private val xtreamRepository: XtreamRepository,
+    private val theIntroDbRepository: TheIntroDbRepository,
+    private val trendingMediaRepository: TrendingMediaRepository,
     val preferenceRepository: PreferenceRepository,
     val liveAudioInjectorManager: LiveAudioInjectorManager,
     savedStateHandle: SavedStateHandle
@@ -94,6 +101,17 @@ class PlayerViewModel @Inject constructor(
     private val startEpochSec: Long = savedStateHandle.get<Long>("start") ?: 0L
     private val endEpochSec: Long = savedStateHandle.get<Long>("end") ?: 0L
     private val rawServerStart: String? = savedStateHandle.get<String>("rawStart")?.takeIf { it.isNotBlank() }
+    val autoPromptSync: Boolean = savedStateHandle.get<Boolean>("autoPromptSync") ?: false
+
+    private val _showForeignCommentaryBanner = MutableStateFlow(false)
+    val showForeignCommentaryBanner: StateFlow<Boolean> = _showForeignCommentaryBanner.asStateFlow()
+
+    private var foreignBannerDismissed = false
+
+    fun dismissForeignCommentaryBanner() {
+        foreignBannerDismissed = true
+        _showForeignCommentaryBanner.value = false
+    }
 
     private val _displayTitle = MutableStateFlow(initialTitle)
     val title: StateFlow<String> = _displayTitle.asStateFlow()
@@ -160,8 +178,30 @@ class PlayerViewModel @Inject constructor(
     private val _autoNextCountdownSec = MutableStateFlow<Int?>(null)
     val autoNextCountdownSec: StateFlow<Int?> = _autoNextCountdownSec.asStateFlow()
 
+    private val _activeSkipOverlay = MutableStateFlow<ActiveSkipOverlay?>(null)
+    val activeSkipOverlay: StateFlow<ActiveSkipOverlay?> = _activeSkipOverlay.asStateFlow()
+
+    private val _skipOverlayCountdownSec = MutableStateFlow<Int?>(null)
+    val skipOverlayCountdownSec: StateFlow<Int?> = _skipOverlayCountdownSec.asStateFlow()
+
     private var autoNextCancelledForStreamId: Long = -1L
     private var lastAutoAdvancedFromStreamId: Long = -1L
+
+    // TheIntroDB v4 state (VOD movies & TV episodes)
+    private var processedSegments: ProcessedMediaSegments? = null
+    private var introFetchedForStreamId: Long = -1L
+    private var introFetchJob: Job? = null
+    private val _introFetchTrigger = MutableStateFlow(0L)
+    private val dismissedSkipSegmentIds = mutableSetOf<String>()
+    private var activeSeriesId: Long = 0L
+    private var activeSeriesName: String = ""
+    private var activeSeasonNumber: Int = 0
+    private var activeEpisodeNumber: Int = 0
+    private var creditsCountdownJob: Job? = null
+    private var creditsCountdownStreamId: Long = -1L
+    private var skipAutoCountdownJob: Job? = null
+    private var skipAutoCountdownSegmentId: String? = null
+    private val autoActionCountdownSeconds = 3
 
     val preventStandby = preferenceRepository.preventStandby
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -197,8 +237,91 @@ class PlayerViewModel @Inject constructor(
                 loadSeriesContext()
             } else if (type == "live") {
                 loadLiveContext()
+                observeForeignCommentaryPrompt()
+            }
+            if (type == "movie" || type == "series") {
+                startTrendingWatchTracker()
             }
             observeVideoFormat()
+        }
+    }
+
+    private fun observeForeignCommentaryPrompt() {
+        if (!autoPromptSync || type != "live") return
+        viewModelScope.launch {
+            isPlaying.collect { playing ->
+                if (playing && !foreignBannerDismissed && !liveAudioInjectorManager.isInjecting.value) {
+                    _showForeignCommentaryBanner.value = true
+                }
+            }
+        }
+    }
+
+    private fun startTrendingWatchTracker() {
+        viewModelScope.launch {
+            var trackedStreamId = activeStreamId
+            var continuousPlayingSeconds = 0
+            val loggedStreams = mutableSetOf<Long>()
+
+            while (true) {
+                delay(1000L)
+                val currentId = activeStreamId
+                if (currentId != trackedStreamId) {
+                    trackedStreamId = currentId
+                    continuousPlayingSeconds = 0
+                }
+                if (currentId <= 0L || currentId in loggedStreams) continue
+
+                if (isPlaying.value) {
+                    continuousPlayingSeconds++
+                    if (continuousPlayingSeconds >= TrendingMediaRepository.CONTINUOUS_WATCH_THRESHOLD_SECONDS) {
+                        loggedStreams.add(currentId)
+                        logCurrentMediaToTrending(currentId)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun logCurrentMediaToTrending(streamIdSnapshot: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (type == "movie") {
+                    val movie = runCatching { boxStore.boxFor(Movie::class.java).get(streamIdSnapshot) }.getOrNull()
+                    val rawTitle = movie?.name?.takeIf { it.isNotBlank() } ?: _displayTitle.value
+                    val tmdbId = theIntroDbRepository.resolveMovieTmdbId(streamIdSnapshot, rawTitle) ?: return@launch
+                    val (cleanTitle, _) = TheIntroDbRepository.cleanTitleForTmdbSearch(rawTitle)
+                    trendingMediaRepository.recordWatchView(
+                        tmdbId = tmdbId,
+                        type = "movie",
+                        title = cleanTitle.ifBlank { rawTitle },
+                        posterPath = movie?.streamIcon.orEmpty()
+                    )
+                } else if (type == "series") {
+                    var resolvedSeriesId = activeSeriesId
+                    if (resolvedSeriesId == 0L) {
+                        val ep = runCatching { boxStore.boxFor(Episode::class.java).get(streamIdSnapshot) }.getOrNull()
+                        resolvedSeriesId = ep?.seriesId?.takeIf { it != 0L }
+                            ?: runCatching { ep?.season?.target?.seriesId ?: 0L }.getOrDefault(0L)
+                    }
+                    val series = if (resolvedSeriesId > 0L) {
+                        runCatching { boxStore.boxFor(Series::class.java).get(resolvedSeriesId) }.getOrNull()
+                    } else null
+                    val rawTitle = series?.name?.takeIf { it.isNotBlank() }
+                        ?: activeSeriesName.takeIf { it.isNotBlank() }
+                        ?: _displayTitle.value
+                    val tmdbId = theIntroDbRepository.resolveSeriesTmdbId(resolvedSeriesId, rawTitle) ?: return@launch
+                    val (cleanTitle, _) = TheIntroDbRepository.cleanTitleForTmdbSearch(rawTitle)
+                    trendingMediaRepository.recordWatchView(
+                        tmdbId = tmdbId,
+                        type = "tv",
+                        title = cleanTitle.ifBlank { rawTitle },
+                        posterPath = series?.cover.orEmpty()
+                    )
+                }
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
         }
     }
 
@@ -402,7 +525,27 @@ class PlayerViewModel @Inject constructor(
                         .sortedWith(compareBy<Episode> { it.seasonNumber }.thenBy { it.episodeNumber }.thenBy { it.id })
 
                     currentEpisodes = combined
-                    updateEpisodeNavigation(currentEp)
+                    val resolvedCurrent = combined.firstOrNull { it.id == currentEp.id } ?: currentEp
+                    val resolvedSeasonNum = resolvedCurrent.seasonNumber.takeIf { it > 0 }
+                        ?: runCatching { resolvedCurrent.season.target?.seasonNumber ?: 0 }.getOrDefault(0)
+                    if (resolvedCurrent.seasonNumber <= 0 && resolvedSeasonNum > 0) {
+                        resolvedCurrent.seasonNumber = resolvedSeasonNum
+                    }
+                    if (activeSeriesId == 0L && resolvedSeriesId != 0L) {
+                        activeSeriesId = resolvedSeriesId
+                    }
+                    if (activeSeasonNumber <= 0 && resolvedSeasonNum > 0) {
+                        activeSeasonNumber = resolvedSeasonNum
+                    }
+                    if (activeEpisodeNumber <= 0 && resolvedCurrent.episodeNumber > 0) {
+                        activeEpisodeNumber = resolvedCurrent.episodeNumber
+                    }
+                    if (activeSeriesName.isBlank() && resolvedSeriesId != 0L) {
+                        activeSeriesName = runCatching {
+                            boxStore.boxFor(Series::class.java).get(resolvedSeriesId)?.name.orEmpty()
+                        }.getOrDefault("")
+                    }
+                    updateEpisodeNavigation(resolvedCurrent)
                 }
             } finally {
                 runCatching { boxStore.closeThreadResources() }
@@ -486,7 +629,62 @@ class PlayerViewModel @Inject constructor(
 
     fun cancelAutoNextEpisode() {
         autoNextCancelledForStreamId = activeStreamId
+        creditsCountdownJob?.cancel()
+        creditsCountdownStreamId = -1L
         _autoNextCountdownSec.value = null
+    }
+
+    fun performActiveSkipAction() {
+        val action = _activeSkipOverlay.value ?: return
+        cancelSkipAutoCountdown()
+        when (action) {
+            is ActiveSkipOverlay.SkipIntro -> {
+                dismissedSkipSegmentIds.add(action.segmentId)
+                _activeSkipOverlay.value = null
+                playerEngine.seekTo(action.targetPositionMs)
+            }
+            is ActiveSkipOverlay.SkipRecap -> {
+                dismissedSkipSegmentIds.add(action.segmentId)
+                _activeSkipOverlay.value = null
+                playerEngine.seekTo(action.targetPositionMs)
+            }
+            is ActiveSkipOverlay.SkipCredits -> {
+                dismissedSkipSegmentIds.add(action.segmentId)
+                _activeSkipOverlay.value = null
+                playerEngine.seekTo(action.targetPositionMs)
+            }
+            is ActiveSkipOverlay.MovieEndExit -> {
+                dismissedSkipSegmentIds.add(action.segmentId)
+                _activeSkipOverlay.value = null
+            }
+        }
+    }
+
+    fun dismissActiveSkipOverlay() {
+        cancelSkipAutoCountdown()
+        _activeSkipOverlay.value?.let { dismissedSkipSegmentIds.add(it.segmentId) }
+        _activeSkipOverlay.value = null
+    }
+
+    private fun cancelSkipAutoCountdown() {
+        skipAutoCountdownJob?.cancel()
+        skipAutoCountdownJob = null
+        skipAutoCountdownSegmentId = null
+        _skipOverlayCountdownSec.value = null
+    }
+
+    private fun resetIntroSkipState() {
+        introFetchJob?.cancel()
+        introFetchJob = null
+        creditsCountdownJob?.cancel()
+        creditsCountdownJob = null
+        creditsCountdownStreamId = -1L
+        cancelSkipAutoCountdown()
+        processedSegments = null
+        introFetchedForStreamId = -1L
+        dismissedSkipSegmentIds.clear()
+        _activeSkipOverlay.value = null
+        _introFetchTrigger.value += 1L
     }
 
     fun playNextEpisode() {
@@ -535,9 +733,17 @@ class PlayerViewModel @Inject constructor(
 
     private fun navigateToEpisode(episode: Episode) {
         liveAudioInjectorManager.release()
+        resetIntroSkipState()
         autoResumeJob?.cancel()
         _resumePrompt.value = ResumePromptState(show = false)
         _autoNextCountdownSec.value = null
+        val resolvedSeriesId = episode.seriesId.takeIf { it != 0L }
+            ?: runCatching { episode.season.target?.seriesId ?: 0L }.getOrDefault(0L)
+        val resolvedSeasonNum = episode.seasonNumber.takeIf { it > 0 }
+            ?: runCatching { episode.season.target?.seasonNumber ?: 0 }.getOrDefault(0)
+        activeSeriesId = resolvedSeriesId
+        activeSeasonNumber = resolvedSeasonNum
+        activeEpisodeNumber = episode.episodeNumber
         updateEpisodeNavigation(episode)
 
         viewModelScope.launch {
@@ -572,6 +778,9 @@ class PlayerViewModel @Inject constructor(
                     val parentSeries = if (episode.seriesId != 0L) {
                         boxStore.boxFor(Series::class.java).get(episode.seriesId)
                     } else null
+                    if (parentSeries != null && parentSeries.name.isNotBlank()) {
+                        activeSeriesName = parentSeries.name
+                    }
                     val resolvedPoster = parentSeries?.cover?.takeIf { it.isNotBlank() } ?: episode.coverUrl
                     val resolvedBackdrop = episode.coverUrl?.takeIf { it.isNotBlank() } ?: parentSeries?.backdropUrl
                     playbackHistoryRepository.recordPlayback(
@@ -702,15 +911,25 @@ class PlayerViewModel @Inject constructor(
                                 }
                                 "series" -> {
                                     val episode = boxStore.boxFor(Episode::class.java).get(targetStreamId)
-                                    if (episode != null && (episode.seriesId != 0L)) {
-                                        val parentSeries = boxStore.boxFor(Series::class.java).get(episode.seriesId)
-                                        extension = episode.containerExtension
-                                        poster = parentSeries?.cover?.takeIf { it.isNotBlank() } ?: episode.coverUrl
-                                        backdrop = episode.coverUrl?.takeIf { it.isNotBlank() } ?: parentSeries?.backdropUrl
-                                        sId = episode.seriesId
-                                        seasonNum = episode.seasonNumber
-                                        epNum = episode.episodeNumber
-                                        attempts = 99
+                                    if (episode != null) {
+                                        val resolvedSeriesId = episode.seriesId.takeIf { it != 0L }
+                                            ?: runCatching { episode.season.target?.seriesId ?: 0L }.getOrDefault(0L)
+                                        val resolvedSeasonNum = episode.seasonNumber.takeIf { it > 0 }
+                                            ?: runCatching { episode.season.target?.seasonNumber ?: 0 }.getOrDefault(0)
+                                        if (resolvedSeriesId != 0L) {
+                                            val parentSeries = boxStore.boxFor(Series::class.java).get(resolvedSeriesId)
+                                            extension = episode.containerExtension
+                                            poster = parentSeries?.cover?.takeIf { it.isNotBlank() } ?: episode.coverUrl
+                                            backdrop = episode.coverUrl?.takeIf { it.isNotBlank() } ?: parentSeries?.backdropUrl
+                                            sId = resolvedSeriesId
+                                            seasonNum = resolvedSeasonNum
+                                            epNum = episode.episodeNumber
+                                            activeSeriesId = resolvedSeriesId
+                                            activeSeriesName = parentSeries?.name.orEmpty()
+                                            activeSeasonNumber = resolvedSeasonNum
+                                            activeEpisodeNumber = episode.episodeNumber
+                                            attempts = 99
+                                        }
                                     }
                                 }
                             }
@@ -725,6 +944,9 @@ class PlayerViewModel @Inject constructor(
                                     sId = dl.seriesId
                                     seasonNum = dl.seasonNumber
                                     epNum = dl.episodeNumber
+                                    activeSeriesId = dl.seriesId ?: 0L
+                                    activeSeasonNumber = dl.seasonNumber ?: 0
+                                    activeEpisodeNumber = dl.episodeNumber ?: 0
                                     attempts = 99
                                 }
                             }
@@ -794,6 +1016,8 @@ class PlayerViewModel @Inject constructor(
                     liveAudioInjectorManager.release()
                     if (isLiveStream) {
                         liveAudioInjectorManager.initSources(url)
+                    } else if (type == "movie" || type == "series") {
+                        resetIntroSkipState()
                     }
 
                     _audioDelayMs.value = 0L
@@ -836,12 +1060,50 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playbackState.collectLatest { state ->
                 if (state == PlaybackState.ENDED && type == "series" && _hasNextEpisode.value) {
-                    if (preferenceRepository.autoPlayNextEpisode.value && autoNextCancelledForStreamId != activeStreamId) {
+                    val autoNextEnabled = preferenceRepository.autoPlayNextEpisode.value ||
+                        preferenceRepository.autoSkipIntroAndNext.value
+                    if (autoNextEnabled && autoNextCancelledForStreamId != activeStreamId) {
                         if (lastAutoAdvancedFromStreamId != activeStreamId) {
                             lastAutoAdvancedFromStreamId = activeStreamId
+                            creditsCountdownJob?.cancel()
+                            creditsCountdownStreamId = -1L
                             _autoNextCountdownSec.value = null
                             playNextEpisode()
                         }
+                    }
+                }
+            }
+        }
+
+        // Wait until player.duration > 0 for the currently prepared stream before calling TheIntroDB v4 GET /media
+        if (type == "movie" || type == "series") {
+            viewModelScope.launch {
+                combine(
+                    duration,
+                    playerEngine.prepareStatus,
+                    preferenceRepository.autoSkipIntroAndNext,
+                    _introFetchTrigger
+                ) { dur, prepared, enabled, _ ->
+                    Triple(dur, prepared, enabled)
+                }.collect { (dur, prepared, enabled) ->
+                    if (!enabled) {
+                        if (processedSegments != null || _activeSkipOverlay.value != null || introFetchedForStreamId != -1L) {
+                            resetIntroSkipState()
+                        }
+                        if (!preferenceRepository.autoPlayNextEpisode.value) {
+                            _autoNextCountdownSec.value = null
+                        }
+                        return@collect
+                    }
+
+                    val targetStreamId = activeStreamId
+                    val preparedId = prepared?.streamId
+                    if (dur > 0L &&
+                        preparedId == targetStreamId &&
+                        introFetchedForStreamId != targetStreamId
+                    ) {
+                        introFetchedForStreamId = targetStreamId
+                        triggerTheIntroDbFetch(targetStreamId, dur)
                     }
                 }
             }
@@ -860,35 +1122,264 @@ class PlayerViewModel @Inject constructor(
             }
 
             currentPosition.collectLatest { pos ->
-                if (type != "live" && type != "catchup" && pos > 0) {
-                    savePlaybackProgress(pos)
-
-                    if (type == "series" &&
-                        _hasNextEpisode.value &&
-                        preferenceRepository.autoPlayNextEpisode.value &&
-                        autoNextCancelledForStreamId != activeStreamId
-                    ) {
-                        val dur = duration.value
-                        if (dur > 60_000L && pos > 15_000L) {
-                            val remainingMs = dur - pos
-                            if (remainingMs in 1000L..15_000L) {
-                                _autoNextCountdownSec.value = ((remainingMs + 999L) / 1000L).toInt().coerceIn(1, 15)
-                            } else if (remainingMs in 0L until 1000L && isPlaying.value) {
-                                if (lastAutoAdvancedFromStreamId != activeStreamId) {
-                                    lastAutoAdvancedFromStreamId = activeStreamId
-                                    _autoNextCountdownSec.value = null
-                                    playNextEpisode()
-                                }
-                            } else {
-                                _autoNextCountdownSec.value = null
-                            }
-                        } else {
-                            _autoNextCountdownSec.value = null
-                        }
-                    } else {
-                        _autoNextCountdownSec.value = null
+                if (type != "live" && type != "catchup") {
+                    if (pos > 0) {
+                        savePlaybackProgress(pos)
                     }
+                    evaluateIntroAndCreditsAt(pos, duration.value)
                 }
+            }
+        }
+    }
+
+    private fun triggerTheIntroDbFetch(targetStreamId: Long, durationMs: Long) {
+        introFetchJob?.cancel()
+        introFetchJob = viewModelScope.launch {
+            val segments = when (type) {
+                "movie" -> {
+                    Log.i("PlayerVM", "TheIntroDB lookup (movie): streamId=$targetStreamId title='${_displayTitle.value}' dur=${durationMs}ms")
+                    theIntroDbRepository.fetchMovieSegments(
+                        movieStreamId = targetStreamId,
+                        fallbackTitle = _displayTitle.value,
+                        durationMs = durationMs
+                    )
+                }
+                "series" -> {
+                    var resolvedSeriesId = activeSeriesId
+                    var resolvedSeriesName = activeSeriesName
+                    var resolvedSeason = activeSeasonNumber
+                    var resolvedEpisode = activeEpisodeNumber
+
+                    // Check already-loaded episode list first (which has normalized seasonNumber)
+                    val cachedEp = currentEpisodes.firstOrNull { it.id == targetStreamId }
+                    if (cachedEp != null) {
+                        if (resolvedSeriesId == 0L) resolvedSeriesId = cachedEp.seriesId
+                        if (resolvedSeason <= 0) resolvedSeason = cachedEp.seasonNumber
+                        if (resolvedEpisode <= 0) resolvedEpisode = cachedEp.episodeNumber
+                    }
+
+                    if (resolvedSeason <= 0 || resolvedEpisode <= 0 || resolvedSeriesId == 0L || resolvedSeriesName.isBlank()) {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val ep = runCatching {
+                                    boxStore.boxFor(Episode::class.java).get(targetStreamId)
+                                }.getOrNull()
+                                if (ep != null) {
+                                    val parentSeason = runCatching { ep.season.target }.getOrNull()
+                                    if (resolvedSeriesId == 0L) {
+                                        resolvedSeriesId = ep.seriesId.takeIf { it != 0L }
+                                            ?: parentSeason?.seriesId
+                                            ?: 0L
+                                    }
+                                    if (resolvedSeason <= 0) {
+                                        resolvedSeason = ep.seasonNumber.takeIf { it > 0 }
+                                            ?: parentSeason?.seasonNumber
+                                            ?: 0
+                                    }
+                                    if (resolvedEpisode <= 0) resolvedEpisode = ep.episodeNumber
+                                    if (resolvedSeriesId != 0L && resolvedSeriesName.isBlank()) {
+                                        resolvedSeriesName = runCatching {
+                                            boxStore.boxFor(Series::class.java).get(resolvedSeriesId)?.name.orEmpty()
+                                        }.getOrDefault("")
+                                    }
+                                }
+                            } finally {
+                                runCatching { boxStore.closeThreadResources() }
+                            }
+                        }
+                    }
+
+                    if (resolvedSeason <= 0 || resolvedEpisode <= 0) {
+                        val title = _displayTitle.value
+                        val match = Regex("""S(\d{1,2})\s*E(\d{1,3})""", RegexOption.IGNORE_CASE).find(title)
+                            ?: Regex("""\b(\d{1,2})x(\d{1,3})\b""", RegexOption.IGNORE_CASE).find(title)
+                            ?: Regex("""Season\s*(\d{1,2})\D+Episode\s*(\d{1,3})""", RegexOption.IGNORE_CASE).find(title)
+                        if (match != null) {
+                            if (resolvedSeason <= 0) resolvedSeason = match.groupValues[1].toIntOrNull() ?: resolvedSeason
+                            if (resolvedEpisode <= 0) resolvedEpisode = match.groupValues[2].toIntOrNull() ?: resolvedEpisode
+                        }
+                    }
+
+                    // Keep active metadata synced for subsequent checks
+                    if (targetStreamId == activeStreamId) {
+                        if (resolvedSeriesId != 0L) activeSeriesId = resolvedSeriesId
+                        if (resolvedSeriesName.isNotBlank()) activeSeriesName = resolvedSeriesName
+                        if (resolvedSeason > 0) activeSeasonNumber = resolvedSeason
+                        if (resolvedEpisode > 0) activeEpisodeNumber = resolvedEpisode
+                    }
+
+                    Log.i(
+                        "PlayerVM",
+                        "TheIntroDB lookup (series): streamId=$targetStreamId seriesId=$resolvedSeriesId " +
+                            "series='${resolvedSeriesName.ifBlank { _displayTitle.value }}' S${resolvedSeason}E${resolvedEpisode} dur=${durationMs}ms"
+                    )
+
+                    theIntroDbRepository.fetchEpisodeSegments(
+                        seriesId = resolvedSeriesId,
+                        fallbackSeriesTitle = resolvedSeriesName.ifBlank { _displayTitle.value },
+                        season = resolvedSeason,
+                        episode = resolvedEpisode,
+                        durationMs = durationMs
+                    )
+                }
+                else -> null
+            }
+
+            if (targetStreamId == activeStreamId && preferenceRepository.autoSkipIntroAndNext.value) {
+                processedSegments = segments
+                evaluateIntroAndCreditsAt(currentPosition.value, durationMs)
+            }
+        }
+    }
+
+    private fun evaluateIntroAndCreditsAt(pos: Long, dur: Long) {
+        val introEnabled = preferenceRepository.autoSkipIntroAndNext.value
+        val segments = if (introEnabled) processedSegments else null
+
+        val evaluatedOverlay = if (segments != null && pos >= 0L) {
+            IntroSkipEngine.evaluateOverlay(
+                segments = segments,
+                positionMs = pos,
+                dismissedSegmentIds = dismissedSkipSegmentIds
+            )
+        } else {
+            null
+        }
+        _activeSkipOverlay.value = evaluatedOverlay
+
+        // Auto-skip Intro / Recap / Movie Mid-Credits after a snappy 3-second countdown
+        // (never auto-exit for MovieEndExit, and wait if Resume Prompt is still visible).
+        if (introEnabled &&
+            !_resumePrompt.value.show &&
+            evaluatedOverlay != null &&
+            evaluatedOverlay !is ActiveSkipOverlay.MovieEndExit
+        ) {
+            if (skipAutoCountdownSegmentId != evaluatedOverlay.segmentId) {
+                Log.i("PlayerVM", "Triggering skip overlay ${evaluatedOverlay.segmentId} at pos=${pos}ms")
+                startSkipAutoCountdown(evaluatedOverlay, activeStreamId)
+            }
+        } else {
+            cancelSkipAutoCountdown()
+        }
+
+        if (type != "series" || !_hasNextEpisode.value || autoNextCancelledForStreamId == activeStreamId) {
+            if (creditsCountdownStreamId != -1L) {
+                creditsCountdownJob?.cancel()
+                creditsCountdownStreamId = -1L
+            }
+            _autoNextCountdownSec.value = null
+            return
+        }
+
+        if (dur <= 60_000L || pos <= 15_000L) {
+            if (creditsCountdownStreamId != -1L) {
+                creditsCountdownJob?.cancel()
+                creditsCountdownStreamId = -1L
+            }
+            _autoNextCountdownSec.value = null
+            return
+        }
+
+        val triggeredByIntroDb = introEnabled &&
+            segments != null &&
+            IntroSkipEngine.shouldTriggerTvNextEpisode(segments, pos)
+
+        if (triggeredByIntroDb) {
+            if (creditsCountdownStreamId != activeStreamId) {
+                startCreditsAutoNextCountdown(
+                    streamIdForCountdown = activeStreamId,
+                    remainingMs = (dur - pos).coerceAtLeast(1_000L)
+                )
+            }
+            return
+        }
+
+        // User sought backward before credits trigger — cancel active credits countdown
+        if (creditsCountdownStreamId == activeStreamId) {
+            creditsCountdownJob?.cancel()
+            creditsCountdownStreamId = -1L
+            _autoNextCountdownSec.value = null
+        }
+
+        // Fallback when no TheIntroDB credits exist: snappy last-3s auto-next countdown
+        val fallbackAutoNextEnabled = preferenceRepository.autoPlayNextEpisode.value || introEnabled
+        if (fallbackAutoNextEnabled) {
+            val remainingMs = dur - pos
+            val fallbackWindowMs = autoActionCountdownSeconds * 1_000L
+            if (remainingMs in 1000L..fallbackWindowMs) {
+                _autoNextCountdownSec.value = ((remainingMs + 999L) / 1000L)
+                    .toInt()
+                    .coerceIn(1, autoActionCountdownSeconds)
+            } else if (remainingMs in 0L until 1000L && isPlaying.value) {
+                if (lastAutoAdvancedFromStreamId != activeStreamId) {
+                    lastAutoAdvancedFromStreamId = activeStreamId
+                    _autoNextCountdownSec.value = null
+                    playNextEpisode()
+                }
+            } else {
+                _autoNextCountdownSec.value = null
+            }
+        } else {
+            _autoNextCountdownSec.value = null
+        }
+    }
+
+    private fun startSkipAutoCountdown(overlay: ActiveSkipOverlay, streamIdForCountdown: Long) {
+        skipAutoCountdownJob?.cancel()
+        skipAutoCountdownSegmentId = overlay.segmentId
+
+        skipAutoCountdownJob = viewModelScope.launch {
+            var remainingSec = autoActionCountdownSeconds
+            while (remainingSec > 0) {
+                if (activeStreamId != streamIdForCountdown ||
+                    _activeSkipOverlay.value?.segmentId != overlay.segmentId ||
+                    !preferenceRepository.autoSkipIntroAndNext.value
+                ) {
+                    return@launch
+                }
+                _skipOverlayCountdownSec.value = remainingSec
+                delay(1_000L)
+                if (isPlaying.value) {
+                    remainingSec--
+                }
+            }
+            if (activeStreamId == streamIdForCountdown &&
+                _activeSkipOverlay.value?.segmentId == overlay.segmentId &&
+                preferenceRepository.autoSkipIntroAndNext.value
+            ) {
+                performActiveSkipAction()
+            }
+        }
+    }
+
+    private fun startCreditsAutoNextCountdown(streamIdForCountdown: Long, remainingMs: Long) {
+        creditsCountdownJob?.cancel()
+        creditsCountdownStreamId = streamIdForCountdown
+        val initialSeconds = minOf(
+            autoActionCountdownSeconds,
+            ((remainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+        )
+
+        creditsCountdownJob = viewModelScope.launch {
+            var remainingSec = initialSeconds
+            while (remainingSec > 0) {
+                if (activeStreamId != streamIdForCountdown || autoNextCancelledForStreamId == streamIdForCountdown) {
+                    return@launch
+                }
+                _autoNextCountdownSec.value = remainingSec
+                delay(1_000L)
+                if (isPlaying.value) {
+                    remainingSec--
+                }
+            }
+            if (activeStreamId == streamIdForCountdown &&
+                autoNextCancelledForStreamId != streamIdForCountdown &&
+                lastAutoAdvancedFromStreamId != streamIdForCountdown
+            ) {
+                lastAutoAdvancedFromStreamId = streamIdForCountdown
+                creditsCountdownStreamId = -1L
+                _autoNextCountdownSec.value = null
+                playNextEpisode()
             }
         }
     }
@@ -1032,6 +1523,7 @@ class PlayerViewModel @Inject constructor(
         hasDisposedScreen = true
         Log.d("FullscreenTransition", "Player screen disposed (leaving fullscreen) at elapsed=${SystemClock.elapsedRealtime()} | type=$type | from=$from")
         liveAudioInjectorManager.release()
+        resetIntroSkipState()
         
         // Direct transition from FULLSCREEN to PREVIEW for Live TV only when returning to an inline live preview/guide
         // Keeps playerEngine active so the inline preview resumes seamlessly without freezing or rebuffering.

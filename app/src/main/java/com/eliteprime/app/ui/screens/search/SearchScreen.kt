@@ -72,11 +72,16 @@ private object SearchTheme {
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel = hiltViewModel(),
+    initialQuery: String? = null,
+    initialFilter: SearchResultFilter = SearchResultFilter.ALL,
     onBack: () -> Unit = {},
     onMovieClick: (Movie) -> Unit = {},
     onSeriesClick: (Series) -> Unit = {},
     onChannelClick: (LiveStream) -> Unit = {}
 ) {
+    LaunchedEffect(initialQuery, initialFilter) {
+        viewModel.applyInitialSearch(initialQuery, initialFilter)
+    }
     val uiState by viewModel.uiState.collectAsState()
     val query by viewModel.query.collectAsState()
     val selectedFilter = uiState.activeFilter

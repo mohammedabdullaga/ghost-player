@@ -1,6 +1,9 @@
 package com.eliteprime.app.di
 
+import com.eliteprime.app.data.remote.EspnScoreboardApiService
 import com.eliteprime.app.data.remote.SportsApiService
+import com.eliteprime.app.data.remote.TheIntroDbApiService
+import com.eliteprime.app.data.remote.TheSportsDbApiService
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.remote.XtreamApi
 import com.eliteprime.app.data.remote.util.RateLimitInterceptor
@@ -97,6 +100,10 @@ object NetworkModule {
                     host == "localhost" || 
                     host.contains("tmdb.org", ignoreCase = true) || 
                     host.contains("themoviedb.org", ignoreCase = true) ||
+                    host.contains("theintrodb.org", ignoreCase = true) ||
+                    host.contains("thesportsdb.com", ignoreCase = true) ||
+                    host.contains("espn.com", ignoreCase = true) ||
+                    host.contains("espncdn.com", ignoreCase = true) ||
                     host.contains("api.arenaliveapp.top", ignoreCase = true) ||
                     host.contains("dropremax.site", ignoreCase = true)) {
                     return listOf(Proxy.NO_PROXY)
@@ -200,6 +207,41 @@ object NetworkModule {
             .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(SportsApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideTheIntroDbApiService(client: OkHttpClient): TheIntroDbApiService {
+        // Use a clean default Gson instance so nullable Long?/Int? fields (start_ms, end_ms)
+        // preserve JSON nulls instead of being coerced to 0L by the custom Xtream adapters.
+        return Retrofit.Builder()
+            .baseUrl("https://api.theintrodb.org/v4/")
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(TheIntroDbApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideTheSportsDbApiService(client: OkHttpClient): TheSportsDbApiService {
+        return Retrofit.Builder()
+            .baseUrl("https://www.thesportsdb.com/")
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(TheSportsDbApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideEspnScoreboardApiService(client: OkHttpClient): EspnScoreboardApiService {
+        return Retrofit.Builder()
+            .baseUrl("https://site.api.espn.com/")
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(EspnScoreboardApiService::class.java)
     }
 }
 

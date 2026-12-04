@@ -131,6 +131,7 @@ fun TvSeriesScreen(
     onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -181,6 +182,7 @@ fun TvSeriesScreen(
     }
 
     val recentlyAdded by viewModel.recentlyAddedSeries.collectAsState()
+    val trendingSeries by viewModel.trendingOnAppSeries.collectAsState()
     val topRated by viewModel.topRatedSeries.collectAsState()
     val categoryRows by viewModel.seriesCategoryRows.collectAsState()
     val seriesCategories by viewModel.seriesCategories.collectAsState()
@@ -321,6 +323,7 @@ fun TvSeriesScreen(
                         when (tab) {
                             TvNavTab.HOME -> onNavigateToHome()
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.RADAR -> onNavigateToRadar()
                             TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                             TvNavTab.MOVIES -> onNavigateToMovies()
                             TvNavTab.SERIES -> {}
@@ -412,6 +415,28 @@ fun TvSeriesScreen(
                         onCategoryClick = onCategoryClick,
                         onShowAllClick = { showCategoriesPopup = true }
                     )
+                }
+            }
+
+            if (trendingSeries.isNotEmpty()) {
+                item(key = "tv_trending_series_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.trending_row_series_title)
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp)
+                        ) {
+                            itemsIndexed(trendingSeries, key = { _, entry -> "tv_trend_series_${entry.media.id}" }) { _, entry ->
+                                val series = entry.media
+                                SeriesPosterCard(
+                                    series = series,
+                                    onClick = { onSeriesClick(series) },
+                                    trendingViewsCount = entry.viewsCount
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -929,7 +954,8 @@ private fun TvContentRowSection(
 @Composable
 private fun SeriesPosterCard(
     series: Series,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trendingViewsCount: Long? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -1016,6 +1042,26 @@ private fun SeriesPosterCard(
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            // Trending Fire Counter Badge (Bottom-Start)
+            if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color(0xDD1A1108),
+                    border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = "🔥 $trendingViewsCount",
+                        color = Color(0xFFFFCA28),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
