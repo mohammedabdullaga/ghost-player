@@ -113,6 +113,7 @@ fun MovieScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit = onNavigateToSearch,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToSeries: () -> Unit,
     onNavigateToFavorites: () -> Unit = onNavigateToSearch,
@@ -130,6 +131,7 @@ fun MovieScreen(
             onMovieClick = onMovieClick,
             onCategoryClick = onCategoryClick,
             onNavigateToLive = onNavigateToLiveTv,
+            onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
             onNavigateToSeries = onNavigateToSeries,
             onNavigateToFavorites = onNavigateToFavorites,
@@ -145,6 +147,7 @@ fun MovieScreen(
             onNavigateToSearch = onNavigateToSearch,
             onNavigateToSettings = onNavigateToSettings,
             onNavigateToLiveTv = onNavigateToLiveTv,
+            onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
             onNavigateToSeries = onNavigateToSeries,
             onNavigateToFavorites = onNavigateToFavorites,
@@ -163,6 +166,7 @@ private fun MobileMovieScreenContent(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToSeries: () -> Unit,
     onNavigateToFavorites: () -> Unit,
@@ -182,6 +186,7 @@ private fun MobileMovieScreenContent(
     var showCategoriesPopup by remember { mutableStateOf(false) }
 
     val recentlyAdded by viewModel.recentlyAddedMovies.collectAsState()
+    val trendingMovies by viewModel.trendingOnAppMovies.collectAsState()
     val topRated by viewModel.topRatedMovies.collectAsState()
     val categoryRows by viewModel.movieCategoryRows.collectAsState()
     val movieCategories by viewModel.movieCategories.collectAsState()
@@ -247,6 +252,7 @@ private fun MobileMovieScreenContent(
                         when (tab) {
                             MobileNavTab.HOME -> onNavigateToHome()
                             MobileNavTab.LIVE -> onNavigateToLiveTv()
+                            MobileNavTab.RADAR -> onNavigateToRadar()
                             MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                             MobileNavTab.MOVIES -> {}
                             MobileNavTab.SERIES -> onNavigateToSeries()
@@ -497,6 +503,33 @@ private fun MobileMovieScreenContent(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2.5 WEEKLY TRENDING MOVIES ON APP
+        if (trendingMovies.isNotEmpty()) {
+            item(key = "mobile_trending_movies_row") {
+                MobileMovieSectionHeader(title = stringResource(R.string.trending_row_movies_title)) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(trendingMovies, key = { _, entry -> "trend_movie_${entry.media.id}" }) { _, entry ->
+                            val movie = entry.media
+                            val rating = if (movie.rating > 0) String.format("%.1f", movie.rating) else null
+                            MobilePosterCardWithTag(
+                                title = movie.name,
+                                posterUrl = movie.streamIcon ?: movie.backdropUrl,
+                                rating = rating,
+                                year = movie.releaseDate?.take(4),
+                                onClick = { onMovieClick(movie) },
+                                isFavorite = movie.isFavorite,
+                                onToggleFavorite = { viewModel.toggleFavorite(movie) },
+                                trendingViewsCount = entry.viewsCount
+                            )
                         }
                     }
                 }
@@ -868,7 +901,8 @@ fun MobilePosterCardWithTag(
     modifier: Modifier = Modifier,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    trendingViewsCount: Long? = null
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -950,6 +984,26 @@ fun MobilePosterCardWithTag(
                             contentDescription = "Favorite",
                             tint = Color.White,
                             modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
+
+                // Trending Fire Counter Badge (Bottom-Start)
+                if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xDD1A1108),
+                        border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(4.dp)
+                    ) {
+                        Text(
+                            text = "🔥 $trendingViewsCount",
+                            color = Color(0xFFFFCA28),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }

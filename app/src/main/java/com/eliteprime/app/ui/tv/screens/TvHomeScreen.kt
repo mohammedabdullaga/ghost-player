@@ -15,6 +15,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,9 +61,11 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.ui.components.ArenaLiveLogo
 import com.eliteprime.app.ui.components.TvConfirmDialog
 import com.eliteprime.app.ui.components.TvExitDialog
+import com.eliteprime.app.ui.screens.radar.MatchChannelsDialog
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
@@ -346,6 +349,7 @@ private fun Any.toHeroDetails(): TvHeroDetails? {
 @Composable
 fun TvHomeScreen(
     onNavigateToLive: () -> Unit = {},
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
@@ -358,6 +362,8 @@ fun TvHomeScreen(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -395,6 +401,25 @@ fun TvHomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
     val topBarFocusRequester = remember { FocusRequester() }
+
+    uiState.selectedMatch?.let { selectedMatch ->
+        MatchChannelsDialog(
+            match = selectedMatch,
+            isLoading = uiState.isLoadingMatchChannels,
+            channels = uiState.matchedMatchChannels,
+            isLoadingGoals = uiState.isLoadingMatchGoals,
+            goals = uiState.matchGoals,
+            onChannelClick = { matched ->
+                viewModel.dismissMatchChannelsDialog()
+                onPlayMatchChannel(matched)
+            },
+            onSearchTeam = { team ->
+                viewModel.dismissMatchChannelsDialog()
+                onSearchTeam(team)
+            },
+            onDismiss = { viewModel.dismissMatchChannelsDialog() }
+        )
+    }
 
     LaunchedEffect(Unit) {
         delay(50)
@@ -538,6 +563,7 @@ fun TvHomeScreen(
                         when (tab) {
                             TvNavTab.HOME -> {}
                             TvNavTab.LIVE -> onNavigateToLive()
+                            TvNavTab.RADAR -> onNavigateToRadar()
                             TvNavTab.CATCH_UP -> onNavigateToCatchUp()
                             TvNavTab.MOVIES -> onNavigateToMovies()
                             TvNavTab.SERIES -> onNavigateToSeries()
@@ -639,6 +665,67 @@ fun TvHomeScreen(
                         }
                     }
                 } ?: Spacer(modifier = Modifier.height(160.dp))
+            }
+
+            if (uiState.topTeamMatches.isNotEmpty()) {
+                item(key = "tv_home_top_matches_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.home_top_matches_title)
+                    ) {
+                        LazyRow(
+                            modifier = Modifier.focusGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(horizontal = 44.dp)
+                        ) {
+                            items(
+                                uiState.topTeamMatches,
+                                key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                            ) { match ->
+                                TvCompactRadarMatchCard(
+                                    match = match,
+                                    showLeagueLabel = true,
+                                    onClick = { viewModel.onMatchClicked(match) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.appTrendingItems.isNotEmpty()) {
+                item(key = "tv_home_app_trending_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.trending_row_home_title)
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = PaddingValues(horizontal = 44.dp)
+                        ) {
+                            itemsIndexed(
+                                uiState.appTrendingItems,
+                                key = { idx, entry ->
+                                    when (val media = entry.media) {
+                                        is Movie -> "tv_trend_m_${media.id}"
+                                        is Series -> "tv_trend_s_${media.id}"
+                                        else -> "tv_trend_$idx"
+                                    }
+                                }
+                            ) { _, entry ->
+                                val item = entry.media
+                                MoviePosterCard(
+                                    item = item,
+                                    onClick = {
+                                        when (item) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                        }
+                                    },
+                                    trendingViewsCount = entry.viewsCount
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (uiState.recentlyAdded.isNotEmpty()) {
@@ -910,7 +997,8 @@ private fun TvContentRowSection(
 @Composable
 private fun MoviePosterCard(
     item: Any,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trendingViewsCount: Long? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -991,6 +1079,26 @@ private fun MoviePosterCard(
                     .align(Alignment.TopStart)
                     .padding(start = 5.dp, top = 5.dp)
             )
+
+            // Trending Fire Counter Badge (Bottom-Start)
+            if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color(0xDD1A1108),
+                    border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = "🔥 $trendingViewsCount",
+                        color = Color(0xFFFFCA28),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
         }
 
         val languageTag = remember(rawTitle) { extractLanguageTag(rawTitle) }

@@ -431,9 +431,23 @@
     <string name="match_sync_studio_desc">Welcome to the Time-Shift Studio for live commentary control. Exclusively available for VIP channels to align live video with your commentator.</string>
     <string name="match_sync_ready">Ready - Start Sync</string>
     <string name="match_sync_select_channel">Select commentary channel (beIN 1-4) to preview match clock &amp; sync audio/video</string>
-    <string name="match_sync_ram_synced">Audio + Video commentary synced (RAM 30s)</string>
+    <string name="match_sync_ram_synced">Audio + Video commentary synced (RAM Buffer)</string>
     <string name="live_audio_hold_commentary">⏸ Holding commentary &amp; PiP: %1$ss</string>
     <string name="live_audio_hold_match">⏸ Holding match stream: %1$ss</string>
+    <string name="auto_sync_button">AUTO SYNC</string>
+    <string name="auto_sync_scanning_button">CANCEL</string>
+    <string name="manual_sync_button">MANUAL SYNC</string>
+    <string name="manual_sync_hide_button">HIDE MANUAL</string>
+    <string name="auto_sync_scanning">Scanning match clocks…</string>
+    <string name="auto_sync_progress">Main %1$s | AR %2$s</string>
+    <string name="auto_sync_select_channel_first">Select a commentary channel first</string>
+    <string name="auto_sync_wait_hold">Wait for active hold to finish</string>
+    <string name="auto_sync_already_synced">Already synced! (%1$s / %2$s)</string>
+    <string name="auto_sync_applied">Auto-synced %1$ss (%2$s / %3$s)</string>
+    <string name="auto_sync_err_no_primary">Match clock not visible on main channel</string>
+    <string name="auto_sync_err_no_commentary">Match clock not visible on commentary preview</string>
+    <string name="auto_sync_err_not_ticking">Clock paused or added time — try again during live play</string>
+    <string name="auto_sync_err_offset_large">Offset %1$ss is too large (%2$s vs %3$s)</string>
 
     <!-- Category Management Dialog -->
     <string name="cat_mgmt_back_save">Back &amp; save changes</string>
@@ -668,4 +682,58 @@
     <string name="settings_hide_non_ar_desc">Hide movies, series &amp; channels with non-Arabic tags (EN, FR, TR, etc.). Content without language tags remains visible.</string>
     <string name="settings_content_filter_hide_non_ar">Hide Non-AR</string>
     <string name="settings_content_filter_show_all">Show All Content</string>
+
+    <!-- TheIntroDB Skip Intro / Recap / Credits / Next Episode -->
+    <string name="settings_auto_skip_intro_next">Auto Skip Intro &amp; Next Episode</string>
+    <string name="settings_auto_skip_intro_next_subtitle">Show Skip Intro, Skip Recap, Skip Credits, and automatic Next Episode triggers</string>
+    <string name="player_skip_intro">Skip Intro</string>
+    <string name="player_skip_recap">Skip Recap</string>
+    <string name="player_skip_credits">Skip Credits</string>
+    <string name="player_back_exit">Back / Exit</string>
+
+    <!-- Sports Radar & Trending on App -->
+    <string name="nav_radar">Radar</string>
+    <string name="nav_radar_full">Discover &amp; Radar</string>
+    <string name="radar_tab_matches">Today\'s Matches</string>
+    <string name="radar_tab_trending">Trending Now</string>
+    <string name="radar_filter_all">All Leagues</string>
+    <string name="radar_status_live">LIVE</string>
+    <string name="radar_status_ht">HT</string>
+    <string name="radar_status_ft">FT</string>
+    <string name="radar_status_postponed">POSTPONED</string>
+    <string name="radar_no_matches">No major matches scheduled today</string>
+    <string name="radar_no_trending">No trending titles yet — start watching to build the chart</string>
+    <string name="radar_refresh">Refresh</string>
+    <string name="radar_watch_channels">Watch Channels</string>
+    <string name="radar_channels_dialog_title">Available Channels</string>
+    <string name="radar_channels_loading">Matching channels in your playlist…</string>
+    <string name="radar_channels_empty">No official TV channels matched in your playlist yet</string>
+    <string name="radar_channel_choose_quality">Choose feed quality</string>
+    <string name="radar_channel_quality_live">LIVE</string>
+    <string name="radar_tier_broadcaster">Official Broadcaster</string>
+    <string name="radar_tier_network">League Network</string>
+    <string name="radar_badge_arabic">Arabic</string>
+    <string name="radar_badge_foreign_sync">Foreign • Auto AR Sync</string>
+    <string name="radar_trending_watching_now">🔥 Watching Now</string>
+    <string name="radar_trending_views_format">%1$d views</string>
+    <string name="radar_trending_type_movie">Movie</string>
+    <string name="radar_trending_type_series">Series</string>
+    <string name="radar_trending_not_in_playlist">This title is not available in your current playlist</string>
+    <string name="player_foreign_commentary_prompt">Foreign channel — Enable Auto Arabic Commentary Sync?</string>
+    <string name="player_foreign_commentary_enable">Enable Sync</string>
+    <string name="radar_day_today">Today</string>
+    <string name="radar_day_tomorrow">Tomorrow</string>
+    <string name="radar_broadcasters_count">%1$d channels</string>
+    <string name="radar_search_team">Search %1$s</string>
+    <string name="radar_quick_search_label">Quick Live TV Search</string>
+    <string name="trending_row_home_title">Trending This Week</string>
+    <string name="trending_row_movies_title">Trending Movies</string>
+    <string name="trending_row_series_title">Trending Series</string>
+    <string name="radar_goals_loading">Loading match goals…</string>
+    <string name="radar_goals_empty">No goals recorded for this match</string>
+    <string name="radar_goals_section_title">Goals</string>
+    <string name="radar_goal_assist_format">Assist: %1$s</string>
+    <string name="radar_goal_penalty">PEN</string>
+    <string name="radar_goal_own_goal">OG</string>
+    <string name="home_top_matches_title">Top Matches • Today &amp; Tomorrow</string>
 </resources>

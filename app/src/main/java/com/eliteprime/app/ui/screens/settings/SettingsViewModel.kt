@@ -53,6 +53,7 @@ data class SettingsUiState(
     val speedTestError: String? = null,
     val subtitleStyle: PlayerSubtitleStyle = PlayerSubtitleStyle(),
     val autoPlayNextEpisode: Boolean = true,
+    val autoSkipIntroAndNext: Boolean = true,
     val zapAutoRevert: Boolean = false,
     val preventStandby: Boolean = true,
     val isLiteModeEnabled: Boolean = false,
@@ -139,7 +140,8 @@ class SettingsViewModel @Inject constructor(
         _latestVersion,
         _updateStatus,
         _lastUpdateCheckTimestamp,
-        preferenceRepository.hideNonArContent
+        preferenceRepository.hideNonArContent,
+        preferenceRepository.autoSkipIntroAndNext
     ) { params ->
         SettingsUiState(
             account = params[0] as? XtreamAccount,
@@ -167,7 +169,8 @@ class SettingsViewModel @Inject constructor(
             latestVersion = params[22] as? String,
             updateStatus = params[23] as String,
             lastUpdateCheckTimestamp = params[24] as Long,
-            hideNonArContent = params[25] as Boolean
+            hideNonArContent = params[25] as Boolean,
+            autoSkipIntroAndNext = params[26] as Boolean
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -225,6 +228,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutoPlayNextEpisode(enabled: Boolean) {
         preferenceRepository.setAutoPlayNextEpisode(enabled)
+    }
+
+    fun setAutoSkipIntroAndNext(enabled: Boolean) {
+        preferenceRepository.setAutoSkipIntroAndNext(enabled)
     }
 
     fun setZapAutoRevert(enabled: Boolean) {

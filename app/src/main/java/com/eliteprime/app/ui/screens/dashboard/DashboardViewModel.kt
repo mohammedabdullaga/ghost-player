@@ -5,9 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.model.RadarMatch
+import com.eliteprime.app.data.model.RadarMatchStatus
+import com.eliteprime.app.data.model.TopEuropeanClubs
+import com.eliteprime.app.data.radar.SportsChannelMatcher
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.remote.TmdbGenreResponse
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.SportsRadarRepository
+import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.DownloadStatus
 import com.eliteprime.app.domain.repository.DownloadManager
@@ -21,9 +27,11 @@ import io.objectbox.Box
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
 import io.objectbox.query.QueryBuilder.StringOrder
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -40,7 +48,10 @@ class DashboardViewModel @Inject constructor(
     private val tmdbApiService: TmdbApiService,
     private val configRepository: ConfigRepository,
     private val preferenceRepository: PreferenceRepository,
-    private val xtreamRepository: XtreamRepository
+    private val xtreamRepository: XtreamRepository,
+    private val trendingMediaRepository: TrendingMediaRepository,
+    private val sportsRadarRepository: SportsRadarRepository,
+    private val sportsChannelMatcher: SportsChannelMatcher
 ) : ViewModel() {
 
     private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
@@ -58,6 +69,10 @@ class DashboardViewModel @Inject constructor(
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private var homeSwimlanesJob: Job? = null
+    private var appTrendingJob: Job? = null
+    private var topMatchesJob: Job? = null
+    private var topMatchesBroadcasterPreWarmJob: Job? = null
+    private var sportsIndexWarmupJob: Deferred<Boolean>? = null
 
     fun syncCatalog(onComplete: (Boolean) -> Unit = {}) {
         if (_isSyncing.value) return
@@ -67,6 +82,9 @@ class DashboardViewModel @Inject constructor(
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
                 preferenceRepository.setLastSyncTimestamp(System.currentTimeMillis())
+                sportsChannelMatcher.clearMatchResultCache()
+                loadAppTrending(forceRefresh = true)
+                loadTopTeamMatches(forceRefresh = true)
                 onComplete(true)
             } catch (e: Exception) {
                 Log.e("DashboardVM", "Manual sync failed", e)
@@ -84,8 +102,11 @@ class DashboardViewModel @Inject constructor(
         // Always load trending — TMDB API call is lightweight
         loadTrendingFromCache()
 
-        // Load dynamic home swimlanes (Recently Added & Xtream API Categories)
+        // Load dynamic home swimlanes (Recently Added & Xtream API Categories) + Weekly App Trending + Top European Matches
         loadHomeSwimlanes()
+        loadAppTrending()
+        loadTopTeamMatches()
+        startTopMatchesAutoRefreshLoop()
         observeCategoryChanges()
 
         // Background Silent Sync check (every 12 hours) - Delayed to prevent launch frame drops
@@ -121,8 +142,34 @@ class DashboardViewModel @Inject constructor(
         // Reload home swimlanes when Content Filter (hideNonArContent) changes
         preferenceRepository.hideNonArContent
             .drop(1)
-            .onEach { loadHomeSwimlanes() }
+            .onEach {
+                loadHomeSwimlanes()
+                loadAppTrending()
+            }
             .launchIn(viewModelScope)
+    }
+
+    fun loadAppTrending(forceRefresh: Boolean = false) {
+        appTrendingJob?.cancel()
+        appTrendingJob = viewModelScope.launch(Dispatchers.IO) {
+            val hideNonAr = preferenceRepository.hideNonArContent.value
+            val resolved = trendingMediaRepository.getTopTrendingLocalHomeItems(
+                limit = 20,
+                forceRefresh = forceRefresh
+            )
+            val filtered = if (hideNonAr) {
+                resolved.filter { entry ->
+                    when (val media = entry.media) {
+                        is Movie -> shouldShowByContentFilter(media.name, true)
+                        is Series -> shouldShowByContentFilter(media.name, true)
+                        else -> true
+                    }
+                }
+            } else {
+                resolved
+            }
+            _uiState.update { it.copy(appTrendingItems = filtered) }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -189,7 +236,10 @@ class DashboardViewModel @Inject constructor(
             awaitClose { subscription.cancel() }
         }
             .conflate()
-            .onEach { loadHomeSwimlanes() }
+            .onEach {
+                loadHomeSwimlanes()
+                loadAppTrending()
+            }
             .launchIn(viewModelScope)
     }
 
@@ -623,5 +673,297 @@ class DashboardViewModel @Inject constructor(
     fun toggleFavorite(series: Series) {
         series.isFavorite = !series.isFavorite
         seriesBox.put(series)
+    }
+
+    fun loadTopTeamMatches(forceRefresh: Boolean = false) {
+        topMatchesJob?.cancel()
+        topMatchesJob = viewModelScope.launch {
+            if (!forceRefresh) {
+                val cached = sportsRadarRepository.getCachedMatchesIfFresh()
+                if (cached != null) {
+                    val topMatches = TopEuropeanClubs.filterHomeMatches(cached.matches, limit = 20)
+                    _uiState.update { it.copy(topTeamMatches = topMatches) }
+                    scheduleTopMatchesBroadcasterPreWarm(topMatches)
+                    return@launch
+                }
+            }
+            val result = try {
+                sportsRadarRepository.getTodayMatches(forceRefresh = forceRefresh)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("DashboardVM", "Failed to load top team matches", e)
+                null
+            } ?: return@launch
+
+            val topMatches = TopEuropeanClubs.filterHomeMatches(result.matches, limit = 20)
+            _uiState.update { it.copy(topTeamMatches = topMatches) }
+            scheduleTopMatchesBroadcasterPreWarm(topMatches)
+        }
+    }
+
+    private fun startTopMatchesAutoRefreshLoop() {
+        viewModelScope.launch {
+            while (true) {
+                val intervalMs = SportsRadarRepository.activeScoreRefreshIntervalMs()
+                delay(intervalMs)
+                val result = try {
+                    sportsRadarRepository.getTodayMatches(forceRefresh = true)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                if (result.matches.isNotEmpty()) {
+                    val topMatches = TopEuropeanClubs.filterHomeMatches(result.matches, limit = 20)
+                    _uiState.update { it.copy(topTeamMatches = topMatches) }
+                }
+            }
+        }
+    }
+
+    private fun scheduleTopMatchesBroadcasterPreWarm(matches: List<RadarMatch>) {
+        if (matches.isEmpty()) return
+        topMatchesBroadcasterPreWarmJob?.cancel()
+        topMatchesBroadcasterPreWarmJob = viewModelScope.launch {
+            sportsRadarRepository.preWarmBroadcasters(matches, maxMatches = 12)
+        }
+    }
+
+    private fun ensureSportsChannelIndexWarmAsync(): Deferred<Boolean> {
+        val currentJob = sportsIndexWarmupJob
+        if (currentJob != null && currentJob.isActive) {
+            return currentJob
+        }
+        val newJob = viewModelScope.async(Dispatchers.IO) {
+            val count = readLiveStreamCount()
+            if (count <= 0) return@async false
+            if (sportsChannelMatcher.isIndexWarm() && sportsChannelMatcher.indexedPlaylistSize == count) {
+                return@async true
+            }
+            val liveStreams = readAllLiveStreams()
+            withContext(Dispatchers.Default) {
+                sportsChannelMatcher.warmSportsIndex(liveStreams)
+            }
+            sportsChannelMatcher.isIndexWarm()
+        }
+        sportsIndexWarmupJob = newJob
+        return newJob
+    }
+
+    private suspend fun readLiveStreamCount(): Int = withContext(Dispatchers.IO) {
+        try {
+            runCatching { boxStore.boxFor(LiveStream::class.java).count().toInt() }.getOrDefault(0)
+        } finally {
+            runCatching { boxStore.closeThreadResources() }
+        }
+    }
+
+    private suspend fun readAllLiveStreams(): List<LiveStream> = withContext(Dispatchers.IO) {
+        try {
+            runCatching { boxStore.boxFor(LiveStream::class.java).all }.getOrDefault(emptyList())
+        } finally {
+            runCatching { boxStore.closeThreadResources() }
+        }
+    }
+
+    private suspend fun readLiveStreamsByIds(ids: Collection<Long>): Map<Long, LiveStream> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        try {
+            runCatching {
+                boxStore.boxFor(LiveStream::class.java)
+                    .get(ids)
+                    .filterNotNull()
+                    .associateBy { it.id }
+            }.getOrDefault(emptyMap())
+        } finally {
+            runCatching { boxStore.closeThreadResources() }
+        }
+    }
+
+    private suspend fun tryHydrateFromSharedChannelGroups(
+        eventId: String,
+        groups: List<com.eliteprime.app.data.model.CachedMatchedChannelGroup>?
+    ): List<com.eliteprime.app.data.model.MatchedRadarChannel> {
+        if (groups.isNullOrEmpty()) return emptyList()
+        val allIds = LinkedHashSet<Long>(groups.size * 4)
+        for (group in groups) {
+            if (group.primaryStreamId > 0L) allIds.add(group.primaryStreamId)
+            for (vid in group.variantStreamIds) {
+                if (vid > 0L) allIds.add(vid)
+            }
+        }
+        if (allIds.isEmpty()) return emptyList()
+        val streamById = readLiveStreamsByIds(allIds)
+        if (streamById.isEmpty()) return emptyList()
+        val hydrated = sportsChannelMatcher.hydrateCachedChannelGroups(groups, streamById)
+        if (hydrated.isNotEmpty()) {
+            sportsChannelMatcher.putHydratedEventResult(eventId, hydrated)
+        }
+        return hydrated
+    }
+
+    fun onMatchClicked(match: RadarMatch) {
+        // Finished matches show goal scorers + goal minutes instead of live TV channels
+        if (match.status == RadarMatchStatus.FINISHED) {
+            _uiState.update {
+                it.copy(
+                    selectedMatch = match,
+                    isLoadingMatchChannels = false,
+                    matchedMatchChannels = emptyList(),
+                    isLoadingMatchGoals = true,
+                    matchGoals = emptyList()
+                )
+            }
+            viewModelScope.launch {
+                val goals = sportsRadarRepository.getMatchGoalTimeline(match.idEvent)
+                _uiState.update { state ->
+                    if (state.selectedMatch?.idEvent == match.idEvent) {
+                        state.copy(
+                            isLoadingMatchGoals = false,
+                            matchGoals = goals
+                        )
+                    } else {
+                        state
+                    }
+                }
+            }
+            return
+        }
+
+        // Hydrate from 0ms broadcaster memory map if background pre-warm already populated it
+        val hydratedMatch = if (match.tvChannels.isEmpty() && match.idEvent.isNotBlank()) {
+            val cachedTv = sportsRadarRepository.getCachedBroadcastersOrNull(match.idEvent)
+            if (!cachedTv.isNullOrEmpty()) match.copy(tvChannels = cachedTv) else match
+        } else {
+            match
+        }
+
+        // 0ms fast path: already matched or hydrated for this event
+        val instantHit = sportsChannelMatcher.getCachedMatchResult(hydratedMatch)
+        if (instantHit != null) {
+            _uiState.update {
+                it.copy(
+                    selectedMatch = hydratedMatch,
+                    isLoadingMatchChannels = false,
+                    matchedMatchChannels = instantHit,
+                    isLoadingMatchGoals = false,
+                    matchGoals = emptyList()
+                )
+            }
+            return
+        }
+
+        if (hydratedMatch.tvChannels.isNotEmpty() && sportsChannelMatcher.isIndexWarm()) {
+            val matched = sportsChannelMatcher.matchChannelsUsingWarmIndex(hydratedMatch).orEmpty()
+            if (matched.isNotEmpty() && hydratedMatch.idEvent.isNotBlank()) {
+                sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
+                    hydratedMatch.idEvent,
+                    sportsChannelMatcher.toCachedChannelGroups(matched)
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    selectedMatch = hydratedMatch,
+                    isLoadingMatchChannels = false,
+                    matchedMatchChannels = matched,
+                    isLoadingMatchGoals = false,
+                    matchGoals = emptyList()
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                selectedMatch = hydratedMatch,
+                isLoadingMatchChannels = true,
+                matchedMatchChannels = emptyList(),
+                isLoadingMatchGoals = false,
+                matchGoals = emptyList()
+            )
+        }
+
+        viewModelScope.launch {
+            val eventId = hydratedMatch.idEvent.trim()
+
+            // Fast shared-cache path (~1ms RAM / ~80ms Firestore + <1ms ObjectBox PK lookup):
+            // skips full-playlist scan & regex indexing completely for all users after the first!
+            if (eventId.isNotEmpty()) {
+                val preWarmedGroups = sportsRadarRepository.getCachedMatchedChannelGroupsOrNull(eventId)
+                    ?: sportsRadarRepository.fetchMatchedChannelGroups(eventId)
+                val hydratedFromCache = tryHydrateFromSharedChannelGroups(eventId, preWarmedGroups)
+                if (hydratedFromCache.isNotEmpty()) {
+                    _uiState.update { state ->
+                        if (state.selectedMatch?.idEvent == hydratedMatch.idEvent) {
+                            state.copy(
+                                selectedMatch = hydratedMatch,
+                                isLoadingMatchChannels = false,
+                                matchedMatchChannels = hydratedFromCache
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                    return@launch
+                }
+            }
+
+            // First-user cache miss (or different playlist): resolve broadcasters + optimized local index in parallel
+            val indexDeferred = ensureSportsChannelIndexWarmAsync()
+            val broadcastersDeferred = async {
+                sportsRadarRepository.ensureBroadcastersLoaded(hydratedMatch)
+            }
+
+            val enrichedMatch = broadcastersDeferred.await()
+            val indexReady = indexDeferred.await()
+
+            val matched = if (indexReady && enrichedMatch.tvChannels.isNotEmpty()) {
+                withContext(Dispatchers.Default) {
+                    sportsChannelMatcher.matchChannelsUsingWarmIndex(enrichedMatch).orEmpty()
+                }
+            } else {
+                emptyList()
+            }
+
+            // Push matched channel IDs to shared Firestore cache so every other user opens in <100ms
+            if (matched.isNotEmpty() && eventId.isNotEmpty()) {
+                sportsChannelMatcher.putHydratedEventResult(eventId, matched)
+                sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
+                    eventId,
+                    sportsChannelMatcher.toCachedChannelGroups(matched)
+                )
+            }
+
+            _uiState.update { state ->
+                val updatedTopMatches = if (enrichedMatch.tvChannels.isNotEmpty() && match.tvChannels.isEmpty()) {
+                    state.topTeamMatches.map { if (it.idEvent == enrichedMatch.idEvent) enrichedMatch else it }
+                } else {
+                    state.topTeamMatches
+                }
+                if (state.selectedMatch?.idEvent == hydratedMatch.idEvent) {
+                    state.copy(
+                        topTeamMatches = updatedTopMatches,
+                        selectedMatch = enrichedMatch,
+                        isLoadingMatchChannels = false,
+                        matchedMatchChannels = matched
+                    )
+                } else {
+                    state.copy(topTeamMatches = updatedTopMatches)
+                }
+            }
+        }
+    }
+
+    fun dismissMatchChannelsDialog() {
+        _uiState.update {
+            it.copy(
+                selectedMatch = null,
+                isLoadingMatchChannels = false,
+                matchedMatchChannels = emptyList(),
+                isLoadingMatchGoals = false,
+                matchGoals = emptyList()
+            )
+        }
     }
 }

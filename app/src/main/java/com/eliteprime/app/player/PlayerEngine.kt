@@ -1,6 +1,9 @@
 package com.eliteprime.app.player
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.os.Handler
 import android.view.View
 import androidx.media3.common.text.Cue
 import com.eliteprime.app.domain.model.*
@@ -86,6 +89,17 @@ interface PlayerEngine {
     fun bindRenderView(renderView: View, resizeMode: PlayerSurfaceResizeMode)
     fun unbindRenderView(renderView: View)
     fun clearRenderBinding()
+
+    /**
+     * Captures a small cropped region directly from the active video surface for lightweight
+     * on-demand ML Kit match clock OCR without disturbing hardware SurfaceView playback.
+     */
+    suspend fun captureVideoRegion(
+        normalizedRect: RectF,
+        maxWidth: Int = 384,
+        maxHeight: Int = 144,
+        copyHandler: Handler? = null
+    ): Bitmap? = null
 }
 
 data class PlayerRetryStatus(

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
+import com.eliteprime.app.ui.components.SilentCommentarySyncSurface
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -84,6 +85,7 @@ import com.eliteprime.app.data.local.entity.EPGProgram
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.domain.model.VideoFormat
 import com.eliteprime.app.player.PlaybackState
+import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerStats
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
@@ -1064,11 +1066,22 @@ fun TvLiveTvScreen(
                     }
 
                     Box(modifier = videoContainerModifier) {
+                        val preferTextureViewForSync by viewModel.liveAudioInjectorManager.preferTextureViewForSync.collectAsState()
                         PlayerRenderView(
                             playerEngine = viewModel.playerEngine,
                             globalPlayerState = null,
                             resizeMode = if (isFullScreen) resizeMode else PlayerSurfaceResizeMode.FIT,
+                            surfaceType = if (preferTextureViewForSync) {
+                                PlayerRenderSurfaceType.TEXTURE_VIEW
+                            } else {
+                                PlayerRenderSurfaceType.SURFACE_VIEW
+                            },
                             modifier = Modifier.fillMaxSize()
+                        )
+
+                        SilentCommentarySyncSurface(
+                            liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
+                            modifier = Modifier.align(Alignment.TopStart)
                         )
 
                         // Inline preview buffering indicator

@@ -71,6 +71,7 @@ fun MobileCatchUpScreen(
     onPlayCatchUp: (channelId: Long, title: String, primaryUrl: String, fromPortrait: Boolean, startEpochSec: Long, endEpochSec: Long, rawServerStart: String?) -> Unit,
     onNavigateToHome: () -> Unit = onBack,
     onNavigateToLiveTv: () -> Unit = {},
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
     onNavigateToSeries: () -> Unit = {},
     onNavigateToFavorites: () -> Unit = {},
@@ -166,6 +167,7 @@ fun MobileCatchUpScreen(
                 onPlayProgram = handleProgramClick,
                 onNavigateToHome = onNavigateToHome,
                 onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToRadar = onNavigateToRadar,
                 onNavigateToMovies = onNavigateToMovies,
                 onNavigateToSeries = onNavigateToSeries,
                 onNavigateToFavorites = onNavigateToFavorites,
@@ -542,6 +544,7 @@ private fun MobileLandscapeCatchUpContent(
     onPlayProgram: (CatchUpProgram) -> Unit,
     onNavigateToHome: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit,
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onNavigateToFavorites: () -> Unit,
@@ -561,6 +564,7 @@ private fun MobileLandscapeCatchUpContent(
                 when (tab) {
                     MobileNavTab.HOME -> onNavigateToHome()
                     MobileNavTab.LIVE -> onNavigateToLiveTv()
+                    MobileNavTab.RADAR -> onNavigateToRadar()
                     MobileNavTab.CATCH_UP -> {}
                     MobileNavTab.MOVIES -> onNavigateToMovies()
                     MobileNavTab.SERIES -> onNavigateToSeries()

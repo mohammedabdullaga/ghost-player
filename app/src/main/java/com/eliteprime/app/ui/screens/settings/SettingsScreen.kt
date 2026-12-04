@@ -948,6 +948,14 @@ private fun PlaybackSettingsContent(
                             )
 
                             SettingToggleItem(
+                                title = stringResource(R.string.settings_auto_skip_intro_next),
+                                subtitle = stringResource(R.string.settings_auto_skip_intro_next_subtitle),
+                                icon = Icons.Default.FastForward,
+                                checked = uiState.autoSkipIntroAndNext,
+                                onCheckedChange = { viewModel.setAutoSkipIntroAndNext(it) }
+                            )
+
+                            SettingToggleItem(
                                 title = stringResource(R.string.settings_zap_auto_revert),
                                 subtitle = stringResource(R.string.settings_zap_auto_revert_subtitle),
                                 icon = Icons.Default.Undo,

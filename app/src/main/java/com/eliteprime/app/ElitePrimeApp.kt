@@ -75,6 +75,18 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
             val isTv = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
             crashlytics.setCustomKey("is_tv", isTv)
             Log.i("ElitePrimeApp", "Firebase initialized successfully")
+
+            // Silent Anonymous Auth for Firestore trending_media increment rules
+            val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
+            if (auth.currentUser == null) {
+                auth.signInAnonymously()
+                    .addOnSuccessListener {
+                        Log.i("ElitePrimeApp", "Firebase Anonymous Auth signed in: ${it.user?.uid}")
+                    }
+                    .addOnFailureListener { e ->
+                        Log.w("ElitePrimeApp", "Firebase Anonymous Auth failed: ${e.message}")
+                    }
+            }
         } catch (e: Exception) {
             Log.e("ElitePrimeApp", "Firebase initialization failed: ${e.message}")
         }

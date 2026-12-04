@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,9 +49,12 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
+import com.eliteprime.app.ui.screens.radar.CompactRadarMatchCard
+import com.eliteprime.app.ui.screens.radar.MatchChannelsDialog
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.TvHomeScreen
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
@@ -167,6 +171,7 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
@@ -178,6 +183,8 @@ fun HomeScreen(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -186,6 +193,7 @@ fun HomeScreen(
     if (isTv) {
         TvHomeScreen(
             onNavigateToLive = onNavigateToLiveTv,
+            onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
             onNavigateToMovies = onNavigateToMovies,
             onNavigateToSeries = onNavigateToSeries,
@@ -198,6 +206,8 @@ fun HomeScreen(
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
             onResumeHistoryItem = onResumeHistoryItem,
+            onPlayMatchChannel = onPlayMatchChannel,
+            onSearchTeam = onSearchTeam,
             viewModel = viewModel
         )
     } else {
@@ -207,6 +217,7 @@ fun HomeScreen(
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToRadar = onNavigateToRadar,
                 onNavigateToMovies = onNavigateToMovies,
                 onNavigateToSeries = onNavigateToSeries,
                 onNavigateToTrending = onNavigateToTrending,
@@ -216,6 +227,8 @@ fun HomeScreen(
                 onSeriesClick = onSeriesClick,
                 onCategoryClick = onCategoryClick,
                 onResumeHistoryItem = onResumeHistoryItem,
+                onPlayMatchChannel = onPlayMatchChannel,
+                onSearchTeam = onSearchTeam,
                 viewModel = viewModel
             )
         } else {
@@ -223,6 +236,7 @@ fun HomeScreen(
                 onNavigateToSearch = onNavigateToSearch,
                 onNavigateToSettings = onNavigateToSettings,
                 onNavigateToLiveTv = onNavigateToLiveTv,
+                onNavigateToRadar = onNavigateToRadar,
                 onNavigateToCatchUp = onNavigateToCatchUp,
                 onNavigateToMovies = onNavigateToMovies,
                 onNavigateToSeries = onNavigateToSeries,
@@ -234,6 +248,8 @@ fun HomeScreen(
                 onSeriesClick = onSeriesClick,
                 onCategoryClick = onCategoryClick,
                 onResumeHistoryItem = onResumeHistoryItem,
+                onPlayMatchChannel = onPlayMatchChannel,
+                onSearchTeam = onSearchTeam,
                 viewModel = viewModel
             )
         }
@@ -245,6 +261,7 @@ private fun MobileHomeScreenContent(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToLiveTv: () -> Unit,
+    onNavigateToRadar: () -> Unit = {},
     onNavigateToCatchUp: () -> Unit = {},
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
@@ -256,6 +273,8 @@ private fun MobileHomeScreenContent(
     onSeriesClick: (Series) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
+    onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
+    onSearchTeam: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -279,6 +298,25 @@ private fun MobileHomeScreenContent(
 
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberLazyListState()
+
+    uiState.selectedMatch?.let { selectedMatch ->
+        MatchChannelsDialog(
+            match = selectedMatch,
+            isLoading = uiState.isLoadingMatchChannels,
+            channels = uiState.matchedMatchChannels,
+            isLoadingGoals = uiState.isLoadingMatchGoals,
+            goals = uiState.matchGoals,
+            onChannelClick = { matched ->
+                viewModel.dismissMatchChannelsDialog()
+                onPlayMatchChannel(matched)
+            },
+            onSearchTeam = { team ->
+                viewModel.dismissMatchChannelsDialog()
+                onSearchTeam(team)
+            },
+            onDismiss = { viewModel.dismissMatchChannelsDialog() }
+        )
+    }
 
     // --- MOBILE HERO POOL SELECTION & AUTO-SHUFFLE (STRICT: ONLY ITEMS WITH PLOT INFO) ---
     val eligibleHeroItems = remember(uiState.recentlyAdded, uiState.trendingMovies, uiState.continueWatching) {
@@ -332,6 +370,7 @@ private fun MobileHomeScreenContent(
                     when (tab) {
                         MobileNavTab.HOME -> {}
                         MobileNavTab.LIVE -> onNavigateToLiveTv()
+                        MobileNavTab.RADAR -> onNavigateToRadar()
                         MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
                         MobileNavTab.MOVIES -> onNavigateToMovies()
                         MobileNavTab.SERIES -> onNavigateToSeries()
@@ -490,6 +529,101 @@ private fun MobileHomeScreenContent(
         // 3. ROW SPACER
         item {
             Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // 3.2 TOP EUROPEAN CLUBS MATCHES (Today & Tomorrow)
+        if (uiState.topTeamMatches.isNotEmpty()) {
+            item(key = "home_top_matches_row") {
+                MobileSectionHeader(
+                    title = stringResource(R.string.home_top_matches_title),
+                    onClick = onNavigateToRadar
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        items(
+                            uiState.topTeamMatches,
+                            key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                        ) { match ->
+                            CompactRadarMatchCard(
+                                match = match,
+                                width = 232.dp,
+                                showLeagueLabel = true,
+                                onClick = { viewModel.onMatchClicked(match) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3.5 WEEKLY TRENDING ON APP SHELF (Movies & Series watched this week)
+        if (uiState.appTrendingItems.isNotEmpty()) {
+            item(key = "home_app_trending_row") {
+                MobileSectionHeader(title = stringResource(R.string.trending_row_home_title)) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        itemsIndexed(uiState.appTrendingItems, key = { idx, entry ->
+                            when (val media = entry.media) {
+                                is Movie -> "trend_m_${media.id}"
+                                is Series -> "trend_s_${media.id}"
+                                else -> "trend_$idx"
+                            }
+                        }) { _, entry ->
+                            val item = entry.media
+                            val title = when (item) {
+                                is Movie -> item.name
+                                is Series -> item.name
+                                else -> ""
+                            }
+                            val posterUrl = when (item) {
+                                is Movie -> item.streamIcon ?: item.backdropUrl
+                                is Series -> item.cover ?: item.backdropUrl
+                                else -> null
+                            }
+                            val rating = when (item) {
+                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                else -> null
+                            }
+                            val year = when (item) {
+                                is Movie -> item.releaseDate?.take(4)
+                                is Series -> item.releaseDate?.take(4)
+                                else -> null
+                            }
+                            val isFav = when (item) {
+                                is Movie -> item.isFavorite
+                                is Series -> item.isFavorite
+                                else -> false
+                            }
+
+                            MobilePosterCardWithTag(
+                                title = title,
+                                posterUrl = posterUrl,
+                                rating = rating,
+                                year = year,
+                                onClick = {
+                                    when (item) {
+                                        is Movie -> onMovieClick(item)
+                                        is Series -> onSeriesClick(item)
+                                    }
+                                },
+                                isFavorite = isFav,
+                                onToggleFavorite = {
+                                    when (item) {
+                                        is Movie -> viewModel.toggleFavorite(item)
+                                        is Series -> viewModel.toggleFavorite(item)
+                                    }
+                                },
+                                trendingViewsCount = entry.viewsCount
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // 4. RECENTLY ADDED SHELF WITH TITLE TAGS
@@ -805,7 +939,8 @@ fun MobilePosterCardWithTag(
     modifier: Modifier = Modifier,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    trendingViewsCount: Long? = null
 ) {
     val context = LocalContext.current
     val favAddedMsg = stringResource(R.string.fav_added)
@@ -891,6 +1026,26 @@ fun MobilePosterCardWithTag(
                             contentDescription = "Favorite",
                             tint = Color.White,
                             modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
+
+                // Trending Fire Counter Badge (Bottom-Start)
+                if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xDD1A1108),
+                        border = BorderStroke(1.dp, Color(0x88FF6D00)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(4.dp)
+                    ) {
+                        Text(
+                            text = "🔥 $trendingViewsCount",
+                            color = Color(0xFFFFCA28),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }

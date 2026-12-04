@@ -115,6 +115,8 @@ fun TvSearchScreen(
     onMovieClick: (Movie) -> Unit,
     onSeriesClick: (Series) -> Unit,
     onChannelClick: (LiveStream) -> Unit,
+    initialQuery: String? = null,
+    initialFilter: SearchResultFilter = SearchResultFilter.ALL,
     onNavigateToHome: () -> Unit = onBack,
     onNavigateToLive: () -> Unit = {},
     onNavigateToMovies: () -> Unit = {},
@@ -123,6 +125,9 @@ fun TvSearchScreen(
     onNavigateToSettings: () -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel()
 ) {
+    LaunchedEffect(initialQuery, initialFilter) {
+        viewModel.applyInitialSearch(initialQuery, initialFilter)
+    }
     val uiState by viewModel.uiState.collectAsState()
     val query by viewModel.query.collectAsState()
     val selectedFilter = uiState.activeFilter
