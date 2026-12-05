@@ -2,6 +2,7 @@ package com.eliteprime.app.ui.screens.player
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -228,6 +229,29 @@ fun PlayerScreen(
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             (activity as? MainActivity)?.updatePipState(false, 0, 0)
             viewModel.onPlayerScreenDisposed()
+        }
+    }
+
+    // Dynamically enable HDR window color mode ONLY while playing HDR10/HLG/Dolby Vision content,
+    // and always restore COLOR_MODE_DEFAULT when switching to SDR or leaving the player.
+    DisposableEffect(activity, stats.isHdr) {
+        val window = activity?.window
+        if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val targetColorMode = if (stats.isHdr) {
+                ActivityInfo.COLOR_MODE_HDR
+            } else {
+                ActivityInfo.COLOR_MODE_DEFAULT
+            }
+            if (window.colorMode != targetColorMode) {
+                runCatching { window.colorMode = targetColorMode }
+            }
+        }
+        onDispose {
+            if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (window.colorMode != ActivityInfo.COLOR_MODE_DEFAULT) {
+                    runCatching { window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT }
+                }
+            }
         }
     }
 

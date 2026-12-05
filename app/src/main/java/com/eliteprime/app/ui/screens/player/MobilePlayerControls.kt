@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.view.WindowManager
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -142,52 +143,87 @@ fun MobilePlayerControls(
             }
         }
 
+        // Never hold a stale window brightness override on Android TV, and restore system
+        // brightness cleanly whenever leaving the player on mobile.
+        DisposableEffect(activity, isTv) {
+            if (isTv) {
+                activity?.window?.let { window ->
+                    if (window.attributes.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                        val params = window.attributes
+                        params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        window.attributes = params
+                    }
+                }
+            }
+            onDispose {
+                activity?.window?.let { window ->
+                    if (window.attributes.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                        val params = window.attributes
+                        params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        window.attributes = params
+                    }
+                }
+            }
+        }
+
         Box(modifier = modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .pointerInput(onSeekBackward, contentType) {
-                            detectTapGestures(
-                                onTap = { onToggleVisibility() },
-                                onDoubleTap = { if (contentType != PlayerContentType.LIVE_TV) onSeekBackward() }
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures { change, dragAmount ->
-                                change.consume()
-                                val delta = -dragAmount / size.height.toFloat()
-                                volumeFraction = (volumeFraction + delta).coerceIn(0f, 1f)
-                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (volumeFraction * maxVolume).toInt(), 0)
-                                showVolumeIndicator = true
-                                onInteraction()
+            if (!isTv) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pointerInput(onSeekBackward, contentType) {
+                                detectTapGestures(
+                                    onTap = { onToggleVisibility() },
+                                    onDoubleTap = { if (contentType != PlayerContentType.LIVE_TV) onSeekBackward() }
+                                )
                             }
-                        }
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .pointerInput(onSeekForward, contentType) {
-                            detectTapGestures(
-                                onTap = { onToggleVisibility() },
-                                onDoubleTap = { if (contentType != PlayerContentType.LIVE_TV) onSeekForward() }
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures { change, dragAmount ->
-                                change.consume()
-                                val delta = -dragAmount / size.height.toFloat()
-                                brightnessFraction = (brightnessFraction + delta).coerceIn(0.02f, 1f)
-                                activity?.window?.let { window ->
-                                    val params = window.attributes
-                                    params.screenBrightness = brightnessFraction
-                                    window.attributes = params
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val delta = -dragAmount / size.height.toFloat()
+                                    volumeFraction = (volumeFraction + delta).coerceIn(0f, 1f)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (volumeFraction * maxVolume).toInt(), 0)
+                                    showVolumeIndicator = true
+                                    onInteraction()
                                 }
-                                showBrightnessIndicator = true
-                                onInteraction()
                             }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pointerInput(onSeekForward, contentType) {
+                                detectTapGestures(
+                                    onTap = { onToggleVisibility() },
+                                    onDoubleTap = { if (contentType != PlayerContentType.LIVE_TV) onSeekForward() }
+                                )
+                            }
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val delta = -dragAmount / size.height.toFloat()
+                                    brightnessFraction = (brightnessFraction + delta).coerceIn(0.02f, 1f)
+                                    activity?.window?.let { window ->
+                                        val params = window.attributes
+                                        params.screenBrightness = brightnessFraction
+                                        window.attributes = params
+                                    }
+                                    showBrightnessIndicator = true
+                                    onInteraction()
+                                }
+                            }
+                    )
+                }
+            } else {
+                // On Android TV, allow simple pointer/air-mouse tap to toggle controls
+                // without ever attaching brightness/volume drag gestures.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { onToggleVisibility() })
                         }
                 )
             }

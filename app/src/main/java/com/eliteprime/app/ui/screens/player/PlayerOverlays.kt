@@ -75,6 +75,7 @@ fun DiagnosticsOverlay(
             HorizontalDivider(color = Color(0x2600E5FF), modifier = Modifier.padding(vertical = 2.dp))
             
             DiagnosticRow(stringResource(R.string.diag_resolution), "${stats.width}x${stats.height}")
+            DiagnosticRow("Color / HDR", stats.colorTransfer)
             DiagnosticRow(stringResource(R.string.diag_video_codec), stats.videoCodec)
             DiagnosticRow(stringResource(R.string.diag_audio_codec), stats.audioCodec)
             DiagnosticRow(stringResource(R.string.diag_bitrate), "${stats.videoBitrate / 1000} kbps")

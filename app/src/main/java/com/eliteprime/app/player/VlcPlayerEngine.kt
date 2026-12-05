@@ -160,7 +160,6 @@ class VlcPlayerEngine @Inject constructor(
                 "--clock-synchro=0",
                 "--drop-late-frames",
                 "--skip-frames",
-                "--avcodec-skiploopfilter=4",
                 "--avcodec-threads=4",
                 "--no-osd"
             )

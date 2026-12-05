@@ -125,7 +125,9 @@ data class PlayerStats(
     val droppedFrames: Int = 0,
     val width: Int = 0,
     val height: Int = 0,
-    val bufferedDurationMs: Long = 0
+    val bufferedDurationMs: Long = 0,
+    val isHdr: Boolean = false,
+    val colorTransfer: String = "SDR"
 )
 
 sealed class PlayerError(val message: String) {

@@ -433,7 +433,9 @@ class Media3PlayerEngine @Inject constructor(
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setPreferredAudioLanguages("ara", "ar", "eng", "en")
                     .setPreferredTextLanguages("ara", "ar", "eng", "en")
-                    .setViewportSizeToPhysicalDisplaySize(context, true)
+                    // Do NOT clamp to UI viewport size: many Android TV boxes run their UI at 720p/1080p
+                    // while outputting 1080p/4K over HDMI. Hardware decoder capabilities still gate selection.
+                    .clearViewportSizeConstraints()
                     .build()
                 
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
@@ -499,6 +501,12 @@ class Media3PlayerEngine @Inject constructor(
         activeStreamInfo = streamInfo
         _duration.value = 0L
         _videoFormat.value = VideoFormat(0, 0, 0f, 0)
+        _playerStats.value = _playerStats.value.copy(
+            videoDecoderName = "Unknown",
+            droppedFrames = 0,
+            isHdr = false,
+            colorTransfer = "SDR"
+        )
         val plan = buildPlaybackPreparationPlan(streamInfo) { _playbackState.value == PlaybackState.READY }
         activeStreamType = plan.resolvedStreamType
         
@@ -777,12 +785,15 @@ class Media3PlayerEngine @Inject constructor(
                         f?.bitrate?.takeIf { it > 0 } ?: 0, 
                         f?.sampleMimeType
                     )
+                    val (isHdr, colorTransferLabel) = resolveHdrInfo(f)
                     _videoFormat.value = domainF
                     _playerStats.value = _playerStats.value.copy(
                         width = domainF.width, 
                         height = domainF.height, 
                         videoCodec = domainF.codec ?: "",
-                        videoBitrate = if (domainF.bitrate > 0) domainF.bitrate else _playerStats.value.videoBitrate
+                        videoBitrate = if (domainF.bitrate > 0) domainF.bitrate else _playerStats.value.videoBitrate,
+                        isHdr = isHdr,
+                        colorTransfer = colorTransferLabel
                     )
                     
                     globalPlayerState.updateSurfaceTypeForResolution(domainF.width, domainF.height)
@@ -989,7 +1000,54 @@ class Media3PlayerEngine @Inject constructor(
         }
     }
 
+    private fun resolveHdrInfo(format: Format?): Pair<Boolean, String> {
+        if (format == null) return false to "SDR"
+        val isDolbyVision = format.sampleMimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)
+        val colorInfo = format.colorInfo
+        val isTransferHdr = ColorInfo.isTransferHdr(colorInfo)
+        val label = when {
+            isDolbyVision -> "Dolby Vision"
+            colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10 (PQ)"
+            colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HDR (HLG)"
+            isTransferHdr -> "HDR"
+            else -> "SDR"
+        }
+        return (isDolbyVision || isTransferHdr) to label
+    }
+
     private inner class AnalyticsListenerImpl : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            Log.i(TAG, "Video decoder initialized: $decoderName (${initializationDurationMs}ms)")
+            _playerStats.value = _playerStats.value.copy(videoDecoderName = decoderName)
+        }
+
+        override fun onAudioDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            Log.i(TAG, "Audio decoder initialized: $decoderName (${initializationDurationMs}ms)")
+            _playerStats.value = _playerStats.value.copy(audioDecoderName = decoderName)
+        }
+
+        override fun onDroppedVideoFrames(
+            eventTime: AnalyticsListener.EventTime,
+            droppedFrames: Int,
+            elapsedMs: Long
+        ) {
+            if (droppedFrames > 0) {
+                _playerStats.value = _playerStats.value.copy(
+                    droppedFrames = _playerStats.value.droppedFrames + droppedFrames
+                )
+            }
+        }
+
         override fun onVideoInputFormatChanged(
             eventTime: AnalyticsListener.EventTime,
             format: Format,
@@ -1000,7 +1058,8 @@ class Media3PlayerEngine @Inject constructor(
             val br = if (format.bitrate > 0) format.bitrate else if (format.peakBitrate > 0) format.peakBitrate else current.bitrate
             val w = if (format.width > 0) format.width else current.width
             val h = if (format.height > 0) format.height else current.height
-            Log.d(TAG, "Format changed: ${w}x${h} @ $fps fps, bitrate=$br")
+            val (isHdr, colorTransferLabel) = resolveHdrInfo(format)
+            Log.d(TAG, "Format changed: ${w}x${h} @ $fps fps, bitrate=$br, color=$colorTransferLabel")
             _videoFormat.value = VideoFormat(
                 width = w,
                 height = h,
@@ -1012,7 +1071,9 @@ class Media3PlayerEngine @Inject constructor(
                 width = w,
                 height = h,
                 videoCodec = format.sampleMimeType ?: _playerStats.value.videoCodec,
-                videoBitrate = if (br > 0) br else _playerStats.value.videoBitrate
+                videoBitrate = if (br > 0) br else _playerStats.value.videoBitrate,
+                isHdr = isHdr,
+                colorTransfer = colorTransferLabel
             )
         }
 
