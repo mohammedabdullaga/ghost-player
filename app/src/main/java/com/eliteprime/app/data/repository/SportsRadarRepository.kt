@@ -26,7 +26,6 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -72,7 +71,7 @@ class SportsRadarRepository @Inject constructor(
         private const val PREFS_NAME = "sports_radar_fallback_cache"
         private const val KEY_DATE_RANGE = "cached_date_range_utc"
         private const val KEY_UPDATED_AT = "cached_updated_at_ms"
-        private const val KEY_MATCHES_JSON = "cached_matches_json"
+        private const val KEY_MATCHES_JSON = "cached_matches_json_v2"
         private const val KEY_PROVIDER = "cached_provider"
         private const val ESPN_EVENT_ID_PREFIX = "espn_"
 
@@ -1474,8 +1473,16 @@ class SportsRadarRepository @Inject constructor(
 
         val json = prefs.getString(KEY_MATCHES_JSON, null) ?: return null
         return try {
-            val type = object : TypeToken<List<RadarMatch>>() {}.type
-            val matches: List<RadarMatch> = cacheGson.fromJson(json, type) ?: emptyList()
+            // Deserialize via concrete Array class instead of TypeToken<List<...>> so R8
+            // generic erasure can never yield LinkedTreeMap instances at runtime.
+            val rawArray: Array<RadarMatch>? = cacheGson.fromJson(json, Array<RadarMatch>::class.java)
+            val matches: List<RadarMatch> = rawArray
+                ?.filter { match ->
+                    !match.idEvent.isNullOrBlank() &&
+                        !match.homeTeam.isNullOrBlank() &&
+                        !match.awayTeam.isNullOrBlank()
+                }
+                .orEmpty()
             if (matches.isEmpty()) return null
             SportsRadarResult(
                 dateUtc = rangeKey,

@@ -21,7 +21,6 @@ import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.Box
 import io.objectbox.BoxStore
@@ -393,18 +392,23 @@ class DashboardViewModel @Inject constructor(
 
                 // Move CPU intensive Gson parsing to Default dispatcher
                 val (tMovies, tSeries) = withContext(Dispatchers.Default) {
-                    val typeInt = object : TypeToken<List<Int>>() {}.type
-                    val typeStr = object : TypeToken<List<String>>() {}.type
-
                     val moviesList = cachedMovies.map { cache ->
-                        val gIds: List<Int> = gson.fromJson(cache.genreIdsJson, typeInt) ?: emptyList()
-                        val gNames: List<String> = gson.fromJson(cache.genreNamesJson, typeStr) ?: emptyList()
+                        val gIds: List<Int> = runCatching {
+                            gson.fromJson(cache.genreIdsJson, Array<Int>::class.java)?.toList()
+                        }.getOrNull().orEmpty()
+                        val gNames: List<String> = runCatching {
+                            gson.fromJson(cache.genreNamesJson, Array<String>::class.java)?.toList()
+                        }.getOrNull().orEmpty()
                         val matched: Movie? = localMovieMap[cache.title.lowercase()]
                         TrendingItem<Movie>(cache.tmdbId, cache.title, cache.overview, cache.posterUrl, cache.backdropUrl, cache.releaseDate, cache.voteAverage, gIds, gNames, matched)
                     }
                     val seriesList = cachedSeries.map { cache ->
-                        val gIds: List<Int> = gson.fromJson(cache.genreIdsJson, typeInt) ?: emptyList()
-                        val gNames: List<String> = gson.fromJson(cache.genreNamesJson, typeStr) ?: emptyList()
+                        val gIds: List<Int> = runCatching {
+                            gson.fromJson(cache.genreIdsJson, Array<Int>::class.java)?.toList()
+                        }.getOrNull().orEmpty()
+                        val gNames: List<String> = runCatching {
+                            gson.fromJson(cache.genreNamesJson, Array<String>::class.java)?.toList()
+                        }.getOrNull().orEmpty()
                         val matched: Series? = localSeriesMap[cache.title.lowercase()]
                         TrendingItem<Series>(cache.tmdbId, cache.title, cache.overview, cache.posterUrl, cache.backdropUrl, cache.releaseDate, cache.voteAverage, gIds, gNames, matched)
                     }

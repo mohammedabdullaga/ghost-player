@@ -59,11 +59,16 @@
 # 5. Serialization, Network DTOs & Data Models
 # -------------------------------------------------------------------------
 -keep class com.google.gson.** { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
 -dontwarn com.google.gson.**
 
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }
+
+# Keep all Data models (SportsRadar, Trending, CatchUp, Commentary) serialized via Gson/disk cache
+-keep class com.eliteprime.app.data.model.** { *; }
+-keepclassmembers class com.eliteprime.app.data.model.** { *; }
 
 # Keep all Remote API models, responses, and DTOs
 -keep class com.eliteprime.app.data.remote.** { *; }
@@ -117,10 +122,13 @@
 }
 
 # -------------------------------------------------------------------------
-# 7. Firebase Services
+# 7. Firebase & ML Kit Services
 # -------------------------------------------------------------------------
 -keep class com.google.firebase.** { *; }
 -keepclassmembers class com.google.firebase.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
 
 # -------------------------------------------------------------------------
 # 8. Jetpack Compose UI Node, Graphics Layer & View Interop Protection
