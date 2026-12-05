@@ -8,9 +8,12 @@ import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.eliteprime.app.util.SearchTextNormalizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
+import io.objectbox.Property
+import io.objectbox.query.QueryCondition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,13 +89,33 @@ class SearchViewModel @Inject constructor(
             if (debounce) delay(300) // Debounce search
             _uiState.value = _uiState.value.copy(isLoading = true)
             
-            // Perform search in background
-            val results = withContext(Dispatchers.Default) {
-                val preparedQuery = SearchTextNormalizer.prepareQuery(trimmed)
-                val live = performIntelligentSearch(LiveStream::class.java, preparedQuery)
-                val movies = performIntelligentSearch(Movie::class.java, preparedQuery)
-                val series = performIntelligentSearch(Series::class.java, preparedQuery)
-                Triple(live, movies, series)
+            // Perform native ObjectBox C++ search on IO dispatcher (avoids loading full catalog into RAM)
+            val results = withContext(Dispatchers.IO) {
+                try {
+                    val preparedQuery = SearchTextNormalizer.prepareQuery(trimmed)
+                    ensureActive()
+                    val live = performIntelligentSearch(
+                        entityClass = LiveStream::class.java,
+                        nameProperty = LiveStream_.name,
+                        preparedQuery = preparedQuery,
+                        baseCondition = LiveStream_.isHidden.equal(false)
+                    )
+                    ensureActive()
+                    val movies = performIntelligentSearch(
+                        entityClass = Movie::class.java,
+                        nameProperty = Movie_.name,
+                        preparedQuery = preparedQuery
+                    )
+                    ensureActive()
+                    val series = performIntelligentSearch(
+                        entityClass = Series::class.java,
+                        nameProperty = Series_.name,
+                        preparedQuery = preparedQuery
+                    )
+                    Triple(live, movies, series)
+                } finally {
+                    runCatching { boxStore.closeThreadResources() }
+                }
             }
 
             _uiState.value = SearchUiState(
@@ -108,18 +131,28 @@ class SearchViewModel @Inject constructor(
 
     private fun <T> performIntelligentSearch(
         entityClass: Class<T>,
-        preparedQuery: SearchTextNormalizer.PreparedQuery
+        nameProperty: Property<T>,
+        preparedQuery: SearchTextNormalizer.PreparedQuery,
+        baseCondition: QueryCondition<T>? = null
     ): List<T> {
         if (preparedQuery.isEmpty) return emptyList()
+        val nameCondition = SearchTextNormalizer.buildObjectBoxNameCondition(nameProperty, preparedQuery)
+            ?: return emptyList()
+        val finalCondition = if (baseCondition != null) baseCondition.and(nameCondition) else nameCondition
+
         val box = boxStore.boxFor(entityClass)
         val hideNonAr = preferenceRepository.hideNonArContent.value
 
-        val allEntities = runCatching { box.all }.getOrDefault(emptyList())
+        // 1. Native C++ multi-variant query capped to 500 entities (fast & zero GC thrashing on TV)
+        val candidates = runCatching {
+            box.query(finalCondition)
+                .build()
+                .use { it.find(0, 500) }
+        }.getOrDefault(emptyList())
 
-        // Fast Arabic/Latin-normalized filter first, then relevance-score only matched entries
-        return allEntities.asSequence()
+        // 2. Refine with full Arabic/Latin normalization and relevance-rank matched entries
+        return candidates.asSequence()
             .filter { entity ->
-                if (entity is LiveStream && entity.isHidden) return@filter false
                 val originalName = getEntityName(entity)
                 shouldShowByContentFilter(originalName, hideNonAr) &&
                     SearchTextNormalizer.matchesQuery(originalName, preparedQuery)
@@ -135,7 +168,6 @@ class SearchViewModel @Inject constructor(
                     .thenBy { it.third } // Prefer shorter cleaned title matches
                     .thenBy { getEntityName(it.first) }
             )
-            .take(500)
             .map { it.first }
             .toList()
     }

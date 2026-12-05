@@ -233,15 +233,17 @@ class SeriesViewModel @Inject constructor(
 
         val rawList = if (query.isNotBlank()) {
             val preparedQuery = SearchTextNormalizer.prepareQuery(query)
-            if (preparedQuery.isEmpty) {
+            val nameCondition = SearchTextNormalizer.buildObjectBoxNameCondition(Series_.name, preparedQuery)
+            if (nameCondition == null) {
                 emptyList()
             } else {
                 val applyArFilter = hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_CONTINUE
+                val searchFetchLimit = maxOf(fetchLimit, 200L)
                 runCatching {
-                    seriesBox.query()
+                    seriesBox.query(nameCondition)
                         .order(Series_.order)
                         .build()
-                        .use { it.find() }
+                        .use { it.find(0, searchFetchLimit) }
                         .asSequence()
                         .filter {
                             (!applyArFilter || shouldShowByContentFilter(it.name, true)) &&

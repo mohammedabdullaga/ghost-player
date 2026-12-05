@@ -281,38 +281,32 @@ class LiveViewModel @Inject constructor(
         try {
             val rawChannels = if (query.isNotBlank()) {
                 val preparedQuery = SearchTextNormalizer.prepareQuery(query)
-                if (preparedQuery.isEmpty) {
+                val nameCond = SearchTextNormalizer.buildObjectBoxNameCondition(LiveStream_.name, preparedQuery)
+                if (nameCond == null) {
                     emptyList()
                 } else {
+                    val visibleAndName = LiveStream_.isHidden.equal(false).and(nameCond)
                     runCatching {
                         if (scope == LiveSearchScope.ALL_CHANNELS) {
-                            liveBox.query()
-                                .equal(LiveStream_.isHidden, false)
+                            liveBox.query(visibleAndName)
                                 .order(LiveStream_.order)
                                 .build()
-                                .use { it.find() }
+                                .use { it.find(0, 500) }
                                 .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
                         } else {
                             when (currentId) {
                                 CAT_ID_FAVORITES -> {
-                                    liveBox.query()
-                                        .equal(LiveStream_.isHidden, false)
-                                        .equal(LiveStream_.isFavorite, true)
+                                    liveBox.query(visibleAndName.and(LiveStream_.isFavorite.equal(true)))
                                         .order(LiveStream_.order)
                                         .build().use { it.find() }
                                         .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
                                 }
                                 CAT_ID_RECENT -> {
-                                    liveBox.query()
-                                        .equal(LiveStream_.isHidden, false)
-                                        .greater(LiveStream_.lastWatchedAt, 0L)
+                                    liveBox.query(visibleAndName.and(LiveStream_.lastWatchedAt.greater(0L)))
                                         .orderDesc(LiveStream_.lastWatchedAt)
                                         .build()
-                                        .use { it.find() }
-                                        .asSequence()
+                                        .use { it.find(0, 100) }
                                         .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
-                                        .take(100)
-                                        .toList()
                                 }
                                 else -> {
                                     if (currentId >= 1000000) {
@@ -325,9 +319,14 @@ class LiveViewModel @Inject constructor(
                                         liveBox.get(streamIds).filterNotNull()
                                             .filter { !it.isHidden && SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }
                                     } else {
-                                        liveBox.query()
-                                            .equal(LiveStream_.isHidden, false)
-                                            .equal(LiveStream_.remoteCategoryId, currentSelected.categoryId, StringOrder.CASE_INSENSITIVE)
+                                        liveBox.query(
+                                            visibleAndName.and(
+                                                LiveStream_.remoteCategoryId.equal(
+                                                    currentSelected.categoryId,
+                                                    StringOrder.CASE_INSENSITIVE
+                                                )
+                                            )
+                                        )
                                             .order(LiveStream_.order)
                                             .build().use { it.find() }
                                             .filter { SearchTextNormalizer.matchesQuery(it.name, preparedQuery) }

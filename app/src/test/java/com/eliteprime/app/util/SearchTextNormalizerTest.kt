@@ -53,4 +53,38 @@ class SearchTextNormalizerTest {
         assertTrue(directStartScore > mixedTitleScore)
         assertTrue(mixedTitleScore >= 75)
     }
+
+    @Test
+    fun `expandTokenForDbQuery generates Arabic hamza teh marbuta alef maqsura digit and Turkish variants within budget`() {
+        val ardVariants = SearchTextNormalizer.expandTokenForDbQuery("الارض")
+        assertTrue(ardVariants.size in 1..12)
+        assertTrue(ardVariants.containsAll(listOf("الارض", "الأرض", "الإرض", "الآرض")))
+
+        val tayebaVariants = SearchTextNormalizer.expandTokenForDbQuery("الطيبه")
+        assertTrue(tayebaVariants.size in 1..12)
+        assertTrue(tayebaVariants.containsAll(listOf("الطيبه", "الطيبة")))
+
+        val laylaVariants = SearchTextNormalizer.expandTokenForDbQuery("ليلي")
+        assertTrue(laylaVariants.size in 1..12)
+        assertTrue(laylaVariants.containsAll(listOf("ليلي", "ليلى")))
+
+        val digitVariants = SearchTextNormalizer.expandTokenForDbQuery("3")
+        assertEquals(listOf("3", "٣"), digitVariants)
+
+        val yeraltiVariants = SearchTextNormalizer.expandTokenForDbQuery("yeralti")
+        assertTrue(yeraltiVariants.containsAll(listOf("yeralti", "yeraltı")))
+
+        val cukurVariants = SearchTextNormalizer.expandTokenForDbQuery("cukur")
+        assertTrue(cukurVariants.containsAll(listOf("cukur", "çukur")))
+    }
+
+    @Test
+    fun `expandTokenForDbQuery picks bounded anchor substring for long multi-variant Arabic words`() {
+        val variants = SearchTextNormalizer.expandTokenForDbQuery("الاستثنائيه")
+        assertTrue("Expected variants within budget 1..8, got ${variants.size}", variants.size in 1..8)
+        assertTrue(
+            "Expected at least one anchor variant to match 'الاستثنائية', got $variants",
+            variants.any { "الاستثنائية".contains(it) }
+        )
+    }
 }

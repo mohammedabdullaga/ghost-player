@@ -1,5 +1,8 @@
 package com.eliteprime.app.util
 
+import io.objectbox.Property
+import io.objectbox.query.QueryBuilder.StringOrder
+import io.objectbox.query.QueryCondition
 import java.text.Normalizer
 import java.util.Locale
 
@@ -193,6 +196,198 @@ object SearchTextNormalizer {
             return 10
         }
         return 0
+    }
+
+    /**
+     * Expands a single normalized search token into a compact set (<= [maxVariants]) of
+     * orthographic variants suitable for an ObjectBox C++ `contains(...).or(...)` query.
+     *
+     * Examples:
+     *  - `"الارض"` -> `["الارض", "الأرض", "الإرض", "الآرض"]`
+     *  - `"الطيبه"` -> `["الطيبه", "الطيبة"]`
+     *  - `"ليلي"` -> `["ليلي", "ليلى", "ليلئ"]`
+     *  - `"3"` -> `["3", "٣"]`
+     *  - `"yeralti"` -> `["yeralti", "yeraltı"]`
+     *
+     * When a long Arabic word would exceed [maxVariants], automatically selects the longest
+     * contiguous anchor substring within the budget so ObjectBox C++ pre-filtering stays
+     * fast and memory-free while in-memory [matchesQuery] verifies the full token.
+     */
+    fun expandTokenForDbQuery(token: String, maxVariants: Int = 12): List<String> {
+        if (token.isEmpty()) return emptyList()
+
+        // Pure short digit token: match both ASCII ("3") and Arabic-Indic ("٣")
+        if (token.length <= 4 && token.all { it in '0'..'9' }) {
+            val arabicDigits = buildString(token.length) {
+                for (ch in token) append(('٠'.code + (ch.code - '0'.code)).toChar())
+            }
+            return listOf(token, arabicDigits)
+        }
+
+        val hasArabic = token.any { it in '\u0600'..'\u06FF' }
+        if (!hasArabic) {
+            val out = LinkedHashSet<String>(3)
+            out.add(token)
+            if (token.length >= 4) {
+                if (token.endsWith('i')) out.add(token.dropLast(1) + 'ı')
+                if (token.startsWith('c')) out.add('ç' + token.substring(1))
+                if (token.startsWith('s')) out.add('ş' + token.substring(1))
+            }
+            return out.toList()
+        }
+
+        val fullExpanded = expandArabicWordWithinBudget(token, isFullWord = true, maxVariants = maxVariants)
+        if (fullExpanded != null) return fullExpanded
+
+        // Fallback for words with many variable Arabic letters: pick the longest contiguous
+        // anchor substring whose variant count fits in <= 8 C++ OR clauses.
+        val anchorBudget = minOf(8, maxVariants)
+        var bestAnchor: List<String>? = null
+        var bestLen = 0
+        var bestVariantCount = Int.MAX_VALUE
+        for (start in token.indices) {
+            for (end in token.length downTo start + 2) {
+                val len = end - start
+                if (len < bestLen) break
+                val sub = token.substring(start, end)
+                if (sub == "ال") continue
+                val expanded = expandArabicWordWithinBudget(
+                    word = sub,
+                    isFullWord = (start == 0 && end == token.length),
+                    maxVariants = anchorBudget,
+                    keepWordEndFlag = (end == token.length),
+                    keepLeadingAlFlag = (start == 0)
+                )
+                if (expanded != null &&
+                    (len > bestLen || (len == bestLen && expanded.size < bestVariantCount))
+                ) {
+                    bestLen = len
+                    bestVariantCount = expanded.size
+                    bestAnchor = expanded
+                }
+            }
+        }
+        return bestAnchor ?: listOf(token)
+    }
+
+    private fun expandArabicWordWithinBudget(
+        word: String,
+        isFullWord: Boolean,
+        maxVariants: Int,
+        keepWordEndFlag: Boolean = isFullWord,
+        keepLeadingAlFlag: Boolean = isFullWord
+    ): List<String>? {
+        val len = word.length
+        if (len == 0) return emptyList()
+
+        // First pass: estimate product without 'و' -> 'ؤ'
+        val options = Array(len) { idx ->
+            val ch = word[idx]
+            when {
+                ch == 'ا' -> {
+                    if (keepLeadingAlFlag && idx == 0 && len >= 4 && word[1] == 'ل') {
+                        charArrayOf('ا')
+                    } else {
+                        charArrayOf('ا', 'أ', 'إ', 'آ')
+                    }
+                }
+                ch == 'ه' && keepWordEndFlag && idx == len - 1 && len >= 2 -> charArrayOf('ه', 'ة')
+                ch == 'ي' -> {
+                    if (keepWordEndFlag && idx == len - 1 && len >= 2) charArrayOf('ي', 'ى', 'ئ')
+                    else charArrayOf('ي', 'ئ')
+                }
+                else -> charArrayOf(ch)
+            }
+        }
+
+        var product = 1
+        for (arr in options) {
+            product *= arr.size
+            if (product > maxVariants) return null
+        }
+
+        // Opportunistically expand 'و' -> 'ؤ' if budget allows
+        for (idx in 0 until len) {
+            if (word[idx] == 'و' && product * 2 <= maxVariants) {
+                options[idx] = charArrayOf('و', 'ؤ')
+                product *= 2
+            }
+        }
+
+        var results = ArrayList<StringBuilder>(product).apply { add(StringBuilder(len)) }
+        for (arr in options) {
+            if (arr.size == 1) {
+                val c = arr[0]
+                for (sb in results) sb.append(c)
+            } else {
+                val next = ArrayList<StringBuilder>(results.size * arr.size)
+                for (sb in results) {
+                    for (c in arr) {
+                        next.add(StringBuilder(sb).append(c))
+                    }
+                }
+                results = next
+            }
+        }
+        return results.map { it.toString() }
+    }
+
+    private val ARABIC_COMPOUND_PREFIXES = listOf("ابو", "عبد", "بنت", "ابن")
+
+    /**
+     * Builds a native ObjectBox C++ [QueryCondition] matching [preparedQuery] across Arabic
+     * orthographic variants, Arabic-Indic digits, and multi-word tokens without loading the
+     * entire table into Java heap.
+     */
+    fun <T> buildObjectBoxNameCondition(
+        nameProperty: Property<T>,
+        preparedQuery: PreparedQuery
+    ): QueryCondition<T>? {
+        if (preparedQuery.isEmpty) return null
+
+        fun buildTokensAndCondition(tokens: List<String>): QueryCondition<T>? {
+            var combined: QueryCondition<T>? = null
+            for (token in tokens.take(6)) {
+                val variants = expandTokenForDbQuery(token)
+                var tokenCond: QueryCondition<T>? = null
+                for (variant in variants) {
+                    val c = nameProperty.contains(variant, StringOrder.CASE_INSENSITIVE)
+                    tokenCond = if (tokenCond == null) c else tokenCond.or(c)
+                }
+                if (tokenCond != null) {
+                    combined = if (combined == null) tokenCond else combined.and(tokenCond)
+                }
+            }
+            return combined
+        }
+
+        var rootCondition = buildTokensAndCondition(preparedQuery.tokens) ?: return null
+
+        // Single-word compound Arabic queries (e.g. "ابوجبل" -> also match "أبو جبل")
+        if (preparedQuery.tokens.size == 1) {
+            val single = preparedQuery.tokens[0]
+            if (single.length >= 5 && single.any { it in '\u0600'..'\u06FF' }) {
+                val matchedPrefix = ARABIC_COMPOUND_PREFIXES.firstOrNull {
+                    single.startsWith(it) && single.length - it.length >= 2
+                }
+                if (matchedPrefix != null) {
+                    val rest = single.substring(matchedPrefix.length)
+                    buildTokensAndCondition(listOf(matchedPrefix, rest))?.let { splitCond ->
+                        rootCondition = rootCondition.or(splitCond)
+                    }
+                }
+            }
+            // If user typed raw accented Latin text (e.g. "Café", "Çukur"), also check raw form
+            if (preparedQuery.rawTrimmed.isNotEmpty() &&
+                !preparedQuery.rawTrimmed.equals(single, ignoreCase = true)
+            ) {
+                rootCondition = rootCondition.or(
+                    nameProperty.contains(preparedQuery.rawTrimmed, StringOrder.CASE_INSENSITIVE)
+                )
+            }
+        }
+
+        return rootCondition
     }
 
     private fun containsIgnoringSpaces(haystack: String, needleNoSpaces: String): Boolean {
