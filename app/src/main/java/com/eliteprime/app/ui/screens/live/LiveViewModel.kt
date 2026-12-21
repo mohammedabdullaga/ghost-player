@@ -134,10 +134,14 @@ class LiveViewModel @Inject constructor(
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
                 _channelRefreshTrigger.tryEmit(Unit)
-                onComplete(true)
+                withContext(Dispatchers.Main) {
+                    onComplete(true)
+                }
             } catch (e: Exception) {
                 Log.e("LiveViewModel", "Sync failed", e)
-                onComplete(false)
+                withContext(Dispatchers.Main) {
+                    onComplete(false)
+                }
             } finally {
                 _isSyncing.value = false
             }

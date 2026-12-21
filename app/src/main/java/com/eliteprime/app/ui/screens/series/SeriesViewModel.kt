@@ -9,6 +9,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.SeriesBrandRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
@@ -29,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class SeriesCategoryRow(
@@ -47,7 +49,8 @@ class SeriesViewModel @Inject constructor(
     private val savedHandle: SavedStateHandle,
     private val xtreamRepository: XtreamRepository,
     private val preferenceRepository: PreferenceRepository,
-    private val trendingMediaRepository: TrendingMediaRepository
+    private val trendingMediaRepository: TrendingMediaRepository,
+    private val seriesBrandRepository: SeriesBrandRepository
 ) : AndroidViewModel(application) {
 
     private val _isSyncing = MutableStateFlow(false)
@@ -61,10 +64,15 @@ class SeriesViewModel @Inject constructor(
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
                 loadTrendingSeries(forceRefresh = true)
-                onComplete(true)
+                loadSeriesBrandCounts()
+                withContext(Dispatchers.Main) {
+                    onComplete(true)
+                }
             } catch (e: Exception) {
                 Log.e("SeriesVM", "Sync failed", e)
-                onComplete(false)
+                withContext(Dispatchers.Main) {
+                    onComplete(false)
+                }
             } finally {
                 _isSyncing.value = false
             }
@@ -100,6 +108,20 @@ class SeriesViewModel @Inject constructor(
     private val _lastFocusedItemId = MutableStateFlow<Long?>(savedHandle["focusItem"])
     val lastFocusedItemId: StateFlow<Long?> = _lastFocusedItemId.asStateFlow()
 
+    // Pending Series Brand ID to restore TV D-pad focus onto when returning from BrandSeriesScreen
+    private val _pendingReturnBrandId = MutableStateFlow<String?>(savedHandle["returnSeriesBrandId"])
+    val pendingReturnBrandId: StateFlow<String?> = _pendingReturnBrandId.asStateFlow()
+
+    fun recordSelectedBrand(brandId: String) {
+        _pendingReturnBrandId.value = brandId
+        savedHandle["returnSeriesBrandId"] = brandId
+    }
+
+    fun clearPendingReturnBrand() {
+        _pendingReturnBrandId.value = null
+        savedHandle["returnSeriesBrandId"] = null
+    }
+
     private val _recentlyAddedSeries = MutableStateFlow<List<Series>>(emptyList())
     val recentlyAddedSeries: StateFlow<List<Series>> = _recentlyAddedSeries.asStateFlow()
 
@@ -118,13 +140,20 @@ class SeriesViewModel @Inject constructor(
     private val _trendingOnAppSeries = MutableStateFlow<List<LocalTrendingMedia<Series>>>(emptyList())
     val trendingOnAppSeries: StateFlow<List<LocalTrendingMedia<Series>>> = _trendingOnAppSeries.asStateFlow()
 
+    private val _seriesBrandCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val seriesBrandCounts: StateFlow<Map<String, Int>> = _seriesBrandCounts.asStateFlow()
+
     private var shelvesJob: Job? = null
     private var trendingSeriesJob: Job? = null
+    private var recentArtworkJob: Job? = null
+    private var seriesBrandCountsJob: Job? = null
 
     init {
         loadSeriesShelves()
         loadTrendingSeries()
+        loadSeriesBrandCounts()
         observeCategoryChanges()
+        observeSeriesUpdates()
         observeSeriesHistory()
 
         preferenceRepository.hideNonArContent
@@ -154,6 +183,62 @@ class SeriesViewModel @Inject constructor(
         }
     }
 
+    fun loadSeriesBrandCounts() {
+        seriesBrandCountsJob?.cancel()
+        seriesBrandCountsJob = viewModelScope.launch(Dispatchers.IO) {
+            _seriesBrandCounts.value = seriesBrandRepository.getBrandSeriesCounts()
+        }
+    }
+
+    private fun enrichRecentSeriesArtwork(recent: List<Series>) {
+        recentArtworkJob?.cancel()
+        if (recent.isEmpty()) return
+        recentArtworkJob = viewModelScope.launch(Dispatchers.IO) {
+            xtreamRepository.enrichRecentSeriesArtwork(recent) { updated ->
+                _recentlyAddedSeries.update { currentList ->
+                    currentList.map { if (it.id == updated.id) updated else it }
+                }
+            }
+        }
+    }
+
+    @OptIn(FlowPreview::class)
+    private fun observeSeriesUpdates() {
+        callbackFlow {
+            val subscription = boxStore.subscribe(Series::class.java)
+                .observer { trySend(Unit) }
+            awaitClose { subscription.cancel() }
+        }
+            .conflate()
+            .debounce(500)
+            .onEach {
+                val currentRecent = _recentlyAddedSeries.value
+                if (currentRecent.isEmpty()) return@onEach
+                val freshMap = runCatching {
+                    seriesBox.get(currentRecent.map { it.id }.toLongArray())
+                        .filterNotNull()
+                        .associateBy { it.id }
+                }.getOrDefault(emptyMap())
+                if (freshMap.isEmpty()) return@onEach
+
+                var changed = false
+                val updatedList = currentRecent.map { old ->
+                    val fresh = freshMap[old.id]
+                    if (fresh != null && (fresh.cover != old.cover || fresh.backdropUrl != old.backdropUrl || fresh.rating != old.rating)) {
+                        changed = true
+                        fresh.copy()
+                    } else {
+                        old
+                    }
+                }
+                if (changed) {
+                    _recentlyAddedSeries.value = updatedList
+                }
+            }
+            .flowOn(Dispatchers.IO)
+            .launchIn(viewModelScope)
+    }
+
     private fun observeCategoryChanges() {
         callbackFlow {
             val subscription = boxStore.subscribe(Category::class.java)
@@ -164,6 +249,7 @@ class SeriesViewModel @Inject constructor(
             .onEach {
                 loadSeriesShelves(forceRefresh = true)
                 loadTrendingSeries()
+                loadSeriesBrandCounts()
             }
             .launchIn(viewModelScope)
     }
@@ -478,6 +564,7 @@ class SeriesViewModel @Inject constructor(
 
             _recentlyAddedSeries.value = recent
             _topRatedSeries.value = topRated
+            enrichRecentSeriesArtwork(recent)
 
             // 3. Query all active series categories
             val providerCats = runCatching {

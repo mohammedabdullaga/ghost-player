@@ -811,6 +811,14 @@ private fun TvPlaybackSettingsContent(
                 )
 
                 TvSettingToggleItem(
+                    title = stringResource(R.string.settings_auto_ar_subtitle),
+                    subtitle = stringResource(R.string.settings_auto_ar_subtitle_subtitle),
+                    icon = Icons.Default.Subtitles,
+                    checked = uiState.autoAssignArabicSubtitle,
+                    onCheckedChange = { viewModel.setAutoAssignArabicSubtitle(it) }
+                )
+
+                TvSettingToggleItem(
                     title = stringResource(R.string.settings_zap_auto_revert),
                     subtitle = stringResource(R.string.settings_zap_auto_revert_subtitle),
                     icon = Icons.Default.Undo,
@@ -1650,48 +1658,6 @@ private fun TvAboutSettingsContent(
                         TvAboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "GHOST TV")
                         TvAboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "GHOST TV Dev Team")
                         TvAboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                Text(
-                    text = stringResource(R.string.settings_update_status),
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
-                )
-
-                Surface(
-                    color = Color.White.copy(alpha = 0.05f),
-                    shape = RoundedCornerShape(STRadius.lg),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
-                ) {
-                    Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TvAboutInfoRow(label = stringResource(R.string.settings_about_latest_release), value = uiState.latestVersion ?: stringResource(R.string.generic_unknown))
-                        TvAboutInfoRow(
-                            label = stringResource(R.string.settings_about_update_status),
-                            value = uiState.updateStatus,
-                            valueColor = if (uiState.updateStatus.contains("available", ignoreCase = true)) SettingsTvTheme.PrimaryTeal else Color.Green.copy(alpha = 0.8f)
-                        )
-
-                        val lastChecked = if (uiState.lastUpdateCheckTimestamp > 0) {
-                            SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(uiState.lastUpdateCheckTimestamp))
-                        } else stringResource(R.string.generic_never)
-
-                        TvAboutInfoRow(label = stringResource(R.string.settings_about_last_checked), value = lastChecked)
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        TvSettingsActionButton(
-                            label = if (uiState.isCheckingForUpdates) stringResource(R.string.generic_checking) else stringResource(R.string.settings_about_check_updates),
-                            onClick = onCheckUpdate,
-                            isPrimary = true,
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
-                        )
                     }
                 }
             }

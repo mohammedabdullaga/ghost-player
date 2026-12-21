@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.Movie
+import com.eliteprime.app.data.local.entity.Movie_
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.local.entity.Series_
 import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
 import com.eliteprime.app.data.model.TrendingMediaItem
@@ -17,6 +19,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.objectbox.BoxStore
+import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -50,7 +53,17 @@ class TrendingMediaRepository @Inject constructor(
         const val MIN_UNIQUE_VIEWERS_FOR_TRENDING = 3              // At least 3 different people must watch
         const val MAX_TRACKED_VIEWER_UIDS = 200
         private const val FIRESTORE_FETCH_LIMIT = 100L
-        private const val FIRESTORE_TIMEOUT_MS = 4_000L
+        private const val FIRESTORE_TIMEOUT_MS = 15_000L
+        private const val FIRESTORE_CACHE_TIMEOUT_MS = 1_500L
+        private const val LOCAL_HOME_SNAPSHOT_KEY = "home_local_trending_snapshot_v1"
+        private const val LOCAL_HOME_SNAPSHOT_TS_KEY = "home_local_trending_snapshot_ts_v1"
+        private const val LOCAL_SNAPSHOT_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+        private val GENERIC_TOKEN_STOP_WORDS = setOf(
+            "the", "and", "for", "with", "from", "this", "that", "into", "over", "under",
+            "movie", "film", "series", "season", "part", "episode", "show", "story", "love",
+            "dark", "dead", "last", "night", "life", "world", "house", "king", "man", "war",
+            "فيلم", "مسلسل", "الحلقه", "الموسم", "الجزء", "حكايه", "قصه", "ليله", "ايام", "عالم"
+        )
 
         /**
          * Returns true if [lastWatchedAtMs] is within the active rolling 7-day window.
@@ -90,9 +103,15 @@ class TrendingMediaRepository @Inject constructor(
         )
         private val ARABIC_SEASON_TAG_REGEX = Regex("""(?:^|\s)(?:الموسم|موسم)\s*\d{1,2}(?=\s|$)""")
         private val ARABIC_RAMADAN_YEAR_REGEX = Regex("""(?:^|\s)(?:موسم\s+)?رمضان\s*(?:19\d\d|20\d\d)(?=\s|$)""")
-        private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{Nd}]+""")
-        private val MULTI_SPACE_REGEX = Regex("""\s+""")
         private val NUMBER_TOKEN_REGEX = Regex("""\d+""")
+
+        private val normalizeCache = java.util.Collections.synchronizedMap(
+            object : LinkedHashMap<String, String>(256, 0.75f, true) {
+                override fun removeEldestEntry(eldest: Map.Entry<String, String>): Boolean {
+                    return size > 2048
+                }
+            }
+        )
 
         // Wrapper words that different IPTV servers prepend or append around identical titles
         private val WRAPPER_EDGE_WORDS = setOf(
@@ -125,17 +144,32 @@ class TrendingMediaRepository @Inject constructor(
 
         internal fun normalizeTitleKey(rawTitle: String): String {
             if (rawTitle.isBlank()) return ""
+            normalizeCache[rawTitle]?.let { return it }
             val strippedPrefix = EXTRA_PROVIDER_PREFIX_REGEX.replace(rawTitle.trim(), "")
             val (cleaned, _) = TheIntroDbRepository.cleanTitleForTmdbSearch(strippedPrefix)
             var normalized = normalizeArabicAndLatinText(cleaned)
             normalized = ARABIC_RAMADAN_YEAR_REGEX.replace(normalized, " ")
             normalized = ARABIC_SEASON_TAG_REGEX.replace(normalized, " ")
-            normalized = NON_ALNUM_REGEX.replace(normalized, " ")
-            normalized = MULTI_SPACE_REGEX.replace(normalized, " ").trim()
-            if (normalized.isEmpty()) return ""
-
-            val tokens = normalized.split(' ').filter { it.isNotEmpty() }
-            return trimWrapperEdgeWords(tokens)
+            val sb = StringBuilder(normalized.length)
+            var lastWasSpace = false
+            normalized.codePoints().forEach { codePoint ->
+                if (Character.isLetterOrDigit(codePoint)) {
+                    sb.appendCodePoint(codePoint)
+                    lastWasSpace = false
+                } else if (!lastWasSpace) {
+                    sb.append(' ')
+                    lastWasSpace = true
+                }
+            }
+            normalized = sb.toString().trim()
+            val result = if (normalized.isEmpty()) {
+                ""
+            } else {
+                val tokens = normalized.split(' ').filter { it.isNotEmpty() }
+                trimWrapperEdgeWords(tokens)
+            }
+            normalizeCache[rawTitle] = result
+            return result
         }
 
         /**
@@ -860,12 +894,27 @@ class TrendingMediaRepository @Inject constructor(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    // Shared in-memory cache of active weekly Firestore items (reused across Home, Movies, Series & Radar)
+    // Shared in-memory caches (reused across Home, Movies, Series & Radar so revisiting tabs is 0ms)
     @Volatile
     private var cachedWeeklyRawItems: List<TrendingMediaItem>? = null
 
     @Volatile
     private var cachedWeeklyFetchedAtMs: Long = 0L
+
+    @Volatile
+    private var cachedLocalHomeItems: List<LocalTrendingMedia<Any>>? = null
+    @Volatile
+    private var cachedLocalHomeAtMs: Long = 0L
+
+    @Volatile
+    private var cachedLocalMovies: List<LocalTrendingMedia<Movie>>? = null
+    @Volatile
+    private var cachedLocalMoviesAtMs: Long = 0L
+
+    @Volatile
+    private var cachedLocalSeries: List<LocalTrendingMedia<Series>>? = null
+    @Volatile
+    private var cachedLocalSeriesAtMs: Long = 0L
 
     fun buildMediaId(type: String, tmdbId: Int): String = "${type}_$tmdbId"
 
@@ -882,6 +931,12 @@ class TrendingMediaRepository @Inject constructor(
     fun invalidateMemoryCache() {
         cachedWeeklyRawItems = null
         cachedWeeklyFetchedAtMs = 0L
+        cachedLocalHomeItems = null
+        cachedLocalHomeAtMs = 0L
+        cachedLocalMovies = null
+        cachedLocalMoviesAtMs = 0L
+        cachedLocalSeries = null
+        cachedLocalSeriesAtMs = 0L
     }
 
     /**
@@ -991,9 +1046,52 @@ class TrendingMediaRepository @Inject constructor(
         }
     }
 
+    private fun parseTrendingSnapshot(
+        snapshot: com.google.firebase.firestore.QuerySnapshot,
+        nowMs: Long
+    ): List<TrendingMediaItem> {
+        return snapshot.documents.mapNotNull { doc ->
+            val tmdbId = (doc.getLong("tmdb_id") ?: 0L).toInt()
+            val type = doc.getString("type").orEmpty()
+            val title = doc.getString("title").orEmpty()
+            if (tmdbId <= 0 || title.isBlank() || type !in setOf("movie", "tv")) {
+                return@mapNotNull null
+            }
+            val posterPath = doc.getString("poster_path").orEmpty()
+            val viewsCount = doc.getLong("views_count") ?: 0L
+            val viewerUidsSize = (doc.get("viewer_uids") as? List<*>)?.size ?: 0
+            val uniqueViewers = maxOf(
+                (doc.getLong("unique_viewers_count") ?: 0L).toInt(),
+                viewerUidsSize
+            )
+            val lastWatchedMs = when (val rawTs = doc.get("last_watched_at")) {
+                is Timestamp -> rawTs.toDate().time
+                is Number -> rawTs.toLong()
+                else -> 0L
+            }
+            if (!qualifiesAsTrending(uniqueViewers, lastWatchedMs, nowMs)) {
+                return@mapNotNull null
+            }
+            TrendingMediaItem(
+                mediaId = doc.id,
+                tmdbId = tmdbId,
+                type = type,
+                title = title,
+                posterPath = posterPath,
+                viewsCount = viewsCount,
+                lastWatchedAtMs = lastWatchedMs,
+                uniqueViewersCount = uniqueViewers
+            )
+        }.sortedWith(
+            compareByDescending<TrendingMediaItem> { it.uniqueViewersCount }
+                .thenByDescending { it.viewsCount }
+                .thenByDescending { it.lastWatchedAtMs }
+        )
+    }
+
     /**
      * Fetches active weekly trending items from Cloud Firestore (`last_watched_at >= now - 7 days`),
-     * sorted by `views_count` descending (then `last_watched_at` descending).
+     * sorted by `unique_viewers_count` & `views_count` descending (then `last_watched_at` descending).
      * Shared across Home, Movies, Series, and Radar via a 15-minute in-memory cache.
      */
     private suspend fun fetchActiveWeeklyRawItems(forceRefresh: Boolean = false): List<TrendingMediaItem> =
@@ -1007,12 +1105,14 @@ class TrendingMediaRepository @Inject constructor(
             }
 
             val cutoffTimestamp = Timestamp(Date(nowMs - WEEKLY_ACTIVE_WINDOW_MS))
+            val startMs = System.currentTimeMillis()
             val freshItems = try {
                 val query = firestore.collection(COLLECTION_TRENDING)
                     .whereGreaterThanOrEqualTo("last_watched_at", cutoffTimestamp)
                     .orderBy("last_watched_at", Query.Direction.DESCENDING)
                     .limit(FIRESTORE_FETCH_LIMIT)
-                val snapshot = withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) {
+                var fromCacheFallback = false
+                var snapshot = withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) {
                     if (forceRefresh) {
                         try {
                             query.get(Source.SERVER).await()
@@ -1024,45 +1124,31 @@ class TrendingMediaRepository @Inject constructor(
                     } else {
                         query.get().await()
                     }
-                } ?: return@withContext existing.orEmpty()
+                }
+                if (snapshot == null) {
+                    Log.w(TAG, "Firestore trending_media timed out after ${FIRESTORE_TIMEOUT_MS}ms; trying Firestore local cache")
+                    fromCacheFallback = true
+                    snapshot = withTimeoutOrNull(FIRESTORE_CACHE_TIMEOUT_MS) {
+                        try {
+                            query.get(Source.CACHE).await()
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                if (snapshot == null) {
+                    return@withContext existing.orEmpty()
+                }
 
-                snapshot.documents.mapNotNull { doc ->
-                    val tmdbId = (doc.getLong("tmdb_id") ?: 0L).toInt()
-                    val type = doc.getString("type").orEmpty()
-                    val title = doc.getString("title").orEmpty()
-                    if (tmdbId <= 0 || title.isBlank() || type !in setOf("movie", "tv")) {
-                        return@mapNotNull null
-                    }
-                    val posterPath = doc.getString("poster_path").orEmpty()
-                    val viewsCount = doc.getLong("views_count") ?: 0L
-                    val viewerUidsSize = (doc.get("viewer_uids") as? List<*>)?.size ?: 0
-                    val uniqueViewers = maxOf(
-                        (doc.getLong("unique_viewers_count") ?: 0L).toInt(),
-                        viewerUidsSize
-                    )
-                    val lastWatchedMs = when (val rawTs = doc.get("last_watched_at")) {
-                        is Timestamp -> rawTs.toDate().time
-                        is Number -> rawTs.toLong()
-                        else -> 0L
-                    }
-                    if (!qualifiesAsTrending(uniqueViewers, lastWatchedMs, nowMs)) {
-                        return@mapNotNull null
-                    }
-                    TrendingMediaItem(
-                        mediaId = doc.id,
-                        tmdbId = tmdbId,
-                        type = type,
-                        title = title,
-                        posterPath = posterPath,
-                        viewsCount = viewsCount,
-                        lastWatchedAtMs = lastWatchedMs,
-                        uniqueViewersCount = uniqueViewers
-                    )
-                }.sortedWith(
-                    compareByDescending<TrendingMediaItem> { it.uniqueViewersCount }
-                        .thenByDescending { it.viewsCount }
-                        .thenByDescending { it.lastWatchedAtMs }
+                val parsed = parseTrendingSnapshot(snapshot, nowMs)
+                val elapsedMs = System.currentTimeMillis() - startMs
+                Log.d(
+                    TAG,
+                    "Fetched weekly trending_media in ${elapsedMs}ms (cacheFallback=$fromCacheFallback): rawDocs=${snapshot.size()}, qualified=${parsed.size}"
                 )
+                parsed
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -1103,6 +1189,263 @@ class TrendingMediaRepository @Inject constructor(
     }
 
     /**
+     * Stage-2 full-title probes (cleaned raw title + primary normalized/bilingual candidates).
+     * High precision so a single batched `OR` ObjectBox scan pulls almost exclusively true matches.
+     */
+    private fun extractFullTitleProbes(rawTitle: String): List<String> {
+        val probes = LinkedHashSet<String>()
+        val stripped = EXTRA_PROVIDER_PREFIX_REGEX.replace(rawTitle.trim(), "")
+        val (cleaned, _) = TheIntroDbRepository.cleanTitleForTmdbSearch(stripped)
+        if (cleaned.length >= 3) {
+            probes.add(cleaned)
+        }
+        for (cand in extractTitleCandidates(rawTitle)) {
+            if (cand.length >= 3) {
+                probes.add(cand)
+            }
+            if (probes.size >= 3) break
+        }
+        return probes.toList()
+    }
+
+    /**
+     * Stage-3 distinctive token stems used ONLY for items that did not match Stage 1 (`tmdbId`)
+     * or Stage 2 (full title), catching Arabic hamza/tashkeel or minor spelling variations.
+     */
+    private fun extractDistinctiveTokenProbes(rawTitle: String): List<String> {
+        val probes = LinkedHashSet<String>()
+        for (cand in extractTitleCandidates(rawTitle)) {
+            val tokens = cand.split(' ')
+                .filter { it.length >= 4 && it !in WRAPPER_EDGE_WORDS && it !in GENERIC_TOKEN_STOP_WORDS }
+                .sortedByDescending { it.length }
+            for (tok in tokens.take(2)) {
+                val stem = if (tok.startsWith("ال") && tok.length >= 6) tok.substring(2) else tok
+                if (stem.length >= 4 && stem !in GENERIC_TOKEN_STOP_WORDS) {
+                    probes.add(stem)
+                }
+            }
+            if (probes.size >= 2) break
+        }
+        return probes.toList()
+    }
+
+    /**
+     * Runs a batched `OR` ObjectBox `contains` query on [Movie_.name] so 20+ title probes are
+     * evaluated in ONE native C++ table pass instead of 80+ separate full-table scans.
+     */
+    private fun queryMoviesByBatchedProbes(
+        movieBox: io.objectbox.Box<Movie>,
+        probes: List<String>,
+        maxPerChunk: Long = 450L
+    ): List<Movie> {
+        if (probes.isEmpty()) return emptyList()
+        val out = LinkedHashMap<Long, Movie>()
+        for (chunk in probes.distinct().chunked(24)) {
+            val found = runCatching {
+                val qb = movieBox.query()
+                chunk.forEachIndexed { idx, probe ->
+                    qb.contains(Movie_.name, probe, StringOrder.CASE_INSENSITIVE)
+                    if (idx < chunk.lastIndex) qb.or()
+                }
+                qb.build().use { it.find(0, maxPerChunk) }
+            }.getOrDefault(emptyList())
+            for (m in found) out[m.id] = m
+        }
+        return out.values.toList()
+    }
+
+    /**
+     * Runs a batched `OR` ObjectBox `contains` query on [Series_.name] so 20+ title probes are
+     * evaluated in ONE native C++ table pass instead of 80+ separate full-table scans.
+     */
+    private fun querySeriesByBatchedProbes(
+        seriesBox: io.objectbox.Box<Series>,
+        probes: List<String>,
+        maxPerChunk: Long = 350L
+    ): List<Series> {
+        if (probes.isEmpty()) return emptyList()
+        val out = LinkedHashMap<Long, Series>()
+        for (chunk in probes.distinct().chunked(24)) {
+            val found = runCatching {
+                val qb = seriesBox.query()
+                chunk.forEachIndexed { idx, probe ->
+                    qb.contains(Series_.name, probe, StringOrder.CASE_INSENSITIVE)
+                    if (idx < chunk.lastIndex) qb.or()
+                }
+                qb.build().use { it.find(0, maxPerChunk) }
+            }.getOrDefault(emptyList())
+            for (s in found) out[s.id] = s
+        }
+        return out.values.toList()
+    }
+
+    /**
+     * 3-stage low-RAM, single-pass candidate fetcher for local [Movie] rows:
+     *  1. Single `in(tmdbId)` scan
+     *  2. Single batched `OR` scan of full cleaned titles for remaining items
+     *  3. Optional single batched `OR` scan of distinctive tokens ONLY for items still unmatched
+     */
+    private fun fetchCandidateMoviesForTrending(
+        movieItems: List<TrendingMediaItem>,
+        movieCats: Map<String, String>
+    ): List<Movie> {
+        if (movieItems.isEmpty()) return emptyList()
+        val movieBox = boxStore.boxFor(Movie::class.java)
+        val candidatesById = LinkedHashMap<Long, Movie>()
+        val matchedTmdbIds = HashSet<Long>()
+
+        // Stage 1: Exact tmdbId match
+        val tmdbIds = movieItems.mapNotNull { it.tmdbId.takeIf { id -> id > 0 }?.toLong() }.distinct().toLongArray()
+        if (tmdbIds.isNotEmpty()) {
+            runCatching {
+                movieBox.query().`in`(Movie_.tmdbId, tmdbIds).build().use { it.find() }
+            }.getOrDefault(emptyList()).forEach { movie ->
+                candidatesById[movie.id] = movie
+                if (movie.tmdbId > 0L) matchedTmdbIds.add(movie.tmdbId)
+            }
+        }
+
+        // Stage 2: Single batched OR scan of full cleaned titles
+        val remainingAfterTmdb = movieItems.filter { it.tmdbId <= 0 || it.tmdbId.toLong() !in matchedTmdbIds }
+        if (remainingAfterTmdb.isNotEmpty()) {
+            val fullProbes = remainingAfterTmdb.flatMap { extractFullTitleProbes(it.title) }
+            for (m in queryMoviesByBatchedProbes(movieBox, fullProbes, maxPerChunk = 450L)) {
+                candidatesById[m.id] = m
+            }
+
+            // Stage 3: Token fallback ONLY for items still unmatched after Stage 1 + Stage 2
+            val quickMatcher = createMovieMatcher(candidatesById.values.toList(), movieCats)
+            val stillUnmatched = remainingAfterTmdb.filter { quickMatcher.findMatch(it) == null }
+            if (stillUnmatched.isNotEmpty()) {
+                val tokenProbes = stillUnmatched.flatMap { extractDistinctiveTokenProbes(it.title) }
+                for (m in queryMoviesByBatchedProbes(movieBox, tokenProbes, maxPerChunk = 300L)) {
+                    candidatesById[m.id] = m
+                }
+            }
+        }
+
+        return candidatesById.values.toList()
+    }
+
+    /**
+     * 3-stage low-RAM, single-pass candidate fetcher for local [Series] rows.
+     */
+    private fun fetchCandidateSeriesForTrending(
+        seriesItems: List<TrendingMediaItem>,
+        seriesCats: Map<String, String>
+    ): List<Series> {
+        if (seriesItems.isEmpty()) return emptyList()
+        val seriesBox = boxStore.boxFor(Series::class.java)
+        val candidatesById = LinkedHashMap<Long, Series>()
+        val matchedTmdbIds = HashSet<Long>()
+
+        // Stage 1: Exact tmdbId match
+        val tmdbIds = seriesItems.mapNotNull { it.tmdbId.takeIf { id -> id > 0 }?.toLong() }.distinct().toLongArray()
+        if (tmdbIds.isNotEmpty()) {
+            runCatching {
+                seriesBox.query().`in`(Series_.tmdbId, tmdbIds).build().use { it.find() }
+            }.getOrDefault(emptyList()).forEach { s ->
+                candidatesById[s.id] = s
+                if (s.tmdbId > 0L) matchedTmdbIds.add(s.tmdbId)
+            }
+        }
+
+        // Stage 2: Single batched OR scan of full cleaned titles
+        val remainingAfterTmdb = seriesItems.filter { it.tmdbId <= 0 || it.tmdbId.toLong() !in matchedTmdbIds }
+        if (remainingAfterTmdb.isNotEmpty()) {
+            val fullProbes = remainingAfterTmdb.flatMap { extractFullTitleProbes(it.title) }
+            for (s in querySeriesByBatchedProbes(seriesBox, fullProbes, maxPerChunk = 350L)) {
+                candidatesById[s.id] = s
+            }
+
+            // Stage 3: Token fallback ONLY for items still unmatched after Stage 1 + Stage 2
+            val quickMatcher = createSeriesMatcher(candidatesById.values.toList(), seriesCats)
+            val stillUnmatched = remainingAfterTmdb.filter { quickMatcher.findMatch(it) == null }
+            if (stillUnmatched.isNotEmpty()) {
+                val tokenProbes = stillUnmatched.flatMap { extractDistinctiveTokenProbes(it.title) }
+                for (s in querySeriesByBatchedProbes(seriesBox, tokenProbes, maxPerChunk = 250L)) {
+                    candidatesById[s.id] = s
+                }
+            }
+        }
+
+        return candidatesById.values.toList()
+    }
+
+    private fun saveHomeLocalSnapshot(items: List<LocalTrendingMedia<Any>>) {
+        if (items.isEmpty()) return
+        val encoded = items.mapNotNull { entry ->
+            when (val media = entry.media) {
+                is Movie -> "m:${media.id}:${entry.viewsCount}:${entry.uniqueViewersCount}"
+                is Series -> "s:${media.id}:${entry.viewsCount}:${entry.uniqueViewersCount}"
+                else -> null
+            }
+        }.joinToString("\n")
+        if (encoded.isNotBlank()) {
+            dedupePrefs.edit()
+                .putString(LOCAL_HOME_SNAPSHOT_KEY, encoded)
+                .putLong(LOCAL_HOME_SNAPSHOT_TS_KEY, System.currentTimeMillis())
+                .apply()
+        }
+    }
+
+    /**
+     * Instant (<15ms) local Home trending hydration from persisted ObjectBox primary keys.
+     * Lets Home render "Trending This Week" immediately on cold boot without waiting for Firestore.
+     */
+    suspend fun getCachedLocalHomeItems(limit: Int = 20): List<LocalTrendingMedia<Any>> =
+        withContext(Dispatchers.IO) {
+            cachedLocalHomeItems?.takeIf { it.isNotEmpty() }?.let { return@withContext it.take(limit) }
+
+            val ts = dedupePrefs.getLong(LOCAL_HOME_SNAPSHOT_TS_KEY, 0L)
+            val raw = dedupePrefs.getString(LOCAL_HOME_SNAPSHOT_KEY, null)
+            if (raw.isNullOrBlank() || ts <= 0L || (System.currentTimeMillis() - ts) > LOCAL_SNAPSHOT_MAX_AGE_MS) {
+                return@withContext emptyList()
+            }
+
+            data class SnapRow(val kind: String, val id: Long, val views: Long, val unique: Int)
+            val rows = raw.lineSequence().mapNotNull { line ->
+                val parts = line.split(':')
+                if (parts.size < 4) return@mapNotNull null
+                val kind = parts[0]
+                val id = parts[1].toLongOrNull() ?: return@mapNotNull null
+                val views = parts[2].toLongOrNull() ?: 0L
+                val unique = parts[3].toIntOrNull() ?: 0
+                SnapRow(kind, id, views, unique)
+            }.take(limit).toList()
+
+            if (rows.isEmpty()) return@withContext emptyList()
+
+            try {
+                val movieIds = rows.filter { it.kind == "m" }.map { it.id }
+                val seriesIds = rows.filter { it.kind == "s" }.map { it.id }
+                val movieById = if (movieIds.isNotEmpty()) {
+                    runCatching {
+                        boxStore.boxFor(Movie::class.java).get(movieIds).filterNotNull().associateBy { it.id }
+                    }.getOrDefault(emptyMap())
+                } else emptyMap()
+                val seriesById = if (seriesIds.isNotEmpty()) {
+                    runCatching {
+                        boxStore.boxFor(Series::class.java).get(seriesIds).filterNotNull().associateBy { it.id }
+                    }.getOrDefault(emptyMap())
+                } else emptyMap()
+
+                rows.mapNotNull { r ->
+                    val media: Any? = if (r.kind == "m") movieById[r.id] else seriesById[r.id]
+                    if (media != null) {
+                        LocalTrendingMedia(
+                            media = media,
+                            viewsCount = r.views,
+                            uniqueViewersCount = r.unique
+                        )
+                    } else null
+                }
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
+        }
+
+    /**
      * Returns weekly trending Movies resolved directly to local [Movie] entities
      * paired with their view counts for the Movies page row.
      */
@@ -1110,14 +1453,29 @@ class TrendingMediaRepository @Inject constructor(
         limit: Int = 20,
         forceRefresh: Boolean = false
     ): List<LocalTrendingMedia<Movie>> = withContext(Dispatchers.IO) {
+        val nowMs = System.currentTimeMillis()
+        val cached = cachedLocalMovies
+        if (!forceRefresh && cached != null && (nowMs - cachedLocalMoviesAtMs) < MEMORY_CACHE_TTL_MS) {
+            return@withContext cached.take(limit)
+        }
+
         val movieItems = fetchActiveWeeklyRawItems(forceRefresh = forceRefresh)
             .filter { it.isMovie }
+            .take(limit * 2)
         if (movieItems.isEmpty()) return@withContext emptyList()
 
         try {
-            val movies = runCatching { boxStore.boxFor(Movie::class.java).all }.getOrDefault(emptyList())
+            val startMs = System.currentTimeMillis()
             val (movieCats, _) = loadCategoryNamesByType()
-            resolveLocalMoviesFromList(movieItems, movies, movieCats).take(limit)
+            val candidateMovies = fetchCandidateMoviesForTrending(movieItems, movieCats)
+            val resolved = resolveLocalMoviesFromList(movieItems, candidateMovies, movieCats)
+            Log.d(
+                TAG,
+                "Resolved local trending movies in ${System.currentTimeMillis() - startMs}ms: input=${movieItems.size}, candidates=${candidateMovies.size}, matched=${resolved.size}"
+            )
+            cachedLocalMovies = resolved
+            cachedLocalMoviesAtMs = System.currentTimeMillis()
+            resolved.take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -1131,14 +1489,29 @@ class TrendingMediaRepository @Inject constructor(
         limit: Int = 20,
         forceRefresh: Boolean = false
     ): List<LocalTrendingMedia<Series>> = withContext(Dispatchers.IO) {
+        val nowMs = System.currentTimeMillis()
+        val cached = cachedLocalSeries
+        if (!forceRefresh && cached != null && (nowMs - cachedLocalSeriesAtMs) < MEMORY_CACHE_TTL_MS) {
+            return@withContext cached.take(limit)
+        }
+
         val seriesItems = fetchActiveWeeklyRawItems(forceRefresh = forceRefresh)
             .filter { !it.isMovie }
+            .take(limit * 2)
         if (seriesItems.isEmpty()) return@withContext emptyList()
 
         try {
-            val seriesList = runCatching { boxStore.boxFor(Series::class.java).all }.getOrDefault(emptyList())
+            val startMs = System.currentTimeMillis()
             val (_, seriesCats) = loadCategoryNamesByType()
-            resolveLocalSeriesFromList(seriesItems, seriesList, seriesCats).take(limit)
+            val candidateSeries = fetchCandidateSeriesForTrending(seriesItems, seriesCats)
+            val resolved = resolveLocalSeriesFromList(seriesItems, candidateSeries, seriesCats)
+            Log.d(
+                TAG,
+                "Resolved local trending series in ${System.currentTimeMillis() - startMs}ms: input=${seriesItems.size}, candidates=${candidateSeries.size}, matched=${resolved.size}"
+            )
+            cachedLocalSeries = resolved
+            cachedLocalSeriesAtMs = System.currentTimeMillis()
+            resolved.take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -1152,14 +1525,31 @@ class TrendingMediaRepository @Inject constructor(
         limit: Int = 20,
         forceRefresh: Boolean = false
     ): List<LocalTrendingMedia<Any>> = withContext(Dispatchers.IO) {
-        val items = fetchActiveWeeklyRawItems(forceRefresh = forceRefresh)
+        val nowMs = System.currentTimeMillis()
+        val cached = cachedLocalHomeItems
+        if (!forceRefresh && cached != null && (nowMs - cachedLocalHomeAtMs) < MEMORY_CACHE_TTL_MS) {
+            return@withContext cached.take(limit)
+        }
+
+        val items = fetchActiveWeeklyRawItems(forceRefresh = forceRefresh).take(limit * 2)
         if (items.isEmpty()) return@withContext emptyList()
 
         try {
-            val movies = runCatching { boxStore.boxFor(Movie::class.java).all }.getOrDefault(emptyList())
-            val seriesList = runCatching { boxStore.boxFor(Series::class.java).all }.getOrDefault(emptyList())
+            val startMs = System.currentTimeMillis()
+            val movieItems = items.filter { it.isMovie }
+            val seriesItems = items.filter { !it.isMovie }
             val (movieCats, seriesCats) = loadCategoryNamesByType()
-            resolveLocalHomeItemsFromLists(items, movies, seriesList, movieCats, seriesCats).take(limit)
+            val candidateMovies = fetchCandidateMoviesForTrending(movieItems, movieCats)
+            val candidateSeries = fetchCandidateSeriesForTrending(seriesItems, seriesCats)
+            val resolved = resolveLocalHomeItemsFromLists(items, candidateMovies, candidateSeries, movieCats, seriesCats)
+            Log.d(
+                TAG,
+                "Resolved local trending home items in ${System.currentTimeMillis() - startMs}ms: input=${items.size}, candM=${candidateMovies.size}, candS=${candidateSeries.size}, matched=${resolved.size}"
+            )
+            cachedLocalHomeItems = resolved
+            cachedLocalHomeAtMs = System.currentTimeMillis()
+            saveHomeLocalSnapshot(resolved.take(limit))
+            resolved.take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -1167,10 +1557,12 @@ class TrendingMediaRepository @Inject constructor(
 
     internal fun resolveAgainstLocalCatalog(items: List<TrendingMediaItem>): List<ResolvedTrendingMedia> {
         return try {
-            val movies = runCatching { boxStore.boxFor(Movie::class.java).all }.getOrDefault(emptyList())
-            val seriesList = runCatching { boxStore.boxFor(Series::class.java).all }.getOrDefault(emptyList())
+            val movieItems = items.filter { it.isMovie }
+            val seriesItems = items.filter { !it.isMovie }
             val (movieCats, seriesCats) = loadCategoryNamesByType()
-            resolveAgainstLists(items, movies, seriesList, movieCats, seriesCats)
+            val candidateMovies = fetchCandidateMoviesForTrending(movieItems, movieCats)
+            val candidateSeries = fetchCandidateSeriesForTrending(seriesItems, seriesCats)
+            resolveAgainstLists(items, candidateMovies, candidateSeries, movieCats, seriesCats)
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }

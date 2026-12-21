@@ -184,7 +184,7 @@
     <string name="detail_tab_episodes">EPISODES</string>
     <string name="detail_tab_related">RELATED</string>
     <string name="detail_no_related_series">No related series found</string>
-    <string name="detail_more_like_this">MORE LIKE THIS</string>
+    <string name="detail_more_like_this">More Like This</string>
     <string name="metadata_duration">DURATION</string>
     <string name="metadata_director">DIRECTOR</string>
     <string name="metadata_genre">GENRE</string>
@@ -507,7 +507,8 @@
     <string name="detail_downloaded">Downloaded</string>
     <string name="detail_download">Download</string>
     <string name="detail_story">Story</string>
-    <string name="detail_seasons_count">•  %1$d Seasons</string>
+    <string name="detail_season_single">1 Season</string>
+    <string name="detail_seasons_count">%1$d Seasons</string>
     <string name="detail_continue_episode">Resume Ep %1$d</string>
     <string name="detail_play_episode_1">Play Episode 1</string>
     <string name="detail_seasons_episodes">Seasons &amp; Episodes</string>
@@ -686,6 +687,8 @@
     <!-- TheIntroDB Skip Intro / Recap / Credits / Next Episode -->
     <string name="settings_auto_skip_intro_next">Auto Skip Intro &amp; Next Episode</string>
     <string name="settings_auto_skip_intro_next_subtitle">Show Skip Intro, Skip Recap, Skip Credits, and automatic Next Episode triggers</string>
+    <string name="settings_auto_ar_subtitle">Auto Assign Arabic Subtitle</string>
+    <string name="settings_auto_ar_subtitle_subtitle">Automatically enable Arabic subtitles for movies and series when available</string>
     <string name="player_skip_intro">Skip Intro</string>
     <string name="player_skip_recap">Skip Recap</string>
     <string name="player_skip_credits">Skip Credits</string>
@@ -705,6 +708,8 @@
     <string name="radar_no_trending">No trending titles yet — start watching to build the chart</string>
     <string name="radar_refresh">Refresh</string>
     <string name="radar_watch_channels">Watch Channels</string>
+    <string name="radar_channel_single">1 Channel</string>
+    <string name="radar_channels_count">%1$d Channels</string>
     <string name="radar_channels_dialog_title">Available Channels</string>
     <string name="radar_channels_loading">Matching channels in your playlist…</string>
     <string name="radar_channels_empty">No official TV channels matched in your playlist yet</string>
@@ -736,4 +741,66 @@
     <string name="radar_goal_penalty">PEN</string>
     <string name="radar_goal_own_goal">OG</string>
     <string name="home_top_matches_title">Top Matches • Today &amp; Tomorrow</string>
+    <string name="home_explore_by_brand">Explore by brand</string>
+    <string name="brand_explore_all_title">All Brands</string>
+    <string name="brand_other_channels">Other Channels</string>
+    <string name="brand_unverified_tag">Unverified tag</string>
+    <string name="brand_unverified_8k_tag">Unverified 8K</string>
+    <string name="brand_filter_all">All</string>
+    <string name="brand_filter_more_sd">+ SD</string>
+    <string name="brand_sort_raw_first">RAW First</string>
+    <string name="brand_sort_uhd_first">UHD First</string>
+    <string name="brand_bein_tab_sports">Sports</string>
+    <string name="brand_bein_tab_uhd">UHD</string>
+    <string name="brand_bein_tab_raw_8k">RAW / 8K</string>
+    <string name="brand_bein_tab_entertainment">Entertainment</string>
+    <string name="brand_no_channels">No channels match this filter</string>
+    <string name="brand_search_hint">Filter channels in %1$s…</string>
+    <string name="brand_channels_count_format">%1$d channels</string>
+    <string name="brand_watch_fullscreen">Watch Fullscreen</string>
+    <string name="brand_tap_again_fullscreen">Tap channel again for fullscreen</string>
+    <string name="brand_select_channel_preview">Select a channel to preview</string>
+
+    <!-- Browse Movies by Brand (VOD) -->
+    <string name="vod_browse_by_brand_title">Browse Movies by Brand</string>
+    <string name="vod_brand_movie_count_format">%1$s movies</string>
+    <string name="vod_brand_movie_count_single">1 movie</string>
+    <string name="vod_brand_collection_subtitle">Curated collection</string>
+    <string name="vod_brand_search_hint">Search inside %1$s…</string>
+    <string name="vod_brand_sort_newest_added">Newest Added</string>
+    <string name="vod_brand_sort_year_newest">Year (Newest)</string>
+    <string name="vod_brand_sort_rating">Rating</string>
+    <string name="vod_brand_sort_az">A–Z</string>
+    <string name="vod_brand_tag_all">All</string>
+    <string name="vod_brand_tag_4k">4K</string>
+    <string name="vod_brand_tag_hdr">HDR</string>
+    <string name="vod_brand_tag_arabic">Arabic</string>
+    <string name="vod_brand_tag_english">English</string>
+    <string name="vod_brand_tab_all">All</string>
+    <string name="vod_brand_more_sub_prefix">+ %1$s</string>
+    <string name="vod_brand_empty_title">No movies match your filters</string>
+    <string name="vod_brand_empty_subtitle">Try clearing search or switching categories.</string>
+    <string name="vod_brand_clear_filters">Reset Filters</string>
+    <string name="vod_brand_featured_badge">FEATURED</string>
+    <string name="vod_brand_showing_count">%1$s titles</string>
+
+    <!-- Category Browser Trigger & Modal -->
+    <string name="category_browser_subtitle">Browse all %1$d categories &amp; genres</string>
+    <string name="category_browser_cta">Browse Categories</string>
+    <string name="category_browser_search_hint">Search categories…</string>
+    <string name="category_browser_filter_all">All</string>
+    <string name="category_browser_filter_arabic">Arabic</string>
+    <string name="category_browser_filter_english">English</string>
+    <string name="category_browser_filter_4k">4K / UHD</string>
+    <string name="category_browser_filter_kids">Kids &amp; Anime</string>
+    <string name="category_browser_empty">No categories match your filter</string>
+    <string name="category_browser_items_count">%1$s titles</string>
+
+    <!-- Browse Series by Brand -->
+    <string name="series_browse_by_brand_title">Browse Series by Brand</string>
+    <string name="series_brand_count_format">%1$s series</string>
+    <string name="series_brand_count_single">1 series</string>
+    <string name="series_brand_tag_turkish">Turkish</string>
+    <string name="series_brand_action_seasons">Seasons</string>
+    <string name="series_brand_empty_title">No series match your filters</string>
 </resources>

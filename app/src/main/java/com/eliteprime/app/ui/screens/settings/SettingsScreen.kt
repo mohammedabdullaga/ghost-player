@@ -122,58 +122,71 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(AppColors.Canvas)
                     .statusBarsPadding()
             ) {
-                // Top Bar
-                Row(
+                // Ghost Editorial Floating Pill Top Bar
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = AppColors.CanvasElevated.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, AppColors.Outline)
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(Color(0x26FFFFFF), CircleShape)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                            Surface(
+                                onClick = onBack,
+                                shape = RoundedCornerShape(13.dp),
+                                color = AppColors.Surface,
+                                border = BorderStroke(1.dp, AppColors.Outline),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = AppColors.TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.nav_settings),
+                                color = AppColors.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
-                        Text(
-                            text = stringResource(R.string.nav_settings),
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
 
-                    if (selectedCategory == SettingCategory.ACCOUNT && uiState.isSyncing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = Color(0xFF00E5FF),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        ArenaLiveLogo(textSize = 16.sp)
+                        if (selectedCategory == SettingCategory.ACCOUNT && uiState.isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = AppColors.Brand,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            ArenaLiveLogo(textSize = 15.sp)
+                        }
                     }
                 }
 
-                // Horizontal Category Chips
+                // Horizontal Ghost Editorial Category Pills
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                        .padding(top = 2.dp, bottom = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(SettingCategory.entries.toTypedArray()) { category ->
@@ -183,27 +196,27 @@ fun SettingsScreen(
                                 selectedCategory = category
                                 viewModel.recordSettingTab(category.name)
                             },
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isSelected) Color(0x2600E5FF) else Color(0xFF141923),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isSelected) AppColors.BrandMuted else AppColors.CanvasElevated,
                             border = BorderStroke(
                                 width = 1.dp,
-                                color = if (isSelected) Color(0xFF00E5FF) else Color(0x1AFFFFFF)
+                                color = if (isSelected) AppColors.Brand else AppColors.Outline
                             )
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = category.icon,
                                     contentDescription = null,
-                                    tint = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                                    tint = if (isSelected) AppColors.Brand else AppColors.TextSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = stringResource(category.labelRes),
-                                    color = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                                    color = if (isSelected) AppColors.TextPrimary else AppColors.TextSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                 )
@@ -953,6 +966,14 @@ private fun PlaybackSettingsContent(
                                 icon = Icons.Default.FastForward,
                                 checked = uiState.autoSkipIntroAndNext,
                                 onCheckedChange = { viewModel.setAutoSkipIntroAndNext(it) }
+                            )
+
+                            SettingToggleItem(
+                                title = stringResource(R.string.settings_auto_ar_subtitle),
+                                subtitle = stringResource(R.string.settings_auto_ar_subtitle_subtitle),
+                                icon = Icons.Default.Subtitles,
+                                checked = uiState.autoAssignArabicSubtitle,
+                                onCheckedChange = { viewModel.setAutoAssignArabicSubtitle(it) }
                             )
 
                             SettingToggleItem(
@@ -1833,47 +1854,6 @@ private fun AboutSettingsContent(
                         AboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "GHOST TV")
                         AboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "GHOST TV Dev Team")
                         AboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                Text(
-                    text = stringResource(R.string.settings_update_status),
-                    color = Color.White.copy(alpha = 0.6f),
-                    style = EyebrowStyle
-                )
-                
-                Surface(
-                    color = Color.White.copy(alpha = 0.05f),
-                    shape = RoundedCornerShape(STRadius.lg),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
-                ) {
-                    Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        AboutInfoRow(label = stringResource(R.string.settings_about_latest_release), value = uiState.latestVersion ?: stringResource(R.string.generic_unknown))
-                        AboutInfoRow(
-                            label = stringResource(R.string.settings_about_update_status), 
-                            value = uiState.updateStatus,
-                            valueColor = if (uiState.updateStatus.contains("available", ignoreCase = true)) AppColors.ArenaOrange else Color.Green.copy(alpha = 0.8f)
-                        )
-                        
-                        val lastChecked = if (uiState.lastUpdateCheckTimestamp > 0) {
-                            SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(uiState.lastUpdateCheckTimestamp))
-                        } else stringResource(R.string.generic_never)
-                        
-                        AboutInfoRow(label = stringResource(R.string.settings_about_last_checked), value = lastChecked)
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        SettingsActionButton(
-                            label = if (uiState.isCheckingForUpdates) stringResource(R.string.generic_checking) else stringResource(R.string.settings_about_check_updates),
-                            onClick = onCheckUpdate,
-                            isPrimary = true,
-                            isTv = isTv,
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
-                        )
                     }
                 }
             }

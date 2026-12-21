@@ -816,7 +816,7 @@ private fun ContinueWatchingCardContent(
             ) {
                 if (languageTag != null) {
                     Surface(
-                        color = Color(0xFFA855F7),
+                        color = Color(0xFF00D2C4),
                         shape = RoundedCornerShape(3.dp),
                         modifier = Modifier.padding(end = 5.dp)
                     ) {

@@ -329,7 +329,6 @@ class Media3PlayerEngine @Inject constructor(
             ): AudioSink? {
                 val baseSink = try {
                     DefaultAudioSink.Builder(context)
-                        .setEnableFloatOutput(true)
                         .setAudioProcessors(arrayOf(ramAudioDelayProcessor))
                         .build()
                 } catch (e: Exception) {
@@ -430,13 +429,21 @@ class Media3PlayerEngine @Inject constructor(
                     }
                 }
                 
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                val autoArabicSub = !activeStreamType.isLive && preferenceRepository.autoAssignArabicSubtitle.value
+                val trackParamsBuilder = trackSelectionParameters.buildUpon()
                     .setPreferredAudioLanguages("ara", "ar", "eng", "en")
-                    .setPreferredTextLanguages("ara", "ar", "eng", "en")
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !autoArabicSub)
                     // Do NOT clamp to UI viewport size: many Android TV boxes run their UI at 720p/1080p
                     // while outputting 1080p/4K over HDMI. Hardware decoder capabilities still gate selection.
                     .clearViewportSizeConstraints()
-                    .build()
+                if (autoArabicSub) {
+                    trackParamsBuilder
+                        .setPreferredTextLanguages("ara", "ar")
+                        .setSelectUndeterminedTextLanguage(false)
+                } else {
+                    trackParamsBuilder.setPreferredTextLanguages()
+                }
+                trackSelectionParameters = trackParamsBuilder.build()
                 
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                 setSeekParameters(SeekParameters.CLOSEST_SYNC)
@@ -528,10 +535,20 @@ class Media3PlayerEngine @Inject constructor(
         }
 
         ensureRenderViewBound()
+        val autoArabicSub = !activeStreamType.isLive && preferenceRepository.autoAssignArabicSubtitle.value
         currentTrackSelector?.let { selector ->
-            selector.parameters = selector.buildUponParameters()
+            val builder = selector.buildUponParameters()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                .build()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !autoArabicSub)
+            if (autoArabicSub) {
+                builder
+                    .setPreferredTextLanguages("ara", "ar")
+                    .setSelectUndeterminedTextLanguage(false)
+            } else {
+                builder.setPreferredTextLanguages()
+            }
+            selector.parameters = builder.build()
         }
         exoPlayer?.volume = if (_isMuted.value) 0.0f else 1.0f
         _prepareStatus.value = streamInfo
@@ -908,16 +925,22 @@ class Media3PlayerEngine @Inject constructor(
             val fallbacks = activeStreamInfo?.fallbackUrls
             Log.w(TAG, "onPlayerError: hasSourceError=$hasSourceError fallbackCount=${fallbacks?.size ?: 0} attempt=$networkReconnectAttempt errors=$errMsgs")
             if (hasSourceError || activeStreamType.isLive) {
-                // 1. Try alternate host fallback first if available
+                // 1. Try alternate host fallback (and .m3u8 HLS fallback for live .ts) first if available
                 var effectiveFallbacks = fallbacks
                 if (effectiveFallbacks.isNullOrEmpty() && networkReconnectAttempt == 0) {
                     val currentUrl = activeStreamInfo?.url ?: ""
                     val allHostUrls = xtreamRepository.getActiveHostUrls()
                     Log.w(TAG, "onPlayerError: Building fallbacks from ${allHostUrls.size} hosts. Current URL=$currentUrl. Hosts=$allHostUrls")
-                    effectiveFallbacks = allHostUrls.mapNotNull { hostUrl ->
-                        currentUrl.replace(Regex("https?://[^/]+"), hostUrl.trimEnd('/'))
-                            .takeIf { it != currentUrl }
-                    }
+                    effectiveFallbacks = buildList {
+                        allHostUrls.forEach { hostUrl ->
+                            val candidate = currentUrl.replace(Regex("https?://[^/]+"), hostUrl.trimEnd('/'))
+                            if (candidate != currentUrl) add(candidate)
+                        }
+                        if (activeStreamType.isLive && currentUrl.endsWith(".ts", ignoreCase = true)) {
+                            val hlsCandidate = currentUrl.substring(0, currentUrl.length - 3) + ".m3u8"
+                            if (hlsCandidate != currentUrl) add(hlsCandidate)
+                        }
+                    }.distinct()
                     Log.w(TAG, "onPlayerError: Generated ${effectiveFallbacks.size} fallback URLs: $effectiveFallbacks")
                 }
                 if (!effectiveFallbacks.isNullOrEmpty()) {

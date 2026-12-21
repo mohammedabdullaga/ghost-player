@@ -9,12 +9,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,28 +52,28 @@ fun DiagnosticsOverlay(
                 Box(
                     modifier = Modifier
                         .size(24.dp)
-                        .background(Color(0x2600E5FF), CircleShape)
-                        .border(1.dp, Color(0x6600E5FF), CircleShape),
+                        .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Info,
+                        imageVector = Icons.Rounded.Info,
                         contentDescription = null,
-                        tint = Color(0xFF00E5FF),
+                        tint = Color.White,
                         modifier = Modifier.size(14.dp)
                     )
                 }
                 Text(
                     text = stringResource(R.string.player_diagnostics_title),
-                    color = Color(0xFF00E5FF),
+                    color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
+                    letterSpacing = 0.8.sp
                 )
             }
-            
-            HorizontalDivider(color = Color(0x2600E5FF), modifier = Modifier.padding(vertical = 2.dp))
-            
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 2.dp))
+
             DiagnosticRow(stringResource(R.string.diag_resolution), "${stats.width}x${stats.height}")
             DiagnosticRow("Color / HDR", stats.colorTransfer)
             DiagnosticRow(stringResource(R.string.diag_video_codec), stats.videoCodec)
@@ -81,9 +81,9 @@ fun DiagnosticsOverlay(
             DiagnosticRow(stringResource(R.string.diag_bitrate), "${stats.videoBitrate / 1000} kbps")
             DiagnosticRow(stringResource(R.string.diag_dropped_frames), stats.droppedFrames.toString())
             DiagnosticRow(stringResource(R.string.diag_buffer), "${stats.bufferedDurationMs} ms")
-            
-            HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 2.dp))
-            
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 2.dp))
+
             DiagnosticRow(stringResource(R.string.diag_video_decoder), stats.videoDecoderName)
             DiagnosticRow(stringResource(R.string.diag_audio_decoder), stats.audioDecoderName)
         }
@@ -97,8 +97,8 @@ private fun DiagnosticRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, color = Color(0xFFA0A5B5), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-        Text(text = value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(text = label, color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        Text(text = value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -109,9 +109,9 @@ fun PlayerOverlayPanel(
 ) {
     Surface(
         modifier = modifier,
-        color = Color(0xFF0C101B).copy(alpha = 0.92f),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f)),
+        color = Color(0xE8121418),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         tonalElevation = 12.dp
     ) {
         content()
@@ -119,7 +119,7 @@ fun PlayerOverlayPanel(
 }
 
 /**
- * Touch & Android TV D-Pad focusable skip action pill for TheIntroDB v4 segments:
+ * Netflix-style crisp light-white skip action pill for TheIntroDB v4 segments:
  * Skip Intro, Skip Recap, Skip Credits (post-credits jump), and Movie End Back/Exit.
  */
 @Composable
@@ -145,30 +145,16 @@ fun SkipSegmentActionButton(
     }
     val label = if (countdownSec != null) "$baseLabel • ${countdownSec}s" else baseLabel
     val icon = when (overlay) {
-        is ActiveSkipOverlay.MovieEndExit -> Icons.AutoMirrored.Filled.ExitToApp
+        is ActiveSkipOverlay.MovieEndExit -> Icons.AutoMirrored.Rounded.ExitToApp
         is ActiveSkipOverlay.SkipIntro,
         is ActiveSkipOverlay.SkipRecap,
-        is ActiveSkipOverlay.SkipCredits -> Icons.Default.FastForward
+        is ActiveSkipOverlay.SkipCredits -> Icons.Rounded.FastForward
     }
-    val isExitStyle = overlay is ActiveSkipOverlay.MovieEndExit
     val showCancelButton = countdownSec != null && onDismiss != null
 
-    val containerColor = when {
-        isFocused -> Color(0xFF00E5FF)
-        isExitStyle -> Color(0xCC10141D)
-        else -> Color(0xE60C101B)
-    }
+    val containerColor = if (isFocused) Color.White else Color(0xD9121418)
     val contentColor = if (isFocused) Color.Black else Color.White
-    val iconTint = when {
-        isFocused -> Color.Black
-        isExitStyle -> Color.White.copy(alpha = 0.9f)
-        else -> Color(0xFF00E5FF)
-    }
-    val borderColor = when {
-        isFocused -> Color.White
-        isExitStyle -> Color.White.copy(alpha = 0.45f)
-        else -> Color(0xFF00E5FF).copy(alpha = 0.8f)
-    }
+    val borderColor = if (isFocused) Color.White else Color.White.copy(alpha = 0.65f)
 
     Row(
         modifier = modifier,
@@ -177,12 +163,12 @@ fun SkipSegmentActionButton(
     ) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(10.dp),
             color = containerColor,
-            border = BorderStroke(if (isFocused) 2.5.dp else 1.5.dp, borderColor),
-            shadowElevation = if (isFocused) 14.dp else 8.dp,
+            border = BorderStroke(if (isFocused) 2.dp else 1.2.dp, borderColor),
+            shadowElevation = if (isFocused) 12.dp else 6.dp,
             modifier = Modifier
-                .heightIn(min = 46.dp)
+                .heightIn(min = 44.dp)
                 .focusRequester(focusRequester)
                 .onFocusChanged { isFocused = it.isFocused }
                 .onKeyEvent { event ->
@@ -212,22 +198,22 @@ fun SkipSegmentActionButton(
                 }
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
+                    tint = contentColor,
+                    modifier = Modifier.size(19.dp)
                 )
                 Text(
                     text = label,
                     color = contentColor,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.4.sp,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.2.sp,
                     maxLines = 1
                 )
             }
@@ -236,15 +222,15 @@ fun SkipSegmentActionButton(
         if (showCancelButton) {
             Surface(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(14.dp),
-                color = if (isCancelFocused) Color.White else Color(0xCC10141D),
+                shape = RoundedCornerShape(10.dp),
+                color = if (isCancelFocused) Color.White else Color(0xCC121418),
                 border = BorderStroke(
                     width = if (isCancelFocused) 2.dp else 1.dp,
-                    color = if (isCancelFocused) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.35f)
+                    color = if (isCancelFocused) Color.White else Color.White.copy(alpha = 0.35f)
                 ),
-                shadowElevation = if (isCancelFocused) 12.dp else 6.dp,
+                shadowElevation = if (isCancelFocused) 10.dp else 6.dp,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(44.dp)
                     .onFocusChanged { isCancelFocused = it.isFocused }
                     .onKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown &&
@@ -259,10 +245,10 @@ fun SkipSegmentActionButton(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.generic_cancel),
                         tint = if (isCancelFocused) Color.Black else Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -271,7 +257,7 @@ fun SkipSegmentActionButton(
 }
 
 /**
- * Touch & Android TV D-Pad focusable Next Episode countdown overlay card.
+ * Netflix-style light-white Next Episode countdown overlay card.
  */
 @Composable
 fun AutoNextEpisodeOverlayCard(
@@ -287,9 +273,9 @@ fun AutoNextEpisodeOverlayCard(
     var isCancelFocused by remember { mutableStateOf(false) }
 
     Surface(
-        color = Color(0xE610141D),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.65f)),
+        color = Color(0xE814161B),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
         shadowElevation = 12.dp,
         modifier = modifier.widthIn(min = 280.dp, max = 380.dp)
     ) {
@@ -302,23 +288,23 @@ fun AutoNextEpisodeOverlayCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.SkipNext,
+                    imageVector = Icons.Rounded.SkipNext,
                     contentDescription = null,
-                    tint = Color(0xFF00E5FF),
+                    tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = stringResource(R.string.player_next_episode_in, countdownSec),
-                    color = Color(0xFF00E5FF),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
             Text(
                 text = "$episodeBadge$episodeTitle",
                 color = Color.White,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 maxLines = 2
             )
             Row(
@@ -327,11 +313,11 @@ fun AutoNextEpisodeOverlayCard(
             ) {
                 Surface(
                     onClick = onPlayNow,
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isPlayFocused) Color.White else Color(0xFF00E5FF),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.White,
                     border = BorderStroke(
                         width = if (isPlayFocused) 2.dp else 1.dp,
-                        color = if (isPlayFocused) Color(0xFF00E5FF) else Color(0xFF00E5FF)
+                        color = Color.White
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -345,7 +331,7 @@ fun AutoNextEpisodeOverlayCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
+                            imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = Color.Black,
                             modifier = Modifier.size(18.dp)
@@ -362,11 +348,11 @@ fun AutoNextEpisodeOverlayCard(
                 }
                 Surface(
                     onClick = onCancel,
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isCancelFocused) Color.White else Color(0x26FFFFFF),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isCancelFocused) Color.White else Color.White.copy(alpha = 0.14f),
                     border = BorderStroke(
                         width = if (isCancelFocused) 2.dp else 1.dp,
-                        color = if (isCancelFocused) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.35f)
+                        color = if (isCancelFocused) Color.White else Color.White.copy(alpha = 0.25f)
                     ),
                     modifier = Modifier
                         .heightIn(min = 42.dp)

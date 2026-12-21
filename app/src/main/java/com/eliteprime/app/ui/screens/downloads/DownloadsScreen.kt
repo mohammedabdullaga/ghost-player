@@ -111,54 +111,67 @@ fun DownloadsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.5f))
+                            .background(AppColors.Canvas)
                             .statusBarsPadding()
                     ) {
-                        Row(
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = AppColors.CanvasElevated.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, AppColors.Outline)
                         ) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                IconButton(
-                                    onClick = onBack,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .background(Color(0x26FFFFFF), CircleShape)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        onClick = onBack,
+                                        shape = RoundedCornerShape(13.dp),
+                                        color = AppColors.Surface,
+                                        border = BorderStroke(1.dp, AppColors.Outline),
+                                        modifier = Modifier.size(36.dp)
                                     ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
+                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = "Back",
+                                                tint = AppColors.TextPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.downloads_title),
+                                        color = AppColors.TextPrimary,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold
                                     )
                                 }
-                                Text(
-                                    text = stringResource(R.string.downloads_title),
-                                    color = Color.White,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
 
-                            if (uiState.allCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(cyanAccent.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.items_count, uiState.allCount),
-                                        color = cyanAccent,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
+                                if (uiState.allCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = AppColors.BrandMuted,
+                                        border = BorderStroke(0.8.dp, AppColors.Brand.copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.items_count, uiState.allCount),
+                                            color = AppColors.Brand,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

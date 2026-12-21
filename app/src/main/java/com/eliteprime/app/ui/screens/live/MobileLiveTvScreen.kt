@@ -52,6 +52,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface as TvSurface
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.EPGProgram
 import com.eliteprime.app.data.local.entity.LiveStream
@@ -539,7 +540,7 @@ fun MobileLiveTvScreen(
                                         }
                                     }
 
-                                    // Bottom action buttons: Audio Studio (Orange Pill) + Fullscreen
+                                    // Bottom action buttons: Fullscreen (Time-Shift Studio disabled)
                                     Row(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
@@ -547,34 +548,6 @@ fun MobileLiveTvScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Surface(
-                                            onClick = { showTimeshiftWelcomeStudio = true },
-                                            modifier = Modifier.height(34.dp),
-                                            color = AppColors.ArenaOrange,
-                                            shape = RoundedCornerShape(17.dp),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                                            shadowElevation = 6.dp
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.GraphicEq,
-                                                    contentDescription = stringResource(R.string.player_audio_studio),
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.player_audio_studio),
-                                                    color = Color.White,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-
                                         IconButton(
                                             onClick = {
                                                 viewModel.confirmChannel(previewChannel!!)
@@ -1240,10 +1213,16 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
             modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, if (isActive) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (channel.streamIcon != null) {
-                AsyncImage(model = channel.streamIcon, contentDescription = null, modifier = Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
+            if (!channel.streamIcon.isNullOrBlank()) {
+                SubcomposeAsyncImage(
+                    model = channel.streamIcon,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().padding(6.dp),
+                    contentScale = ContentScale.Fit,
+                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) }
+                )
             } else {
-                Icon(Icons.Default.Tv, contentDescription = null, modifier = Modifier.size(18.dp), tint = secondaryContentColor)
+                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f)
             }
             if (channel.isFavorite) {
                 Box(modifier = Modifier.align(Alignment.TopEnd).offset(x=4.dp, y=(-4).dp).size(14.dp).background(Color(0xFFFFD700), CircleShape), contentAlignment = Alignment.Center) {

@@ -96,7 +96,7 @@ fun PlayerScreen(
     val isTv = LocalContext.current.isTelevisionDevice()
     val trapFocusRequester = remember { FocusRequester() }
 
-    val isFromPortrait = viewModel.from == "live_portrait" || viewModel.from == "catchup_portrait"
+    val isFromPortrait = viewModel.from == "live_portrait" || viewModel.from == "catchup_portrait" || viewModel.from == "brand_portrait"
 
     // Phones: fullscreen playback starts in landscape. On exit, restore to the user's
     // preferred orientation (portrait by default, or landscape if saved in preferences).
@@ -194,14 +194,19 @@ fun PlayerScreen(
     // the shared preview player.
     val lifecycleOwner = (activity as? androidx.lifecycle.LifecycleOwner) ?: LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
+        var hasBeenPaused = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    viewModel.resumeOnForeground()
+                    if (hasBeenPaused) {
+                        hasBeenPaused = false
+                        viewModel.resumeOnForeground()
+                    }
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     val inPip = (activity as? MainActivity)?.isInPictureInPictureMode == true
                     if (!inPip) {
+                        hasBeenPaused = true
                         try {
                             playerEngine.pause()
                         } catch (e: Exception) {
@@ -387,9 +392,7 @@ fun PlayerScreen(
                 onOpenSubtitleTracks = { showSubtitleDialog = true },
                 onOpenAudioTracks = { showAudioDialog = true },
                 onOpenAudioSync = {
-                    if (viewModel.type == "live") {
-                        showTimeshiftWelcomeStudio = true
-                    } else {
+                    if (viewModel.type != "live") {
                         showAudioSyncDialog = true
                     }
                 },
@@ -412,7 +415,7 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // 3. Seek Indicator Overlay
+            // 3. Seek Indicator Overlay (Netflix-style frosted pill)
             AnimatedVisibility(
                 visible = seekAccumulator != 0,
                 enter = fadeIn() + scaleIn(),
@@ -420,26 +423,26 @@ fun PlayerScreen(
                 modifier = Modifier.align(Alignment.Center)
             ) {
                 Surface(
-                    color = Color.Black.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f))
+                    color = Color(0xCC121418),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = if (seekAccumulator > 0) Icons.Default.Forward10 else Icons.Default.Replay10,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                         Text(
                             text = if (seekAccumulator > 0) "+${formatSeek(seekAccumulator)}" else formatSeek(seekAccumulator),
                             color = Color.White,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Black
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -460,11 +463,15 @@ fun PlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CircularProgressIndicator(color = Color.White)
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(38.dp)
+                    )
                     if (currentRetry != null) {
                         Text(
                             text = stringResource(R.string.player_reconnecting, currentRetry.attempt, currentRetry.maxAttempts),
-                            color = Color(0xFF00E5FF),
+                            color = Color.White.copy(alpha = 0.85f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -473,32 +480,36 @@ fun PlayerScreen(
             }
 
             if (playbackState == PlaybackState.ERROR) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .background(Color(0xCC000000), shape = RoundedCornerShape(12.dp))
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color(0xE614161B),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Warning,
-                        contentDescription = "Error",
-                        tint = Color(0xFFFF5252),
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.player_error_title),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Button(
-                        onClick = { viewModel.retry() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
-                        shape = RoundedCornerShape(8.dp)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(text = stringResource(R.string.player_retry), fontWeight = FontWeight.Bold)
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Error",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.player_error_title),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Button(
+                            onClick = { viewModel.retry() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(text = stringResource(R.string.player_retry), fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -570,10 +581,9 @@ fun PlayerScreen(
                 }
             }
 
-            // Non-intrusive Foreign Sports Channel -> Auto Arabic Commentary Sync prompt
-            // Auto-focuses Enable on TV, supports D-pad Left/Right + OK + Back, and auto-dismisses after 5s
+            // Time-Shift Studio commentary sync prompt disabled
             AnimatedVisibility(
-                visible = isForeignCommentaryBannerVisible,
+                visible = false,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
                 modifier = Modifier
@@ -585,10 +595,10 @@ fun PlayerScreen(
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xEB110A24),
+                    color = Color(0xEB121620),
                     border = BorderStroke(
                         width = if (isEnableFocused || isCloseFocused) 1.8.dp else 1.2.dp,
-                        color = if (isEnableFocused || isCloseFocused) Color(0xFFD8B4FE) else Color(0xAAA855F7)
+                        color = if (isEnableFocused || isCloseFocused) Color(0xFF00E5FF) else Color(0xAA00D2C4)
                     ),
                     tonalElevation = 10.dp
                 ) {
@@ -602,7 +612,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = Icons.Default.Audiotrack,
                             contentDescription = null,
-                            tint = Color(0xFFC084FC),
+                            tint = Color(0xFF00E5FF),
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
@@ -614,7 +624,7 @@ fun PlayerScreen(
                         )
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isEnableFocused) Color(0xFFC084FC) else Color(0xFFA855F7),
+                            color = if (isEnableFocused) Color(0xFF00E5FF) else Color(0xFF00D2C4),
                             border = if (isEnableFocused) BorderStroke(2.dp, Color.White) else null,
                             modifier = Modifier
                                 .height(34.dp)
@@ -676,56 +686,24 @@ fun PlayerScreen(
                 )
             }
 
-            if (showTimeshiftWelcomeStudio && viewModel.type == "live") {
-                TimeshiftWelcomeStudioDialog(
-                    onReady = {
-                        showTimeshiftWelcomeStudio = false
-                        showAudioSyncDialog = true
-                    },
-                    onDismiss = {
-                        showTimeshiftWelcomeStudio = false
-                    }
-                )
-            }
-
             LaunchedEffect(showAudioSyncDialog) {
                 if (showAudioSyncDialog) {
                     viewModel.keepControlsOpen()
                 }
             }
 
-            if (showAudioSyncDialog) {
-                if (viewModel.type == "live") {
-                    val commentarySources by viewModel.commentarySources.collectAsState()
-                    val currentUrl by viewModel.currentAudioSourceUrl.collectAsState()
-                    val audioDelayMs by viewModel.commentaryAudioDelayMs.collectAsState()
-
-                    MatchAudioSyncControllerDialog(
-                        currentSelectedUrl = currentUrl,
-                        sources = commentarySources,
-                        currentDelayMs = audioDelayMs,
-                        onSourceSelected = { viewModel.switchAudioSource(it) },
-                        onDelayChanged = { viewModel.setAudioDelay(it) },
-                        onAdjustAudioSync = { viewModel.adjustAudioSync(it) },
-                        onResetAudioSync = { viewModel.resetAudioSync() },
-                        onHoldPrimaryStream = { viewModel.holdPrimaryStream(it) },
-                        liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
-                        onApply = { showAudioSyncDialog = false },
-                        onClose = { showAudioSyncDialog = false }
-                    )
-                } else {
-                    PlayerAudioSyncDialog(
-                        currentDelayMs = audioDelayMs,
-                        onAdjustDelay = { viewModel.adjustAudioDelay(it) },
-                        onResetDelay = { viewModel.resetAudioDelay() },
-                        onHoldVideoOnly = { viewModel.holdVodVideoOnly(it) },
-                        currentSubtitleDelayMs = subtitleDelayMs,
-                        onAdjustSubtitleDelay = { viewModel.adjustSubtitleDelay(it) },
-                        onResetSubtitleDelay = { viewModel.resetSubtitleDelay() },
-                        hasSubtitles = subtitleTracks.isNotEmpty(),
-                        onDismissRequest = { showAudioSyncDialog = false }
-                    )
-                }
+            if (showAudioSyncDialog && viewModel.type != "live") {
+                PlayerAudioSyncDialog(
+                    currentDelayMs = audioDelayMs,
+                    onAdjustDelay = { viewModel.adjustAudioDelay(it) },
+                    onResetDelay = { viewModel.resetAudioDelay() },
+                    onHoldVideoOnly = { viewModel.holdVodVideoOnly(it) },
+                    currentSubtitleDelayMs = subtitleDelayMs,
+                    onAdjustSubtitleDelay = { viewModel.adjustSubtitleDelay(it) },
+                    onResetSubtitleDelay = { viewModel.resetSubtitleDelay() },
+                    hasSubtitles = subtitleTracks.isNotEmpty(),
+                    onDismissRequest = { showAudioSyncDialog = false }
+                )
             }
 
             if (showSubtitleDialog) {

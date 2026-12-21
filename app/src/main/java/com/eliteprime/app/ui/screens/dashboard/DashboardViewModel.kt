@@ -15,8 +15,6 @@ import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.SportsRadarRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
-import com.eliteprime.app.domain.model.DownloadStatus
-import com.eliteprime.app.domain.repository.DownloadManager
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -43,7 +41,6 @@ import javax.inject.Inject
 class DashboardViewModel @Inject constructor(
     private val boxStore: BoxStore,
     private val playbackHistoryRepository: PlaybackHistoryRepository,
-    private val downloadManager: DownloadManager,
     private val tmdbApiService: TmdbApiService,
     private val configRepository: ConfigRepository,
     private val preferenceRepository: PreferenceRepository,
@@ -53,8 +50,6 @@ class DashboardViewModel @Inject constructor(
     private val sportsChannelMatcher: SportsChannelMatcher
 ) : ViewModel() {
 
-    private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
-    private val liveBox = boxStore.boxFor(LiveStream::class.java)
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val seriesBox = boxStore.boxFor(Series::class.java)
     private val trendingBox = boxStore.boxFor(TrendingCache::class.java)
@@ -67,7 +62,12 @@ class DashboardViewModel @Inject constructor(
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    // Preserves the last-clicked Explore-by-Brand card key across TV navigation so pressing Back
+    // from BrandCatalogScreen restores focus directly onto that brand card instead of Hero Play Now.
+    var lastClickedBrandKey: String? = null
+
     private var homeSwimlanesJob: Job? = null
+    private var recentArtworkJob: Job? = null
     private var appTrendingJob: Job? = null
     private var topMatchesJob: Job? = null
     private var topMatchesBroadcasterPreWarmJob: Job? = null
@@ -84,10 +84,14 @@ class DashboardViewModel @Inject constructor(
                 sportsChannelMatcher.clearMatchResultCache()
                 loadAppTrending(forceRefresh = true)
                 loadTopTeamMatches(forceRefresh = true)
-                onComplete(true)
+                withContext(Dispatchers.Main) {
+                    onComplete(true)
+                }
             } catch (e: Exception) {
                 Log.e("DashboardVM", "Manual sync failed", e)
-                onComplete(false)
+                withContext(Dispatchers.Main) {
+                    onComplete(false)
+                }
             } finally {
                 _isSyncing.value = false
             }
@@ -107,6 +111,19 @@ class DashboardViewModel @Inject constructor(
         loadTopTeamMatches()
         startTopMatchesAutoRefreshLoop()
         observeCategoryChanges()
+
+        // One-time lightweight prune of any stale/deleted live streams from prior builds/providers
+        if (!xtreamRepository.isLiveCatalogPruned()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    xtreamRepository.ensureLiveCatalogPrunedOnce()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Log.w("DashboardVM", "One-time live catalog prune failed: ${e.message}")
+                }
+            }
+        }
 
         // Background Silent Sync check (every 12 hours) - Delayed to prevent launch frame drops
         viewModelScope.launch(Dispatchers.IO) {
@@ -152,22 +169,36 @@ class DashboardViewModel @Inject constructor(
         appTrendingJob?.cancel()
         appTrendingJob = viewModelScope.launch(Dispatchers.IO) {
             val hideNonAr = preferenceRepository.hideNonArContent.value
+            fun filterByLang(items: List<com.eliteprime.app.data.model.LocalTrendingMedia<Any>>) =
+                if (hideNonAr) {
+                    items.filter { entry ->
+                        when (val media = entry.media) {
+                            is Movie -> shouldShowByContentFilter(media.name, true)
+                            is Series -> shouldShowByContentFilter(media.name, true)
+                            else -> true
+                        }
+                    }
+                } else {
+                    items
+                }
+
+            // 1. Instant (<15ms) local snapshot hydration so Trending Now shows immediately on cold boot
+            if (!forceRefresh && _uiState.value.appTrendingItems.isEmpty()) {
+                val cachedInstant = trendingMediaRepository.getCachedLocalHomeItems(limit = 20)
+                if (cachedInstant.isNotEmpty()) {
+                    _uiState.update { it.copy(appTrendingItems = filterByLang(cachedInstant)) }
+                }
+            }
+
+            // 2. Fresh Firestore fetch + batched ObjectBox resolution
             val resolved = trendingMediaRepository.getTopTrendingLocalHomeItems(
                 limit = 20,
                 forceRefresh = forceRefresh
             )
-            val filtered = if (hideNonAr) {
-                resolved.filter { entry ->
-                    when (val media = entry.media) {
-                        is Movie -> shouldShowByContentFilter(media.name, true)
-                        is Series -> shouldShowByContentFilter(media.name, true)
-                        else -> true
-                    }
-                }
-            } else {
-                resolved
+            val filtered = filterByLang(resolved)
+            if (filtered.isNotEmpty() || forceRefresh || _uiState.value.appTrendingItems.isEmpty()) {
+                _uiState.update { it.copy(appTrendingItems = filtered) }
             }
-            _uiState.update { it.copy(appTrendingItems = filtered) }
         }
     }
 
@@ -175,53 +206,22 @@ class DashboardViewModel @Inject constructor(
     private fun observeData() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                combine(
-                    runCatching { accountBox.query().equal(XtreamAccount_.isActive, true).build().flow() }
-                        .getOrDefault(flowOf(emptyList())),
-                    playbackHistoryRepository.getRecentlyWatched(50).map { history ->
+                playbackHistoryRepository.getRecentlyWatched(50)
+                    .map { history ->
                         history.filter { it.type != "live" && it.type != "catchup" }
-                    },
-                    downloadManager.observeAllDownloads()
-                ) { accounts, history, downloads ->
-                    val activeAccount = accounts.firstOrNull()
-                    val latestDownload = downloads.filter { it.status == DownloadStatus.COMPLETED }
-                        .maxByOrNull { it.completedAt ?: 0L }
-                    
-                    DashboardUiState(
-                        isLoading = false,
-                        liveCount = runCatching { liveBox.count().toInt() }.getOrDefault(0),
-                        movieCount = runCatching { movieBox.count().toInt() }.getOrDefault(0),
-                        seriesCount = runCatching { seriesBox.count().toInt() }.getOrDefault(0),
-                        downloadsCount = downloads.size,
-                        completedDownloadsCount = downloads.count { it.status == DownloadStatus.COMPLETED },
-                        latestDownloadPoster = latestDownload?.posterUrl,
-                        providerHealth = DashboardProviderHealth(
-                            expirationDate = activeAccount?.expiryDate,
-                            status = activeAccount?.status ?: "",
-                            maxConnections = activeAccount?.maxConnections ?: 0
-                        ),
-                        continueWatching = history
-                    )
-                }
-                .flowOn(Dispatchers.IO)
-                .catch { e ->
-                    Log.e("DashboardVM", "Error in observeData flow", e)
-                }
-                .collect { newState ->
-                    _uiState.update { current ->
-                        current.copy(
-                            isLoading = false,
-                            liveCount = newState.liveCount,
-                            movieCount = newState.movieCount,
-                            seriesCount = newState.seriesCount,
-                            downloadsCount = newState.downloadsCount,
-                            completedDownloadsCount = newState.completedDownloadsCount,
-                            latestDownloadPoster = newState.latestDownloadPoster,
-                            providerHealth = newState.providerHealth,
-                            continueWatching = newState.continueWatching
-                        )
                     }
-                }
+                    .flowOn(Dispatchers.IO)
+                    .catch { e ->
+                        Log.e("DashboardVM", "Error in observeData flow", e)
+                    }
+                    .collect { history ->
+                        _uiState.update { current ->
+                            current.copy(
+                                isLoading = false,
+                                continueWatching = history
+                            )
+                        }
+                    }
             } catch (e: Exception) {
                 Log.e("DashboardVM", "Error in observeData coroutine", e)
             }
@@ -234,6 +234,7 @@ class DashboardViewModel @Inject constructor(
                 .observer { trySend(Unit) }
             awaitClose { subscription.cancel() }
         }
+            .drop(1) // Skip initial BoxStore subscription emission (already loaded in init)
             .conflate()
             .onEach {
                 loadHomeSwimlanes()
@@ -245,110 +246,79 @@ class DashboardViewModel @Inject constructor(
     fun loadHomeSwimlanes() {
         homeSwimlanesJob?.cancel()
         homeSwimlanesJob = viewModelScope.launch(Dispatchers.IO) {
-            val categoryBox = boxStore.boxFor(Category::class.java)
-            val hideNonAr = preferenceRepository.hideNonArContent.value
+            try {
+                val hideNonAr = preferenceRepository.hideNonArContent.value
 
-            // 1. Recently Added Swimlane (Movies + Series)
-            val recentMovies = runCatching {
-                movieBox.query().orderDesc(Movie_.id).build().use { q ->
-                    if (hideNonAr) {
-                        q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
-                    } else {
-                        q.find(0, 15)
-                    }
-                }
-            }.getOrDefault(emptyList())
-
-            val recentSeries = runCatching {
-                seriesBox.query().orderDesc(Series_.id).build().use { q ->
-                    if (hideNonAr) {
-                        q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
-                    } else {
-                        q.find(0, 15)
-                    }
-                }
-            }.getOrDefault(emptyList())
-
-            val combinedRecent = (recentMovies + recentSeries).sortedByDescending { item ->
-                when (item) {
-                    is Movie -> item.id
-                    is Series -> item.id
-                    else -> 0L
-                }
-            }.take(20)
-
-            // 2. Dynamic Categories Swimlanes (Xtream API Categories)
-            val allCategories = runCatching {
-                categoryBox.query()
-                    .equal(Category_.isHidden, false)
-                    .order(Category_.order)
-                    .build().use { it.find() }
-            }.getOrDefault(emptyList())
-                .filter { shouldShowByContentFilter(it.categoryName, hideNonAr) }
-
-            val rows = mutableListOf<HomeCategoryRow>()
-
-            for (cat in allCategories) {
-                if (rows.size >= 15) break // Limit to top 15 category rows for smooth TV performance
-
-                when (cat.type) {
-                    "movie" -> {
-                        val moviesInCat = runCatching {
-                            val qb = movieBox.query()
-                            qb.equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                            qb.build().use { q ->
-                                if (hideNonAr) {
-                                    q.find(0, 100).filter { shouldShowByContentFilter(it.name, true) }.take(30)
-                                } else {
-                                    q.find(0, 30)
-                                }
-                            }
-                        }.getOrDefault(emptyList<Movie>())
-
-                        // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!
-                        if (moviesInCat.isNotEmpty()) {
-                            rows.add(
-                                HomeCategoryRow(
-                                    categoryId = cat.categoryId,
-                                    categoryName = cat.categoryName,
-                                    type = "movie",
-                                    items = moviesInCat
-                                )
-                            )
+                // Lightweight Home: only Recently Added (Movies + Series); dynamic category rows live in Movies/Series tabs.
+                val recentMovies = runCatching {
+                    movieBox.query().orderDesc(Movie_.id).build().use { q ->
+                        if (hideNonAr) {
+                            q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
+                        } else {
+                            q.find(0, 15)
                         }
                     }
-                    "series" -> {
-                        val seriesInCat = runCatching {
-                            val qb = seriesBox.query()
-                            qb.equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
-                            qb.build().use { q ->
-                                if (hideNonAr) {
-                                    q.find(0, 100).filter { shouldShowByContentFilter(it.name, true) }.take(30)
-                                } else {
-                                    q.find(0, 30)
-                                }
-                            }
-                        }.getOrDefault(emptyList<Series>())
+                }.getOrDefault(emptyList())
 
-                        // CRUCIAL: Filter out and skip any category that contains 0 streams to prevent empty rows!
-                        if (seriesInCat.isNotEmpty()) {
-                            rows.add(
-                                HomeCategoryRow(
-                                    categoryId = cat.categoryId,
-                                    categoryName = cat.categoryName,
-                                    type = "series",
-                                    items = seriesInCat
-                                )
-                            )
+                val recentSeries = runCatching {
+                    seriesBox.query().orderDesc(Series_.id).build().use { q ->
+                        if (hideNonAr) {
+                            q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
+                        } else {
+                            q.find(0, 15)
                         }
+                    }
+                }.getOrDefault(emptyList())
+
+                val combinedRecent = (recentMovies + recentSeries).sortedByDescending { item ->
+                    when (item) {
+                        is Movie -> item.id
+                        is Series -> item.id
+                        else -> 0L
+                    }
+                }.take(20)
+
+                _uiState.update {
+                    it.copy(
+                        recentlyAdded = combinedRecent,
+                        categoryRows = emptyList()
+                    )
+                }
+
+                enrichHomeRecentlyAddedArtwork(recentMovies, recentSeries)
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
+        }
+    }
+
+    private fun enrichHomeRecentlyAddedArtwork(
+        recentMovies: List<Movie>,
+        recentSeries: List<Series>
+    ) {
+        recentArtworkJob?.cancel()
+        if (recentMovies.isEmpty() && recentSeries.isEmpty()) return
+        recentArtworkJob = viewModelScope.launch(Dispatchers.IO) {
+            launch {
+                xtreamRepository.enrichRecentMoviesArtwork(recentMovies) { updatedMovie ->
+                    _uiState.update { state ->
+                        val updatedRecent = state.recentlyAdded.map { item ->
+                            if (item is Movie && item.id == updatedMovie.id) updatedMovie else item
+                        }
+                        state.copy(recentlyAdded = updatedRecent)
                     }
                 }
             }
-
-            _uiState.update { it.copy(
-                recentlyAdded = combinedRecent,
-                categoryRows = rows
-            ) }
+            launch {
+                xtreamRepository.enrichRecentSeriesArtwork(recentSeries) { updatedSeries ->
+                    _uiState.update { state ->
+                        val updatedRecent = state.recentlyAdded.map { item ->
+                            if (item is Series && item.id == updatedSeries.id) updatedSeries else item
+                        }
+                        state.copy(recentlyAdded = updatedRecent)
+                    }
+                }
+            }
         }
     }
 
@@ -507,26 +477,60 @@ class DashboardViewModel @Inject constructor(
                             }.getOrNull()
                         }
 
-                        matched?.apply { 
-                            if (resultEn?.backdrop_path != null) {
-                                val newBackdrop = "https://image.tmdb.org/t/p/w1280${resultEn.backdrop_path}"
-                                if (backdropUrl != newBackdrop) {
-                                    backdropUrl = newBackdrop
-                                    movieBox.put(this)
-                                }
+                        val resolvedOverview = resultAr.overview?.takeIf { it.isNotBlank() }
+                            ?: resultEn?.overview?.takeIf { it.isNotBlank() }
+                            ?: matched?.plot
+                            ?: ""
+                        val resolvedGenres = resultAr.genre_ids.mapNotNull { movieGenres[it] }
+                        val resolvedBackdrop = (resultEn?.backdrop_path ?: resultAr.backdrop_path)
+                            ?.let { "https://image.tmdb.org/t/p/w1280$it" }
+                        val resolvedReleaseDate = resultAr.release_date?.takeIf { it.isNotBlank() }
+                            ?: resultEn?.release_date?.takeIf { it.isNotBlank() }
+                        val resolvedRating = resultAr.vote_average.takeIf { it > 0.0 }
+                            ?: resultEn?.vote_average?.takeIf { it > 0.0 }
+                            ?: 0.0
+
+                        matched?.apply {
+                            var changed = false
+                            if (tmdbId == 0L && resultAr.id > 0) {
+                                tmdbId = resultAr.id.toLong()
+                                changed = true
+                            }
+                            if (resolvedBackdrop != null && backdropUrl != resolvedBackdrop) {
+                                backdropUrl = resolvedBackdrop
+                                changed = true
+                            }
+                            if (plot.isNullOrBlank() && resolvedOverview.isNotBlank()) {
+                                plot = resolvedOverview
+                                changed = true
+                            }
+                            if (genre.isNullOrBlank() && resolvedGenres.isNotEmpty()) {
+                                genre = resolvedGenres.joinToString(", ")
+                                changed = true
+                            }
+                            if (rating <= 0.0 && resolvedRating > 0.0) {
+                                rating = resolvedRating
+                                changed = true
+                            }
+                            if (releaseDate.isNullOrBlank() && !resolvedReleaseDate.isNullOrBlank()) {
+                                releaseDate = resolvedReleaseDate
+                                changed = true
+                            }
+                            if (changed) {
+                                movieBox.put(this)
                             }
                         }
 
                         TrendingItem<Movie>(
                             tmdbId = resultAr.id,
                             title = displayTitle,
-                            overview = resultAr.overview?.takeIf { it.isNotBlank() } ?: matched?.plot ?: "",
+                            overview = resolvedOverview,
                             posterUrl = (resultEn?.poster_path ?: resultAr.poster_path)?.let { "https://image.tmdb.org/t/p/w500$it" },
-                            backdropUrl = (resultEn?.backdrop_path ?: resultAr.backdrop_path)?.let { "https://image.tmdb.org/t/p/w1280$it" },
-                            releaseDate = resultAr.release_date,
-                            voteAverage = resultAr.vote_average,
+                            backdropUrl = resolvedBackdrop,
+                            releaseDate = resolvedReleaseDate,
+                            voteAverage = resolvedRating,
                             genreIds = resultAr.genre_ids,
-                            genres = resultAr.genre_ids.mapNotNull { movieGenres[it] },
+                            genres = resolvedGenres,
                             localMatch = matched
                         )
                     }.distinctBy { it.tmdbId }.take(20)
@@ -690,6 +694,8 @@ class DashboardViewModel @Inject constructor(
                     scheduleTopMatchesBroadcasterPreWarm(topMatches)
                     return@launch
                 }
+                // Let Home's first frame and Hero/Brand cards settle before starting Radar network I/O
+                delay(600)
             }
             val result = try {
                 sportsRadarRepository.getTodayMatches(forceRefresh = forceRefresh)
@@ -740,12 +746,12 @@ class DashboardViewModel @Inject constructor(
             return currentJob
         }
         val newJob = viewModelScope.async(Dispatchers.IO) {
-            val count = readLiveStreamCount()
-            if (count <= 0) return@async false
-            if (sportsChannelMatcher.isIndexWarm() && sportsChannelMatcher.indexedPlaylistSize == count) {
+            xtreamRepository.ensureLiveCatalogPrunedOnce()
+            val liveStreams = readAllLiveStreams()
+            if (liveStreams.isEmpty()) return@async false
+            if (sportsChannelMatcher.isIndexWarm() && sportsChannelMatcher.indexedPlaylistSize == liveStreams.size) {
                 return@async true
             }
-            val liveStreams = readAllLiveStreams()
             withContext(Dispatchers.Default) {
                 sportsChannelMatcher.warmSportsIndex(liveStreams)
             }
@@ -755,17 +761,29 @@ class DashboardViewModel @Inject constructor(
         return newJob
     }
 
-    private suspend fun readLiveStreamCount(): Int = withContext(Dispatchers.IO) {
-        try {
-            runCatching { boxStore.boxFor(LiveStream::class.java).count().toInt() }.getOrDefault(0)
-        } finally {
-            runCatching { boxStore.closeThreadResources() }
-        }
+    private fun readActiveLiveCategoryIds(): Set<String> {
+        return runCatching {
+            boxStore.boxFor(Category::class.java).query()
+                .equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE)
+                .build().use { q ->
+                    q.find().mapNotNull { it.categoryId.trim().takeIf(String::isNotEmpty) }.toHashSet()
+                }
+        }.getOrDefault(emptySet())
     }
 
     private suspend fun readAllLiveStreams(): List<LiveStream> = withContext(Dispatchers.IO) {
         try {
-            runCatching { boxStore.boxFor(LiveStream::class.java).all }.getOrDefault(emptyList())
+            val activeCategoryIds = readActiveLiveCategoryIds()
+            val all = runCatching { boxStore.boxFor(LiveStream::class.java).all }.getOrDefault(emptyList())
+            if (activeCategoryIds.isEmpty()) {
+                all
+            } else {
+                val filtered = all.filter { stream ->
+                    val catId = stream.remoteCategoryId?.trim()
+                    !catId.isNullOrEmpty() && catId in activeCategoryIds
+                }
+                filtered.ifEmpty { all }
+            }
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -774,10 +792,18 @@ class DashboardViewModel @Inject constructor(
     private suspend fun readLiveStreamsByIds(ids: Collection<Long>): Map<Long, LiveStream> = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext emptyMap()
         try {
+            val activeCategoryIds = readActiveLiveCategoryIds()
             runCatching {
                 boxStore.boxFor(LiveStream::class.java)
                     .get(ids)
                     .filterNotNull()
+                    .filter { stream ->
+                        if (activeCategoryIds.isEmpty()) true
+                        else {
+                            val catId = stream.remoteCategoryId?.trim()
+                            !catId.isNullOrEmpty() && catId in activeCategoryIds
+                        }
+                    }
                     .associateBy { it.id }
             }.getOrDefault(emptyMap())
         } finally {
@@ -843,39 +869,41 @@ class DashboardViewModel @Inject constructor(
             match
         }
 
-        // 0ms fast path: already matched or hydrated for this event
-        val instantHit = sportsChannelMatcher.getCachedMatchResult(hydratedMatch)
-        if (instantHit != null) {
-            _uiState.update {
-                it.copy(
-                    selectedMatch = hydratedMatch,
-                    isLoadingMatchChannels = false,
-                    matchedMatchChannels = instantHit,
-                    isLoadingMatchGoals = false,
-                    matchGoals = emptyList()
-                )
+        // 0ms fast path: already matched or hydrated for this event (only once live catalog is pruned)
+        if (xtreamRepository.isLiveCatalogPruned()) {
+            val instantHit = sportsChannelMatcher.getCachedMatchResult(hydratedMatch)
+            if (instantHit != null) {
+                _uiState.update {
+                    it.copy(
+                        selectedMatch = hydratedMatch,
+                        isLoadingMatchChannels = false,
+                        matchedMatchChannels = instantHit,
+                        isLoadingMatchGoals = false,
+                        matchGoals = emptyList()
+                    )
+                }
+                return
             }
-            return
-        }
 
-        if (hydratedMatch.tvChannels.isNotEmpty() && sportsChannelMatcher.isIndexWarm()) {
-            val matched = sportsChannelMatcher.matchChannelsUsingWarmIndex(hydratedMatch).orEmpty()
-            if (matched.isNotEmpty() && hydratedMatch.idEvent.isNotBlank()) {
-                sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
-                    hydratedMatch.idEvent,
-                    sportsChannelMatcher.toCachedChannelGroups(matched)
-                )
+            if (hydratedMatch.tvChannels.isNotEmpty() && sportsChannelMatcher.isIndexWarm()) {
+                val matched = sportsChannelMatcher.matchChannelsUsingWarmIndex(hydratedMatch).orEmpty()
+                if (matched.isNotEmpty() && hydratedMatch.idEvent.isNotBlank()) {
+                    sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
+                        hydratedMatch.idEvent,
+                        sportsChannelMatcher.toCachedChannelGroups(matched)
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        selectedMatch = hydratedMatch,
+                        isLoadingMatchChannels = false,
+                        matchedMatchChannels = matched,
+                        isLoadingMatchGoals = false,
+                        matchGoals = emptyList()
+                    )
+                }
+                return
             }
-            _uiState.update {
-                it.copy(
-                    selectedMatch = hydratedMatch,
-                    isLoadingMatchChannels = false,
-                    matchedMatchChannels = matched,
-                    isLoadingMatchGoals = false,
-                    matchGoals = emptyList()
-                )
-            }
-            return
         }
 
         _uiState.update {

@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,7 +39,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
+import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
 import com.eliteprime.app.data.model.MatchDayRelation
 import com.eliteprime.app.data.model.MatchGoalEvent
 import com.eliteprime.app.data.model.MatchedRadarChannel
@@ -81,8 +82,8 @@ fun MatchChannelsDialog(
                 .widthIn(max = 520.dp)
                 .heightIn(max = 640.dp),
             shape = RoundedCornerShape(18.dp),
-            color = if (isFinished) Color(0xFF161124) else Color(0xFF110A24),
-            border = BorderStroke(1.dp, if (isFinished) Color(0x45A855F7) else Color(0x55A855F7)),
+            color = if (isFinished) Color(0xFF141923) else Color(0xFF121620),
+            border = BorderStroke(1.dp, if (isFinished) Color(0x26FFFFFF) else Color(0x4000D2C4)),
             tonalElevation = 12.dp
         ) {
             Column(
@@ -150,7 +151,7 @@ fun MatchChannelsDialog(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     CircularProgressIndicator(
-                                        color = Color(0xFFA855F7),
+                                        color = Color(0xFF00D2C4),
                                         strokeWidth = 2.5.dp,
                                         modifier = Modifier.size(26.dp)
                                     )
@@ -265,14 +266,14 @@ private fun CompactChannelRow(
     val qualityLabel = matched.qualityLabel
 
     val borderColor = when {
-        isFocused -> Color(0xFFA855F7)
-        isExpanded -> Color(0x88A855F7)
-        else -> Color(0x26A855F7)
+        isFocused -> Color(0xFF00D2C4)
+        isExpanded -> Color(0x8800D2C4)
+        else -> Color(0x1FFFFFFF)
     }
     val containerColor = when {
-        isFocused -> Color(0xFF28194E)
-        isExpanded -> Color(0xFF211542)
-        else -> Color(0xFF181030)
+        isFocused -> Color(0xFF1E293B)
+        isExpanded -> Color(0xFF1A2232)
+        else -> Color(0xFF161C28)
     }
 
     Surface(
@@ -301,21 +302,17 @@ private fun CompactChannelRow(
                 contentAlignment = Alignment.Center
             ) {
                 if (logoUrl.isNotBlank()) {
-                    AsyncImage(
+                    SubcomposeAsyncImage(
                         model = logoUrl,
                         contentDescription = cleanTitle,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(3.dp)
+                            .padding(3.dp),
+                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f) }
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Default.Tv,
-                        contentDescription = null,
-                        tint = Color(0xFF7D8A9F),
-                        modifier = Modifier.size(17.dp)
-                    )
+                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f)
                 }
             }
 
@@ -387,7 +384,7 @@ private fun CompactChannelRow(
                 if (matched.hasMultipleVariants) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (isExpanded) Color(0x3CA855F7) else Color(0x24A855F7)
+                        color = if (isExpanded) Color(0x3300D2C4) else Color(0x2200D2C4)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -395,14 +392,14 @@ private fun CompactChannelRow(
                         ) {
                             Text(
                                 text = "${matched.variants.size}",
-                                color = Color(0xFFD8B4FE),
+                                color = Color(0xFF00E5FF),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Icon(
                                 imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                 contentDescription = stringResource(R.string.radar_channel_choose_quality),
-                                tint = Color(0xFFD8B4FE),
+                                tint = Color(0xFF00E5FF),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -420,8 +417,8 @@ private fun ChannelVariantsDropdown(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF0D081C),
-        border = BorderStroke(1.dp, Color(0x3CA855F7)),
+        color = Color(0xFF0E131C),
+        border = BorderStroke(1.dp, Color(0x3300D2C4)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 2.dp)
@@ -459,10 +456,10 @@ private fun ChannelVariantRow(
 
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (isFocused) Color(0xFF2B1B54) else Color(0xFF170F2E),
+        color = if (isFocused) Color(0xFF1E293B) else Color(0xFF151C28),
         border = BorderStroke(
             width = if (isFocused) 1.5.dp else 1.dp,
-            color = if (isFocused) Color(0xFFA855F7) else Color(0x1EFFFFFF)
+            color = if (isFocused) Color(0xFF00D2C4) else Color(0x1EFFFFFF)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -492,7 +489,7 @@ private fun ChannelVariantRow(
             Icon(
                 imageVector = Icons.Default.PlayArrow,
                 contentDescription = null,
-                tint = if (isFocused) Color(0xFFC084FC) else Color(0xFF8E82A8),
+                tint = if (isFocused) Color(0xFF00E5FF) else Color(0xFF8A96AA),
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -506,7 +503,7 @@ private fun QualityBadge(
 ) {
     val (bgColor, textColor) = when {
         rank >= 5 -> Color(0x2800E5FF) to Color(0xFF00E5FF)   // 4K / UHD / 4K RAW
-        rank == 4 -> Color(0x2EA855F7) to Color(0xFFD8B4FE)   // RAW
+        rank == 4 -> Color(0x2600D2C4) to Color(0xFF00D2C4)   // RAW
         rank == 3 -> Color(0x2400E676) to Color(0xFF00E676)   // FHD / HEVC
         rank == 2 -> Color(0x2290A4AE) to Color(0xFFB0BEC5)   // HD / LIVE
         else -> Color(0x1E788296) to Color(0xFF8C97AB)        // SD / LQ
@@ -537,10 +534,10 @@ private fun CompactTeamSearchRow(
 
     Surface(
         shape = RoundedCornerShape(11.dp),
-        color = if (isFocused) Color(0xFF28194E) else Color(0xFF181030),
+        color = if (isFocused) Color(0xFF1E293B) else Color(0xFF161C28),
         border = BorderStroke(
             width = if (isFocused) 1.75.dp else 1.dp,
-            color = if (isFocused) Color(0xFFA855F7) else Color(0x36A855F7)
+            color = if (isFocused) Color(0xFF00D2C4) else Color(0x2E00D2C4)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -924,11 +921,11 @@ private fun CompactGoalEventRow(
                     if (goal.isPenalty) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = Color(0x2EA855F7)
+                            color = Color(0x2600D2C4)
                         ) {
                             Text(
                                 text = stringResource(R.string.radar_goal_penalty),
-                                color = Color(0xFFD8B4FE),
+                                color = Color(0xFF00E5FF),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)

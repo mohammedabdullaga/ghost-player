@@ -82,17 +82,20 @@ class MatchClockAutoSyncEngine {
             ScoreboardCorner.BOTTOM_RIGHT
         )
 
-        // beIN & STARZPLAY are consistently Top-Left; keep Top-Right & Bottom-Left as fast fallbacks
-        private val COMMENTARY_CORNERS = listOf(
+        // All 4 corners scanned with Top-Left at #1 priority (covers 75%+ top-left + bottom/right alternative broadcasts)
+        private val COMMENTARY_DEFAULT_CORNERS = listOf(
             ScoreboardCorner.TOP_LEFT,
-            ScoreboardCorner.TOP_RIGHT,
-            ScoreboardCorner.BOTTOM_LEFT
+            ScoreboardCorner.BOTTOM_LEFT,
+            ScoreboardCorner.BOTTOM_RIGHT,
+            ScoreboardCorner.TOP_RIGHT
         )
     }
 
-    // In-memory hint so repeat scans / 5-min silent checks lock onto the scoreboard on frame 1
+    // In-memory hints so repeat scans / 5-min silent checks lock onto the scoreboard on frame 1
     @Volatile
     private var lastPrimaryCorner: ScoreboardCorner? = null
+    @Volatile
+    private var lastCommentaryCorner: ScoreboardCorner? = null
 
     private data class ChannelTracker(
         var discoveredCorner: ScoreboardCorner? = null,
@@ -123,6 +126,7 @@ class MatchClockAutoSyncEngine {
         val commentaryTracker = ChannelTracker()
 
         val primaryCornerOrder = buildPrimaryCornerOrder()
+        val commentaryCornerOrder = buildCommentaryCornerOrder()
         var startElapsedMs = SystemClock.elapsedRealtime()
         var ocrWarmupDone = false
         var attemptedSurfaceFallback = false
@@ -165,11 +169,11 @@ class MatchClockAutoSyncEngine {
                     }
                 }
 
-                // 2. Sample Commentary (beIN/STARZPLAY) channel with Top-Left priority + tight ROI lock
+                // 2. Sample Commentary channel with Top-Left #1 priority across all 4 corners + tight ROI lock
                 val commentaryGotAnyBitmap = sampleChannel(
                     channelName = "Commentary",
                     tracker = commentaryTracker,
-                    cornerOrder = COMMENTARY_CORNERS,
+                    cornerOrder = commentaryCornerOrder,
                     recognizer = recognizer,
                     copyHandler = copyHandler,
                     ocrTimeoutMs = if (ocrWarmupDone) OCR_STEADY_TIMEOUT_MS else OCR_FIRST_PASS_TIMEOUT_MS,
@@ -190,8 +194,9 @@ class MatchClockAutoSyncEngine {
                     )
                 )
 
-                // Remember foreign channel's scoreboard corner for fast repeat & 5-min silent scans
+                // Remember scoreboard corners for fast repeat & 5-min silent scans
                 primaryTracker.discoveredCorner?.let { lastPrimaryCorner = it }
+                commentaryTracker.discoveredCorner?.let { lastCommentaryCorner = it }
 
                 // Early exit once both channels have strong tick confirmation (~2.2-3.2s typical!)
                 val hasStrongLock = pTicks >= 2 && cTicks >= 2
@@ -240,11 +245,17 @@ class MatchClockAutoSyncEngine {
 
     fun clearCornerHint() {
         lastPrimaryCorner = null
+        lastCommentaryCorner = null
     }
 
     private fun buildPrimaryCornerOrder(): List<ScoreboardCorner> {
         val hint = lastPrimaryCorner ?: return PRIMARY_DEFAULT_CORNERS
         return listOf(hint) + PRIMARY_DEFAULT_CORNERS.filter { it != hint }
+    }
+
+    private fun buildCommentaryCornerOrder(): List<ScoreboardCorner> {
+        val hint = lastCommentaryCorner ?: return COMMENTARY_DEFAULT_CORNERS
+        return listOf(hint) + COMMENTARY_DEFAULT_CORNERS.filter { it != hint }
     }
 
     /**

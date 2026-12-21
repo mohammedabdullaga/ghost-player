@@ -53,7 +53,7 @@ import com.eliteprime.app.ui.components.ArenaLiveLogo
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
-private val ArenaOrange = Color(0xFFA855F7)
+private val ArenaOrange = Color(0xFF00D2C4)
 
 @Composable
 fun LoginScreen(

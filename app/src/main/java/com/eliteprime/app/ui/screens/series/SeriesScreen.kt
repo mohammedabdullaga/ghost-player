@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -50,12 +51,14 @@ import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.screens.home.MobilePosterCardWithTag
 import com.eliteprime.app.ui.screens.home.MobileSeeMorePosterCard
+import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.TvSeriesScreen
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.ui.tv.screens.extractLanguageTag
 import com.eliteprime.app.ui.tv.screens.extractQualityTag
 import com.eliteprime.app.ui.tv.screens.QualityBadge
+import com.eliteprime.app.util.HeroLanguagePrioritizer
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -113,6 +116,7 @@ fun SeriesScreen(
     onNavigateToFavorites: () -> Unit = onNavigateToSearch,
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
+    onSeriesBrandClick: (brandId: String) -> Unit = {},
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: SeriesViewModel = hiltViewModel()
 ) {
@@ -124,6 +128,7 @@ fun SeriesScreen(
             onBack = onBack,
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
+            onSeriesBrandClick = onSeriesBrandClick,
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
@@ -147,6 +152,7 @@ fun SeriesScreen(
             onNavigateToFavorites = onNavigateToFavorites,
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
+            onSeriesBrandClick = onSeriesBrandClick,
             onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
@@ -166,6 +172,7 @@ private fun MobileSeriesScreenContent(
     onNavigateToFavorites: () -> Unit,
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
+    onSeriesBrandClick: (brandId: String) -> Unit,
     onResumeHistoryItem: (PlaybackHistory) -> Unit,
     viewModel: SeriesViewModel
 ) {
@@ -185,25 +192,50 @@ private fun MobileSeriesScreenContent(
     val categoryRows by viewModel.seriesCategoryRows.collectAsState()
     val seriesCategories by viewModel.seriesCategories.collectAsState()
     val continueWatching by viewModel.continueWatchingSeries.collectAsState()
+    val seriesBrandCounts by viewModel.seriesBrandCounts.collectAsState()
 
-    // --- MOBILE HERO POOL (STRICT: ONLY SERIES WITH PLOT INFO) ---
-    val eligibleBannerItems: List<MobileSeriesHeroDetails> = remember(recentlyAdded, topRated, categoryRows) {
-        (recentlyAdded + topRated + categoryRows.flatMap { it.items })
-            .map { it.toMobileHeroDetails() }
-            .filter { item ->
-                val hasArtwork = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
-                val hasTitle = item.cleanTitle.isNotBlank()
-                val hasPlotInfo = !item.overview.isNullOrBlank() && item.overview.trim().length > 10
-                hasArtwork && hasTitle && hasPlotInfo
+    // --- MOBILE HERO POOL (Prioritizes Arabic & English categories over Kurdish/other languages) ---
+    val categoryNameById = remember(seriesCategories, categoryRows) {
+        buildMap {
+            for (cat in seriesCategories) {
+                put(cat.categoryId, cat.categoryName)
+                put(cat.categoryId.trim(), cat.categoryName)
             }
-            .distinctBy { it.cleanTitle }
-            .shuffled()
+            for (row in categoryRows) {
+                put(row.categoryId, row.categoryName)
+                put(row.categoryId.trim(), row.categoryName)
+            }
+        }
+    }
+
+    val eligibleBannerItems: List<MobileSeriesHeroDetails> = remember(trendingSeries, recentlyAdded, topRated, categoryRows, categoryNameById) {
+        val prioritizedRowItems = categoryRows
+            .sortedBy { HeroLanguagePrioritizer.classifyCategoryName(it.categoryName).rank }
+            .take(8)
+            .flatMap { it.items.take(12) }
+
+        val candidates = (trendingSeries.map { it.media } + recentlyAdded + topRated + prioritizedRowItems)
+            .map { it.toMobileHeroDetails() }
+
+        HeroLanguagePrioritizer.selectHeroBannerItems(
+            candidates = candidates,
+            shuffleWithinTier = true,
+            minPlotLength = 10,
+            cleanTitleOf = { it.cleanTitle },
+            categoryNameOf = { item ->
+                val catId = item.series.remoteCategoryId
+                if (catId.isNullOrBlank()) null else categoryNameById[catId] ?: categoryNameById[catId.trim()]
+            },
+            rawTitleOf = { it.rawTitle },
+            overviewOf = { it.overview },
+            hasArtworkOf = { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
+        )
     }
 
     var currentHeroIndex by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(eligibleBannerItems) {
-        if (eligibleBannerItems.isNotEmpty()) {
+    LaunchedEffect(eligibleBannerItems.size) {
+        if (eligibleBannerItems.size > 1) {
             while (isActive) {
                 delay(10000)
                 currentHeroIndex = (currentHeroIndex + 1) % eligibleBannerItems.size
@@ -211,436 +243,276 @@ private fun MobileSeriesScreenContent(
         }
     }
 
-    val currentHero: MobileSeriesHeroDetails? = remember(eligibleBannerItems, currentHeroIndex) {
-        eligibleBannerItems.getOrNull(currentHeroIndex)
+    val safeHeroIndex = if (eligibleBannerItems.isNotEmpty()) currentHeroIndex % eligibleBannerItems.size else 0
+    val currentHero: MobileSeriesHeroDetails? = remember(eligibleBannerItems, safeHeroIndex) {
+        eligibleBannerItems.getOrNull(safeHeroIndex)
     }
 
     val isTopScrolled = remember {
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
+    val isSyncing by viewModel.isSyncing.collectAsState()
+    val syncStartedMsg = stringResource(R.string.sync_started_toast)
+    val syncSuccessMsg = stringResource(R.string.sync_success_toast)
+    val syncFailedMsg = stringResource(R.string.sync_failed_toast)
+
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-    // SINGLE SEQUENTIAL LAZYCOLUMN (No vertical absolute overlap)
-    LazyColumn(
-        state = scrollState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MobileSeriesTheme.Background),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    GhostMobileRailScaffold(
+        activeTab = MobileNavTab.SERIES,
+        onTabSelected = { tab ->
+            when (tab) {
+                MobileNavTab.HOME -> onNavigateToHome()
+                MobileNavTab.LIVE -> onNavigateToLiveTv()
+                MobileNavTab.RADAR -> onNavigateToRadar()
+                MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
+                MobileNavTab.MOVIES -> onNavigateToMovies()
+                MobileNavTab.SERIES -> {}
+                MobileNavTab.MY_AREA -> onNavigateToFavorites()
+                MobileNavTab.SEARCH -> onNavigateToSearch()
+            }
+        },
+        onNavigateToSearch = onNavigateToSearch,
+        onNavigateToSettings = onNavigateToSettings,
+        onSyncClick = {
+            Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
+            viewModel.syncCatalog { success ->
+                Toast.makeText(
+                    context,
+                    if (success) syncSuccessMsg else syncFailedMsg,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        },
+        isSyncing = isSyncing
     ) {
-        // 1. MOBILE TOP NAVIGATION BAR IN LANDSCAPE (Ensures navbar is visible so user can navigate anywhere)
-        if (!isPortrait) {
-            item {
-                val isSyncing by viewModel.isSyncing.collectAsState()
-                val syncStartedMsg = stringResource(R.string.sync_started_toast)
-                val syncSuccessMsg = stringResource(R.string.sync_success_toast)
-                val syncFailedMsg = stringResource(R.string.sync_failed_toast)
-                MobileTopBar(
-                    activeTab = MobileNavTab.SERIES,
-                    isScrolled = !isTopScrolled.value,
-                    onTabSelected = { tab ->
-                        when (tab) {
-                            MobileNavTab.HOME -> onNavigateToHome()
-                            MobileNavTab.LIVE -> onNavigateToLiveTv()
-                            MobileNavTab.RADAR -> onNavigateToRadar()
-                            MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
-                            MobileNavTab.MOVIES -> onNavigateToMovies()
-                            MobileNavTab.SERIES -> {}
-                            MobileNavTab.MY_AREA -> onNavigateToFavorites()
-                            MobileNavTab.SEARCH -> onNavigateToSearch()
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AppColors.Canvas),
+            contentPadding = PaddingValues(
+                top = if (isPortrait) 8.dp else 12.dp,
+                bottom = 32.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 1. ASYMMETRIC EDITORIAL HERO STAGE
+            item(key = "mobile_series_hero_stage") {
+                if (isPortrait && eligibleBannerItems.isNotEmpty()) {
+                    GhostPortraitHeroCarousel(
+                        items = eligibleBannerItems,
+                        key = { "series_hero_${it.series.id}" }
+                    ) { hero ->
+                        GhostPortraitEditorialHeroStage(
+                            title = hero.cleanTitle,
+                            overview = hero.overview,
+                            posterUrl = hero.posterUrl,
+                            backdropUrl = hero.backdropUrl,
+                            rating = hero.voteAverage,
+                            qualityTag = hero.qualityTag,
+                            year = hero.year,
+                            eyebrow = stringResource(R.string.nav_series)
+                        ) {
+                            MobilePrimaryButton(
+                                text = stringResource(R.string.action_watch_series),
+                                icon = Icons.Default.PlayArrow,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSeriesClick(hero.series) }
+                            )
+                            MobileSecondaryButton(
+                                text = stringResource(R.string.action_details),
+                                icon = Icons.Default.Info,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSeriesClick(hero.series) }
+                            )
                         }
-                    },
-                    onNavigateToSearch = onNavigateToSearch,
-                    onNavigateToSettings = onNavigateToSettings,
-                    onSyncClick = {
-                        Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
-                        viewModel.syncCatalog { success ->
-                            Toast.makeText(
-                                context,
-                                if (success) syncSuccessMsg else syncFailedMsg,
-                                Toast.LENGTH_SHORT
-                            ).show()
+                    }
+                } else {
+                    currentHero?.let { hero ->
+                        GhostEditorialHeroStage(
+                            title = hero.cleanTitle,
+                            overview = hero.overview,
+                            posterUrl = hero.posterUrl,
+                            backdropUrl = hero.backdropUrl,
+                            rating = hero.voteAverage,
+                            qualityTag = hero.qualityTag,
+                            year = hero.year,
+                            genre = hero.genre,
+                            eyebrow = stringResource(R.string.nav_series),
+                            currentIndex = safeHeroIndex,
+                            totalCount = eligibleBannerItems.size,
+                            isCompact = true,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        ) {
+                            MobilePrimaryButton(
+                                text = stringResource(R.string.action_watch_series),
+                                icon = Icons.Default.PlayArrow,
+                                onClick = { onSeriesClick(hero.series) }
+                            )
+                            MobileSecondaryButton(
+                                text = stringResource(R.string.action_details),
+                                icon = Icons.Default.Info,
+                                onClick = { onSeriesClick(hero.series) }
+                            )
                         }
-                    },
-                    isSyncing = isSyncing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp)
+                    }
+                }
+            }
+
+            // 2. CATEGORY BROWSER TRIGGER BAR
+            if (seriesCategories.isNotEmpty()) {
+                item(key = "mobile_series_category_browser_trigger") {
+                    GhostCategoryBrowserTriggerBar(
+                        title = stringResource(R.string.home_series_categories),
+                        categoriesCount = seriesCategories.size,
+                        onOpenBrowser = { showCategoriesPopup = true },
+                        isTv = false,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
+            // 2.5. BROWSE SERIES BY BRAND HORIZONTAL SHELF
+            item(key = "mobile_browse_series_by_brand_shelf") {
+                BrowseSeriesByBrandShelf(
+                    brandCounts = seriesBrandCounts,
+                    onBrandClick = onSeriesBrandClick,
+                    isTv = false
                 )
             }
-        }
 
-        // 2. HERO COMPACT SECTION (320dp in Portrait matches Home, 210dp in Landscape)
-        item {
-            if (isPortrait) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp)
-                        .background(Color(0xFF0B0E14))
-                ) {
-                    currentHero?.let { hero ->
-                        SubcomposeAsyncImage(
-                            model = hero.backdropUrl ?: hero.posterUrl,
-                            contentDescription = hero.cleanTitle,
-                            contentScale = ContentScale.Crop,
-                            alignment = Alignment.TopCenter,
-                            modifier = Modifier.fillMaxSize(),
-                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { ShimmerBox(Modifier.fillMaxSize()) }
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(80.dp)
-                                .align(Alignment.TopCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xCC0B0E14),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color(0x880B0E14),
-                                            Color(0xEE0B0E14),
-                                            Color(0xFF0B0E14)
-                                        ),
-                                        startY = 120f
-                                    )
-                                )
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+            // 3. WEEKLY TRENDING SERIES — 16:9 Editorial Landscape Cards
+            if (trendingSeries.isNotEmpty()) {
+                item(key = "mobile_trending_series_row") {
+                    MobileSeriesSectionHeader(title = stringResource(R.string.trending_row_series_title)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            Text(
-                                text = hero.cleanTitle,
-                                style = TextStyle(
-                                    color = Color.White,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
-                                    shadow = Shadow(
-                                        color = Color.Black.copy(alpha = 0.9f),
-                                        offset = Offset(1f, 1f),
-                                        blurRadius = 6f
-                                    )
-                                ),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            MobileSeriesHeroBadges(hero = hero)
-
-                            if (!hero.overview.isNullOrBlank()) {
-                                Text(
-                                    text = hero.overview,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = Color(0xFFC0C4CC),
-                                        textAlign = TextAlign.Center
-                                    ),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp
-                                )
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                MobilePrimaryButton(
-                                    text = stringResource(R.string.action_watch_series),
-                                    icon = Icons.Default.PlayArrow,
-                                    onClick = { onSeriesClick(hero.series) }
-                                )
-
-                                MobileSecondaryButton(
-                                    text = stringResource(R.string.action_details),
-                                    icon = Icons.Default.Info,
-                                    onClick = { onSeriesClick(hero.series) }
+                            itemsIndexed(trendingSeries, key = { _, entry -> "trend_series_${entry.media.id}" }) { _, entry ->
+                                val series = entry.media
+                                val rating = if (series.rating > 0) String.format(java.util.Locale.US, "%.1f", series.rating) else null
+                                GhostMobileEditorialLandscapeCard(
+                                    rawTitle = series.name,
+                                    artworkUrl = series.cover?.takeIf { it.isNotBlank() } ?: series.backdropUrl,
+                                    rating = rating,
+                                    trendingViewsCount = entry.viewsCount,
+                                    isFavorite = series.isFavorite,
+                                    onClick = { onSeriesClick(series) },
+                                    onToggleFavorite = { viewModel.toggleFavorite(series) }
                                 )
                             }
                         }
                     }
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                        .background(Color(0xFF0B0E14))
-                ) {
-                    currentHero?.let { hero ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.75f)
-                                .fillMaxHeight()
-                                .align(Alignment.CenterEnd)
+            }
+
+            // 4. CONTINUE WATCHING (directly below Trending Now)
+            if (continueWatching.isNotEmpty()) {
+                item(key = "mobile_continue_watching_series_row") {
+                    MobileSeriesSectionHeader(title = stringResource(R.string.home_continue_watching)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            SubcomposeAsyncImage(
-                                model = hero.backdropUrl ?: hero.posterUrl,
-                                contentDescription = hero.cleanTitle,
-                                contentScale = ContentScale.Crop,
-                                alignment = Alignment.Center,
-                                modifier = Modifier.fillMaxSize(),
-                                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                error = { ShimmerBox(Modifier.fillMaxSize()) }
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                Color(0xFF0B0E14),
-                                                Color(0xF00B0E14),
-                                                Color(0x660B0E14),
-                                                Color.Transparent
-                                            ),
-                                            startX = 0f,
-                                            endX = 350f
-                                        )
-                                    )
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                Color(0x990B0E14),
-                                                Color(0xFF0B0E14)
-                                            ),
-                                            startY = 90f
-                                        )
-                                    )
-                            )
+                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                                MobileSeriesContinueCard(
+                                    history = history,
+                                    onClick = { onResumeHistoryItem(history) }
+                                )
+                            }
                         }
+                    }
+                }
+            }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth(0.50f)
-                                .align(Alignment.CenterStart)
-                                .padding(start = 20.dp, top = 8.dp, bottom = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+            // 5. RECENTLY ADDED SERIES (directly below Continue Watching)
+            if (recentlyAdded.isNotEmpty()) {
+                item(key = "mobile_recently_added_series_row") {
+                    MobileSeriesSectionHeader(title = stringResource(R.string.home_recently_added_series)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            Text(
-                                text = hero.cleanTitle,
-                                style = TextStyle(
-                                    color = Color.White,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = Shadow(
-                                        color = Color.Black.copy(alpha = 0.85f),
-                                        offset = Offset(1f, 1f),
-                                        blurRadius = 4f
-                                    )
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            MobileSeriesHeroBadges(hero = hero)
-
-                            if (!hero.overview.isNullOrBlank()) {
-                                Text(
-                                    text = hero.overview,
-                                    style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
-                                )
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                MobilePrimaryButton(
-                                    text = stringResource(R.string.action_watch_series),
-                                    icon = Icons.Default.PlayArrow,
-                                    onClick = { onSeriesClick(hero.series) }
-                                )
-
-                                MobileSecondaryButton(
-                                    text = stringResource(R.string.action_details),
-                                    icon = Icons.Default.Info,
-                                    onClick = { onSeriesClick(hero.series) }
+                            itemsIndexed(recentlyAdded, key = { _, s -> s.id }) { _, series ->
+                                val rating = if (series.rating > 0) String.format(java.util.Locale.US, "%.1f", series.rating) else null
+                                MobilePosterCardWithTag(
+                                    title = series.name,
+                                    posterUrl = series.cover ?: series.backdropUrl,
+                                    rating = rating,
+                                    year = series.releaseDate?.take(4),
+                                    onClick = { onSeriesClick(series) },
+                                    isFavorite = series.isFavorite,
+                                    onToggleFavorite = { viewModel.toggleFavorite(series) }
                                 )
                             }
                         }
                     }
                 }
             }
-        }
 
-        // 2.5 WEEKLY TRENDING SERIES ON APP
-        if (trendingSeries.isNotEmpty()) {
-            item(key = "mobile_trending_series_row") {
-                MobileSeriesSectionHeader(title = stringResource(R.string.trending_row_series_title)) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        itemsIndexed(trendingSeries, key = { _, entry -> "trend_series_${entry.media.id}" }) { _, entry ->
-                            val series = entry.media
-                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
-                            MobilePosterCardWithTag(
-                                title = series.name,
-                                posterUrl = series.cover ?: series.backdropUrl,
-                                rating = rating,
-                                year = series.releaseDate?.take(4),
-                                onClick = { onSeriesClick(series) },
-                                isFavorite = series.isFavorite,
-                                onToggleFavorite = { viewModel.toggleFavorite(series) },
-                                trendingViewsCount = entry.viewsCount
-                            )
+            // 6. TOP RATED SERIES
+            if (topRated.isNotEmpty()) {
+                item(key = "mobile_top_rated_series_row") {
+                    MobileSeriesSectionHeader(title = stringResource(R.string.home_top_rated_series)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            itemsIndexed(topRated, key = { _, s -> s.id }) { _, series ->
+                                val rating = if (series.rating > 0) String.format(java.util.Locale.US, "%.1f", series.rating) else null
+                                MobilePosterCardWithTag(
+                                    title = series.name,
+                                    posterUrl = series.cover ?: series.backdropUrl,
+                                    rating = rating,
+                                    year = series.releaseDate?.take(4),
+                                    onClick = { onSeriesClick(series) },
+                                    isFavorite = series.isFavorite,
+                                    onToggleFavorite = { viewModel.toggleFavorite(series) }
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // 3. ROW 1 (IMMEDIATE FIRST SHELF BELOW HERO): Recently Added Series
-        if (recentlyAdded.isNotEmpty()) {
-            item {
-                MobileSeriesSectionHeader(title = stringResource(R.string.home_recently_added_series)) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
+            // 7+. DYNAMIC XTREAM SERIES CATEGORIES
+            itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
+                if (categoryRow.items.isNotEmpty()) {
+                    MobileSeriesSectionHeader(
+                        title = categoryRow.categoryName,
+                        onSeeAllClick = { onCategoryClick(categoryRow.categoryId, categoryRow.categoryName) }
                     ) {
-                        itemsIndexed(recentlyAdded, key = { _, s -> s.id }) { _, series ->
-                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
-                            MobilePosterCardWithTag(
-                                title = series.name,
-                                posterUrl = series.cover ?: series.backdropUrl,
-                                rating = rating,
-                                year = series.releaseDate?.take(4),
-                                onClick = { onSeriesClick(series) },
-                                isFavorite = series.isFavorite,
-                                onToggleFavorite = { viewModel.toggleFavorite(series) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. ROW 2: "باقات المسلسلات" (CATEGORY CHIPS ROW)
-        if (seriesCategories.isNotEmpty()) {
-            item {
-                MobileTop10SeriesCategoriesRow(
-                    categories = seriesCategories,
-                    viewModel = viewModel,
-                    onCategoryClick = { catId, catName -> onCategoryClick(catId, catName) },
-                    onShowAllClick = { showCategoriesPopup = true }
-                )
-            }
-        }
-
-        // 6. Top Rated Series WITH TITLE TAGS
-        if (topRated.isNotEmpty()) {
-            item {
-                MobileSeriesSectionHeader(title = stringResource(R.string.home_top_rated_series)) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        itemsIndexed(topRated, key = { _, s -> s.id }) { _, series ->
-                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
-                            MobilePosterCardWithTag(
-                                title = series.name,
-                                posterUrl = series.cover ?: series.backdropUrl,
-                                rating = rating,
-                                year = series.releaseDate?.take(4),
-                                onClick = { onSeriesClick(series) },
-                                isFavorite = series.isFavorite,
-                                onToggleFavorite = { viewModel.toggleFavorite(series) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. Continue Watching
-        if (continueWatching.isNotEmpty()) {
-            item {
-                MobileSeriesSectionHeader(title = stringResource(R.string.home_continue_watching)) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
-                            MobileSeriesContinueCard(
-                                history = history,
-                                onClick = { onResumeHistoryItem(history) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8+. DYNAMIC XTREAM SERIES CATEGORIES
-        itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
-            if (categoryRow.items.isNotEmpty()) {
-                MobileSeriesSectionHeader(
-                    title = categoryRow.categoryName,
-                    onSeeAllClick = { onCategoryClick(categoryRow.categoryId, categoryRow.categoryName) }
-                ) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        val itemsToShow = categoryRow.items.take(30)
-                        itemsIndexed(itemsToShow, key = { _, s -> s.id }) { _, series ->
-                            val rating = if (series.rating > 0) String.format("%.1f", series.rating) else null
-                            MobilePosterCardWithTag(
-                                title = series.name,
-                                posterUrl = series.cover ?: series.backdropUrl,
-                                rating = rating,
-                                year = series.releaseDate?.take(4),
-                                onClick = { onSeriesClick(series) },
-                                isFavorite = series.isFavorite,
-                                onToggleFavorite = { viewModel.toggleFavorite(series) }
-                            )
-                        }
-                        item {
-                            MobileSeeMorePosterCard(
-                                title = stringResource(R.string.action_see_more),
-                                subtitle = categoryRow.categoryName,
-                                width = 112.dp,
-                                onClick = {
-                                    onCategoryClick(categoryRow.categoryId, categoryRow.categoryName)
-                                }
-                            )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            val itemsToShow = categoryRow.items.take(30)
+                            itemsIndexed(itemsToShow, key = { _, s -> s.id }) { _, series ->
+                                val rating = if (series.rating > 0) String.format(java.util.Locale.US, "%.1f", series.rating) else null
+                                MobilePosterCardWithTag(
+                                    title = series.name,
+                                    posterUrl = series.cover ?: series.backdropUrl,
+                                    rating = rating,
+                                    year = series.releaseDate?.take(4),
+                                    onClick = { onSeriesClick(series) },
+                                    isFavorite = series.isFavorite,
+                                    onToggleFavorite = { viewModel.toggleFavorite(series) }
+                                )
+                            }
+                            item {
+                                MobileSeeMorePosterCard(
+                                    title = stringResource(R.string.action_see_more),
+                                    subtitle = categoryRow.categoryName,
+                                    width = 106.dp,
+                                    onClick = {
+                                        onCategoryClick(categoryRow.categoryId, categoryRow.categoryName)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -648,11 +520,12 @@ private fun MobileSeriesScreenContent(
         }
     }
 
-    // --- 4. POPUP CATEGORIES DIALOG ---
+    // MODAL CATEGORY BROWSER BOTTOM SHEET
     if (showCategoriesPopup) {
-        MobileSeriesCategoriesPopupDialog(
+        GhostMobileCategoryBottomSheet(
+            title = stringResource(R.string.home_all_series_categories),
             categories = seriesCategories,
-            viewModel = viewModel,
+            countProvider = { catId -> viewModel.getCategoryCount(catId) },
             onDismiss = { showCategoriesPopup = false },
             onCategoryClick = { catId, catName ->
                 showCategoriesPopup = false
@@ -730,54 +603,50 @@ private fun MobileSeriesSectionHeader(
     onSeeAllClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+    Column(modifier = Modifier.padding(vertical = 2.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 4.dp)
-                .then(
-                    if (onSeeAllClick != null) Modifier.clickable { onSeeAllClick() }
-                    else Modifier
-                )
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height(14.dp)
-                        .background(MobileSeriesTheme.AccentCyan, RoundedCornerShape(2.dp))
-                )
-                Text(
-                    text = title.uppercase(),
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
-                )
-            }
+            Text(
+                text = title,
+                color = AppColors.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
 
             if (onSeeAllClick != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    onClick = onSeeAllClick,
+                    shape = RoundedCornerShape(14.dp),
+                    color = AppColors.Surface,
+                    border = BorderStroke(1.dp, AppColors.Outline)
                 ) {
-                    Text(
-                        text = stringResource(R.string.action_show_all),
-                        color = MobileSeriesTheme.AccentCyan,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = stringResource(R.string.action_show_all),
-                        tint = MobileSeriesTheme.AccentCyan,
-                        modifier = Modifier.size(13.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_show_all),
+                            color = AppColors.Brand,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = stringResource(R.string.action_show_all),
+                            tint = AppColors.Brand,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
                 }
             }
         }
@@ -885,86 +754,101 @@ private fun MobileSeriesContinueCard(
     history: PlaybackHistory,
     onClick: () -> Unit
 ) {
-    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val cleanTitle = remember(history.name) { resolveCardDisplayTitle(history.name) }
     val languageTag = remember(history.name) { extractLanguageTag(history.name) }
     val qualityTag = remember(history.name) { extractQualityTag(history.name) }
+    val validArtworkUrl = remember(history.backdropUrl, history.posterUrl) {
+        history.backdropUrl?.takeIf { it.isNotBlank() } ?: history.posterUrl?.takeIf { it.isNotBlank() }
+    }
+    val progress = if (history.durationMs > 0) (history.lastPositionMs.toFloat() / history.durationMs).coerceIn(0.02f, 1f) else 0f
 
-    Box(
+    Column(
         modifier = Modifier
-            .width(180.dp)
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(10.dp))
+            .width(196.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.CanvasElevated)
+            .border(1.dp, AppColors.Outline, RoundedCornerShape(16.dp))
             .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = history.backdropUrl ?: history.posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(0.88f),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
-
-        // 4K Ultra HD Badge / Quality Tag on top-start
-        QualityBadge(
-            qualityTag = qualityTag,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(4.dp)
-        )
-
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                    )
-                ),
-            contentAlignment = Alignment.BottomStart
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(AppColors.Surface)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            if (validArtworkUrl != null) {
+                SubcomposeAsyncImage(
+                    model = validArtworkUrl,
+                    contentDescription = cleanTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                )
+            } else {
+                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+            }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = AppColors.Brand,
+                trackColor = AppColors.Canvas.copy(alpha = 0.65f)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                if (languageTag != null) {
-                    Surface(
-                        color = Color(0xFFA855F7),
-                        shape = RoundedCornerShape(3.dp),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = Color.Black,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
                 Text(
                     text = cleanTitle,
-                    color = Color.White,
+                    color = AppColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Row(
+                    modifier = Modifier.height(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (history.seasonNumber != null && history.episodeNumber != null) {
+                        InlineMetaPill(text = "S${history.seasonNumber} E${history.episodeNumber}", accent = true)
+                    }
+                    if (qualityTag != null) InlineMetaPill(text = qualityTag)
+                    if (languageTag != null) InlineMetaPill(text = languageTag, accent = true)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(AppColors.BrandMuted),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = AppColors.Brand,
+                    modifier = Modifier.size(15.dp)
+                )
             }
         }
-
-        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(3.dp),
-            color = MobileSeriesTheme.PrimaryTeal,
-            trackColor = Color.White.copy(alpha = 0.2f)
-        )
     }
 }
 

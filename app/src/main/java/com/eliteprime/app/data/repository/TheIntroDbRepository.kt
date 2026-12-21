@@ -50,25 +50,32 @@ class TheIntroDbRepository @Inject constructor(
          * an optional release year for accurate TMDB lookup.
          */
         fun cleanTitleForTmdbSearch(rawTitle: String): Pair<String, Int?> {
-            var working = rawTitle.trim()
-            val year = YEAR_REGEX.find(working)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (rawTitle.isBlank()) return "" to null
+            val safeTitle = if (rawTitle.length > 2048) rawTitle.take(2048) else rawTitle
 
-            working = PREFIX_TAG_REGEX.replace(working, "")
-            working = SEASON_EP_REGEX.replace(working, "")
-            working = BRACKETED_TAG_REGEX.replace(working, " ")
-            working = YEAR_REGEX.replace(working, " ")
-            working = QUALITY_TAG_REGEX.replace(working, " ")
-            working = working
-                .replace('|', ' ')
-                .replace('_', ' ')
-                .replace(WHITESPACE_REGEX, " ")
-                .trim(' ', '-', ':', '.', '/')
+            return runCatching {
+                var working = safeTitle.trim()
+                val year = YEAR_REGEX.find(working)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
-            if (working.isBlank()) {
-                working = rawTitle.trim()
+                working = PREFIX_TAG_REGEX.replace(working, "")
+                working = SEASON_EP_REGEX.replace(working, "")
+                working = BRACKETED_TAG_REGEX.replace(working, " ")
+                working = YEAR_REGEX.replace(working, " ")
+                working = QUALITY_TAG_REGEX.replace(working, " ")
+                working = working
+                    .replace('|', ' ')
+                    .replace('_', ' ')
+                    .replace(WHITESPACE_REGEX, " ")
+                    .trim(' ', '-', ':', '.', '/')
+
+                if (working.isBlank()) {
+                    working = safeTitle.trim()
+                }
+
+                working to year
+            }.getOrElse {
+                safeTitle.trim() to null
             }
-
-            return working to year
         }
     }
 

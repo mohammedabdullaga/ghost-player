@@ -444,7 +444,7 @@ fun MatchAudioSyncControllerOverlay(
                                 shape = RoundedCornerShape(8.dp),
                                 color = when {
                                     isAutoSyncFocused -> Color.White
-                                    isAutoSyncScanning -> Color(0xFFA855F7)
+                                    isAutoSyncScanning -> Color(0xFF00D2C4)
                                     canAutoSync -> Color(0xFF00C853)
                                     else -> Color(0x22FFFFFF)
                                 },
@@ -452,7 +452,7 @@ fun MatchAudioSyncControllerOverlay(
                                     width = if (isAutoSyncFocused) 2.dp else 1.dp,
                                     color = when {
                                         isAutoSyncFocused -> Color.Yellow
-                                        isAutoSyncScanning -> Color(0xFFC084FC)
+                                        isAutoSyncScanning -> Color(0xFF00E5FF)
                                         canAutoSync -> Color(0xFF00E676)
                                         else -> Color(0x44FFFFFF)
                                     }
@@ -875,14 +875,14 @@ private fun SmallStepButton(
         shape = RoundedCornerShape(6.dp),
         color = when {
             isFocused -> Color.White
-            isHighlight -> Color(0x33A855F7)
+            isHighlight -> Color(0x2E00D2C4)
             else -> Color(0xFF1F293D)
         },
         border = BorderStroke(
             width = 1.dp,
             color = when {
                 isFocused -> Color.Yellow
-                isHighlight -> Color(0xFFA855F7)
+                isHighlight -> Color(0xFF00D2C4)
                 else -> Color(0x3300E5FF)
             }
         ),
@@ -901,7 +901,7 @@ private fun SmallStepButton(
                 text = label,
                 color = when {
                     isFocused -> Color.Black
-                    isHighlight -> Color(0xFFC084FC)
+                    isHighlight -> Color(0xFF00E5FF)
                     else -> Color.White
                 },
                 fontSize = 9.5.sp,

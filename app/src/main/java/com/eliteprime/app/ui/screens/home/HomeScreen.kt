@@ -185,6 +185,7 @@ fun HomeScreen(
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
     onSearchTeam: (String) -> Unit = {},
+    onBrandClick: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -208,6 +209,7 @@ fun HomeScreen(
             onResumeHistoryItem = onResumeHistoryItem,
             onPlayMatchChannel = onPlayMatchChannel,
             onSearchTeam = onSearchTeam,
+            onBrandClick = onBrandClick,
             viewModel = viewModel
         )
     } else {
@@ -229,6 +231,7 @@ fun HomeScreen(
                 onResumeHistoryItem = onResumeHistoryItem,
                 onPlayMatchChannel = onPlayMatchChannel,
                 onSearchTeam = onSearchTeam,
+                onBrandClick = onBrandClick,
                 viewModel = viewModel
             )
         } else {
@@ -250,6 +253,7 @@ fun HomeScreen(
                 onResumeHistoryItem = onResumeHistoryItem,
                 onPlayMatchChannel = onPlayMatchChannel,
                 onSearchTeam = onSearchTeam,
+                onBrandClick = onBrandClick,
                 viewModel = viewModel
             )
         }
@@ -275,6 +279,7 @@ private fun MobileHomeScreenContent(
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
     onSearchTeam: (String) -> Unit = {},
+    onBrandClick: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -332,203 +337,103 @@ private fun MobileHomeScreenContent(
             .shuffled()
     }
 
-    var currentHeroIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(eligibleHeroItems) {
-        if (eligibleHeroItems.isNotEmpty()) {
-            while (isActive) {
-                delay(10000)
-                currentHeroIndex = (currentHeroIndex + 1) % eligibleHeroItems.size
-            }
-        }
-    }
-
-    val currentHero = remember(eligibleHeroItems, currentHeroIndex) {
-        eligibleHeroItems.getOrNull(currentHeroIndex)
-    }
-
     val isTopScrolled = remember {
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    // SINGLE SEQUENTIAL LAZYCOLUMN (Collapsed dead vertical space)
-    LazyColumn(
-        state = scrollState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MobileTheme.Background),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    val isSyncing by viewModel.isSyncing.collectAsState()
+
+    GhostMobileRailScaffold(
+        activeTab = MobileNavTab.HOME,
+        onTabSelected = { tab ->
+            when (tab) {
+                MobileNavTab.HOME -> {}
+                MobileNavTab.LIVE -> onNavigateToLiveTv()
+                MobileNavTab.RADAR -> onNavigateToRadar()
+                MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
+                MobileNavTab.MOVIES -> onNavigateToMovies()
+                MobileNavTab.SERIES -> onNavigateToSeries()
+                MobileNavTab.MY_AREA -> onNavigateToFavorites()
+                MobileNavTab.SEARCH -> onNavigateToSearch()
+            }
+        },
+        onNavigateToSearch = onNavigateToSearch,
+        onNavigateToSettings = onNavigateToSettings,
+        onSyncClick = {
+            Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
+            viewModel.syncCatalog { success ->
+                Toast.makeText(
+                    context,
+                    if (success) syncSuccessMsg else syncFailedMsg,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        },
+        isSyncing = isSyncing
     ) {
-        // 1. MOBILE TOP NAVIGATION BAR
-        item {
-            val isSyncing by viewModel.isSyncing.collectAsState()
-            MobileTopBar(
-                activeTab = MobileNavTab.HOME,
-                isScrolled = !isTopScrolled.value,
-                onTabSelected = { tab ->
-                    when (tab) {
-                        MobileNavTab.HOME -> {}
-                        MobileNavTab.LIVE -> onNavigateToLiveTv()
-                        MobileNavTab.RADAR -> onNavigateToRadar()
-                        MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
-                        MobileNavTab.MOVIES -> onNavigateToMovies()
-                        MobileNavTab.SERIES -> onNavigateToSeries()
-                        MobileNavTab.MY_AREA -> onNavigateToFavorites()
-                        MobileNavTab.SEARCH -> onNavigateToSearch()
-                    }
-                },
-                onNavigateToSearch = onNavigateToSearch,
-                onNavigateToSettings = onNavigateToSettings,
-                onSyncClick = {
-                    Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
-                    viewModel.syncCatalog { success ->
-                        Toast.makeText(
-                            context,
-                            if (success) syncSuccessMsg else syncFailedMsg,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                },
-                isSyncing = isSyncing,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp)
-            )
-        }
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
 
-        // 2. HERO COMPACT SECTION (210dp Height preserves 16:9 backdrop depth)
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(210.dp)
-                    .background(Color(0xFF0B0E14))
-            ) {
-                currentHero?.let { hero ->
-                    // BACKDROP IMAGE LAYER (Right-aligned 75% width, expands cleanly)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.75f)
-                            .fillMaxHeight()
-                            .align(Alignment.CenterEnd)
+        // 1. SCROLLABLE ASYMMETRIC SPLIT EDITORIAL HERO CAROUSEL
+        if (eligibleHeroItems.isNotEmpty()) {
+            item(key = "home_hero_carousel") {
+                GhostPortraitHeroCarousel(
+                    items = eligibleHeroItems,
+                    horizontalPadding = 16.dp,
+                    key = { "${it.type}_${it.id}_${it.cleanTitle}" }
+                ) { hero ->
+                    GhostEditorialHeroStage(
+                        title = hero.cleanTitle,
+                        overview = hero.overview,
+                        posterUrl = hero.posterUrl,
+                        backdropUrl = hero.backdropUrl,
+                        rating = hero.voteAverage,
+                        qualityTag = hero.qualityTag,
+                        year = hero.year,
+                        genre = hero.genre,
+                        eyebrow = if (hero.type == "series") stringResource(R.string.nav_series) else stringResource(R.string.nav_movies),
+                        currentIndex = 0,
+                        totalCount = 0,
+                        isCompact = true
                     ) {
-                        SubcomposeAsyncImage(
-                            model = hero.backdropUrl ?: hero.posterUrl,
-                            contentDescription = hero.cleanTitle,
-                            contentScale = ContentScale.Crop,
-                            alignment = Alignment.Center,
-                            modifier = Modifier.fillMaxSize(),
-                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { ShimmerBox(Modifier.fillMaxSize()) }
-                        )
-
-                        // Mandatory Gradient 1: Smooth Left Fade
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xFF0B0E14),
-                                            Color(0xF00B0E14),
-                                            Color(0x660B0E14),
-                                            Color.Transparent
-                                        ),
-                                        startX = 0f,
-                                        endX = 350f
-                                    )
-                                )
-                        )
-
-                        // Mandatory Gradient 2: Bottom Fade
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color(0x990B0E14),
-                                            Color(0xFF0B0E14)
-                                        ),
-                                        startY = 90f
-                                    )
-                                )
-                        )
-                    }
-
-                    // FOREGROUND METADATA (Left-aligned, zero vertical gap)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(0.50f)
-                            .align(Alignment.CenterStart)
-                            .padding(start = 20.dp, top = 8.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = hero.cleanTitle,
-                            style = TextStyle(
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.85f),
-                                    offset = Offset(1f, 1f),
-                                    blurRadius = 4f
-                                )
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        MobileHeroBadges(hero = hero)
-
-                        if (!hero.overview.isNullOrBlank()) {
-                            Text(
-                                text = hero.overview,
-                                style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFC0C4CC)),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            MobilePrimaryButton(
-                                text = stringResource(R.string.action_play_now),
-                                icon = Icons.Default.PlayArrow,
-                                onClick = {
-                                    when (val item = hero.originalItem) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
+                        MobilePrimaryButton(
+                            text = stringResource(R.string.action_play_now),
+                            icon = Icons.Default.PlayArrow,
+                            onClick = {
+                                when (val item = hero.originalItem) {
+                                    is Movie -> onMovieClick(item)
+                                    is Series -> onSeriesClick(item)
                                 }
-                            )
+                            }
+                        )
 
-                            MobileSecondaryButton(
-                                text = stringResource(R.string.action_details),
-                                icon = Icons.Default.Info,
-                                onClick = {
-                                    when (val item = hero.originalItem) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
+                        MobileSecondaryButton(
+                            text = stringResource(R.string.action_details),
+                            icon = Icons.Default.Info,
+                            onClick = {
+                                when (val item = hero.originalItem) {
+                                    is Movie -> onMovieClick(item)
+                                    is Series -> onSeriesClick(item)
                                 }
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             }
         }
 
-        // 3. ROW SPACER
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
+        // 2. EXPLORE BY BRAND SHELF (16:9 Artwork Cards)
+        item(key = "home_explore_by_brand_row") {
+            ExploreByBrandShelf(
+                onBrandClick = onBrandClick,
+                isTv = false,
+                horizontalPadding = 16.dp,
+                cardWidth = 176.dp
+            )
         }
 
         // 3.2 TOP EUROPEAN CLUBS MATCHES (Today & Tomorrow)
@@ -558,13 +463,13 @@ private fun MobileHomeScreenContent(
             }
         }
 
-        // 3.5 WEEKLY TRENDING ON APP SHELF (Movies & Series watched this week)
+        // 3.5 WEEKLY TRENDING ON APP SHELF (Varied 16:9 Editorial Landscape Cards)
         if (uiState.appTrendingItems.isNotEmpty()) {
             item(key = "home_app_trending_row") {
                 MobileSectionHeader(title = stringResource(R.string.trending_row_home_title)) {
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp)
                     ) {
                         itemsIndexed(uiState.appTrendingItems, key = { idx, entry ->
                             when (val media = entry.media) {
@@ -579,19 +484,14 @@ private fun MobileHomeScreenContent(
                                 is Series -> item.name
                                 else -> ""
                             }
-                            val posterUrl = when (item) {
-                                is Movie -> item.streamIcon ?: item.backdropUrl
-                                is Series -> item.cover ?: item.backdropUrl
+                            val artworkUrl = when (item) {
+                                is Movie -> item.streamIcon?.takeIf { it.isNotBlank() } ?: item.backdropUrl
+                                is Series -> item.cover?.takeIf { it.isNotBlank() } ?: item.backdropUrl
                                 else -> null
                             }
                             val rating = when (item) {
                                 is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
                                 is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                else -> null
-                            }
-                            val year = when (item) {
-                                is Movie -> item.releaseDate?.take(4)
-                                is Series -> item.releaseDate?.take(4)
                                 else -> null
                             }
                             val isFav = when (item) {
@@ -600,25 +500,24 @@ private fun MobileHomeScreenContent(
                                 else -> false
                             }
 
-                            MobilePosterCardWithTag(
-                                title = title,
-                                posterUrl = posterUrl,
+                            GhostMobileEditorialLandscapeCard(
+                                rawTitle = title,
+                                artworkUrl = artworkUrl,
                                 rating = rating,
-                                year = year,
+                                trendingViewsCount = entry.viewsCount,
+                                isFavorite = isFav,
                                 onClick = {
                                     when (item) {
                                         is Movie -> onMovieClick(item)
                                         is Series -> onSeriesClick(item)
                                     }
                                 },
-                                isFavorite = isFav,
                                 onToggleFavorite = {
                                     when (item) {
                                         is Movie -> viewModel.toggleFavorite(item)
                                         is Series -> viewModel.toggleFavorite(item)
                                     }
-                                },
-                                trendingViewsCount = entry.viewsCount
+                                }
                             )
                         }
                     }
@@ -717,120 +616,6 @@ private fun MobileHomeScreenContent(
                 }
             }
         }
-
-        // 6. DOWNLOADS
-        if (uiState.downloadsCount > 0) {
-            item {
-                MobileSectionHeader(title = stringResource(R.string.home_downloads)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .height(60.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .clickable { onNavigateToDownloads() }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null,
-                                tint = MobileTheme.PrimaryTeal,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.home_downloads_titles_count, uiState.downloadsCount),
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = stringResource(R.string.home_tap_to_browse),
-                                    color = MobileTheme.TextMuted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7+. DYNAMIC XTREAM CATEGORIES
-        itemsIndexed(uiState.categoryRows, key = { _, cat -> "${cat.type}_${cat.categoryId}" }) { _, categoryRow ->
-            if (categoryRow.items.isNotEmpty()) {
-                MobileSectionHeader(title = categoryRow.categoryName) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        val itemsToShow = categoryRow.items.take(30)
-                        itemsIndexed(itemsToShow) { _, item ->
-                            val title = when (item) {
-                                is Movie -> item.name
-                                is Series -> item.name
-                                else -> ""
-                            }
-                            val posterUrl = when (item) {
-                                is Movie -> item.streamIcon ?: item.backdropUrl
-                                is Series -> item.cover ?: item.backdropUrl
-                                else -> null
-                            }
-                            val rating = when (item) {
-                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                else -> null
-                            }
-                            val year = when (item) {
-                                is Movie -> item.releaseDate?.take(4)
-                                is Series -> item.releaseDate?.take(4)
-                                else -> null
-                            }
-                            val isFav = when (item) {
-                                is Movie -> item.isFavorite
-                                is Series -> item.isFavorite
-                                else -> false
-                            }
-
-                            MobilePosterCardWithTag(
-                                title = title,
-                                posterUrl = posterUrl,
-                                rating = rating,
-                                year = year,
-                                onClick = {
-                                    when (item) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
-                                },
-                                isFavorite = isFav,
-                                onToggleFavorite = {
-                                    when (item) {
-                                        is Movie -> viewModel.toggleFavorite(item)
-                                        is Series -> viewModel.toggleFavorite(item)
-                                    }
-                                }
-                            )
-                        }
-                        item {
-                            MobileSeeMorePosterCard(
-                                title = stringResource(R.string.action_see_more),
-                                subtitle = categoryRow.categoryName,
-                                width = 102.dp,
-                                onClick = {
-                                    onCategoryClick(categoryRow.categoryId, categoryRow.categoryName, categoryRow.type)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -906,23 +691,17 @@ private fun MobileSectionHeader(
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
-                .padding(start = 20.dp, bottom = 8.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                 .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(14.dp)
-                    .background(MobileTheme.AccentCyan, RoundedCornerShape(2.dp))
-            )
             Text(
-                text = title.uppercase(),
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
+                text = title,
+                color = com.eliteprime.app.ui.theme.AppColors.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.2.sp
             )
         }
         content()
@@ -947,16 +726,18 @@ fun MobilePosterCardWithTag(
     val favRemovedMsg = stringResource(R.string.fav_removed)
     var showMenu by remember { mutableStateOf(false) }
 
-    val cleanTitle = remember(title) { cleanStreamName(title) }
+    val cleanTitle = remember(title) { resolveCardDisplayTitle(title) }
     val languageTag = remember(title) { extractLanguageTag(title) }
     val qualityTag = remember(title) { extractQualityTag(title) }
+    val validPosterUrl = remember(posterUrl) { posterUrl?.takeIf { it.isNotBlank() } }
 
     Box(modifier = modifier) {
         Column(
             modifier = Modifier
-                .width(102.dp) // Proportional width for mobile
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF151B26))
+                .width(106.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(com.eliteprime.app.ui.theme.AppColors.CanvasElevated)
+                .border(1.dp, com.eliteprime.app.ui.theme.AppColors.Outline, RoundedCornerShape(14.dp))
                 .pointerInput(title, isFavorite, onToggleFavorite) {
                     detectTapGestures(
                         onTap = { onClick() },
@@ -970,131 +751,72 @@ fun MobilePosterCardWithTag(
                     )
                 }
         ) {
-            // Pure 2:3 Aspect Ratio Poster
+            // Pure unobstructed 2:3 poster artwork — Ghost TV app logo fallback if missing/failed
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
-                    .background(Color(0xFF141923))
+                    .background(com.eliteprime.app.ui.theme.AppColors.Surface)
             ) {
-                SubcomposeAsyncImage(
-                    model = posterUrl,
-                    contentDescription = cleanTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { ShimmerBox(Modifier.fillMaxSize()) }
-                )
-
-                // 4K Ultra HD Badge / Quality Tag on top-start
-                QualityBadge(
-                    qualityTag = qualityTag,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(3.dp)
-                )
-
-                // Rating Badge (Subtle top-right corner only, if valid)
-                if (!rating.isNullOrBlank() && rating != "0.0") {
-                    Box(
-                        modifier = Modifier
-                            .padding(4.dp)
-                            .align(Alignment.TopEnd)
-                            .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "★ $rating",
-                            color = Color(0xFF00E5FF),
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                // Favorite Badge
-                if (isFavorite) {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = if (qualityTag != null) (if (qualityTag == "4K") 34.dp else 40.dp) else 4.dp, top = 4.dp)
-                            .align(Alignment.TopStart)
-                            .background(Color(0xCCFF4081), CircleShape)
-                            .padding(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = "Favorite",
-                            tint = Color.White,
-                            modifier = Modifier.size(10.dp)
-                        )
-                    }
-                }
-
-                // Trending Fire Counter Badge (Bottom-Start)
-                if (trendingViewsCount != null && trendingViewsCount > 0L) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xDD190E2E),
-                        border = BorderStroke(1.dp, Color(0x99A855F7)),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(4.dp)
-                    ) {
-                        Text(
-                            text = "🔥 $trendingViewsCount",
-                            color = Color(0xFFE9D5FF),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        )
-                    }
+                if (validPosterUrl != null) {
+                    SubcomposeAsyncImage(
+                        model = validPosterUrl,
+                        contentDescription = cleanTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                    )
+                } else {
+                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                 }
             }
 
-            // Dedicated Centered Title Card Box with Language Tag anchored to corner
-            Box(
+            // Generous fixed-height bottom-docked metadata strip so rating & year never clip
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
-                    .background(Color(0xFF151B26)),
-                contentAlignment = Alignment.Center
+                    .height(58.dp)
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
+                Text(
+                    text = cleanTitle,
+                    color = com.eliteprime.app.ui.theme.AppColors.TextPrimary,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(
-                            start = if (languageTag != null) 30.dp else 4.dp,
-                            end = 4.dp,
-                            top = 2.dp,
-                            bottom = 2.dp
-                        ),
-                    contentAlignment = Alignment.Center
+                        .height(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = cleanTitle,
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 12.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
-
-                // Static Language Tag anchored to bottom-start corner with inverted curvature
-                if (languageTag != null) {
-                    Surface(
-                        color = Color(0xFFA855F7),
-                        shape = RoundedCornerShape(bottomStart = 8.dp, topEnd = 6.dp),
-                        modifier = Modifier.align(Alignment.BottomStart)
-                    ) {
-                        Text(
-                            text = languageTag,
-                            color = Color.Black,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.5.dp)
+                    if (!rating.isNullOrBlank() && rating != "0.0") {
+                        InlineMetaPill(text = "★ $rating")
+                    }
+                    if (!year.isNullOrBlank()) {
+                        InlineMetaPill(text = year)
+                    } else if (qualityTag != null) {
+                        InlineMetaPill(text = qualityTag)
+                    }
+                    if (languageTag != null) {
+                        InlineMetaPill(text = languageTag, accent = true)
+                    }
+                    if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                        InlineMetaPill(text = "🔥$trendingViewsCount", accent = true)
+                    }
+                    if (isFavorite) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "Favorite",
+                            tint = com.eliteprime.app.ui.theme.AppColors.Live,
+                            modifier = Modifier.size(10.dp)
                         )
                     }
                 }
@@ -1140,20 +862,20 @@ fun MobilePosterCardWithTag(
 fun MobileSeeMorePosterCard(
     title: String? = null,
     subtitle: String? = null,
-    width: Dp = 102.dp,
+    width: Dp = 106.dp,
     onClick: () -> Unit
 ) {
     val resolvedTitle = title ?: stringResource(R.string.action_see_more)
     Column(
         modifier = Modifier
             .width(width)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(Color(0xFF1A2332), Color(0xFF131822))
                 )
             )
-            .border(1.dp, Color(0xFF00D2C4).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .border(1.dp, Color(0xFF00D2C4).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .clickable { onClick() }
     ) {
         Box(
@@ -1195,7 +917,7 @@ fun MobileSeeMorePosterCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
+                .height(58.dp)
                 .background(Color(0xFF11151D)),
             contentAlignment = Alignment.Center
         ) {
@@ -1218,106 +940,128 @@ private fun MobileContinueWatchingCard(
     onClick: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val cleanTitle = remember(history.name) { resolveCardDisplayTitle(history.name) }
+    val qualityTag = remember(history.name) { extractQualityTag(history.name) }
+    val languageTag = remember(history.name) { extractLanguageTag(history.name) }
+    val validArtworkUrl = remember(history.backdropUrl, history.posterUrl) {
+        history.backdropUrl?.takeIf { it.isNotBlank() } ?: history.posterUrl?.takeIf { it.isNotBlank() }
+    }
+    val progress = if (history.durationMs > 0) (history.lastPositionMs.toFloat() / history.durationMs).coerceIn(0.02f, 1f) else 0f
     var showMenu by remember { mutableStateOf(false) }
 
-    Box(
+    Column(
         modifier = Modifier
-            .width(180.dp)
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(10.dp))
+            .width(196.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(com.eliteprime.app.ui.theme.AppColors.CanvasElevated)
+            .border(1.dp, com.eliteprime.app.ui.theme.AppColors.Outline, RoundedCornerShape(16.dp))
             .clickable { onClick() }
     ) {
-        SubcomposeAsyncImage(
-            model = history.backdropUrl ?: history.posterUrl,
-            contentDescription = cleanTitle,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(0.88f),
-            contentScale = ContentScale.Crop,
-            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-            error = { ShimmerBox(Modifier.fillMaxSize()) }
-        )
-
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                    )
-                ),
-            contentAlignment = Alignment.BottomStart
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(com.eliteprime.app.ui.theme.AppColors.Surface)
         ) {
-            Text(
-                text = cleanTitle,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(6.dp)
+            if (validArtworkUrl != null) {
+                SubcomposeAsyncImage(
+                    model = validArtworkUrl,
+                    contentDescription = cleanTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                )
+            } else {
+                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+            }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = com.eliteprime.app.ui.theme.AppColors.Brand,
+                trackColor = com.eliteprime.app.ui.theme.AppColors.Canvas.copy(alpha = 0.65f)
             )
         }
 
-        val progress = if (history.durationMs > 0) history.lastPositionMs.toFloat() / history.durationMs else 0f
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(3.dp),
-            color = MobileTheme.PrimaryTeal,
-            trackColor = Color.White.copy(alpha = 0.2f)
-        )
-
-        // 3-dots button and menu
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(4.dp)
+                .height(58.dp)
+                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(
-                onClick = { showMenu = true },
-                modifier = Modifier
-                    .size(26.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.action_options),
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp)
+                Text(
+                    text = cleanTitle,
+                    color = com.eliteprime.app.ui.theme.AppColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                Row(
+                    modifier = Modifier.height(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (history.seasonNumber != null && history.episodeNumber != null) {
+                        InlineMetaPill(text = "S${history.seasonNumber} E${history.episodeNumber}", accent = true)
+                    }
+                    if (qualityTag != null) InlineMetaPill(text = qualityTag)
+                    if (languageTag != null) InlineMetaPill(text = languageTag, accent = true)
+                }
             }
 
-            DropdownMenu(
-                expanded = showMenu,
-                onDismissRequest = { showMenu = false },
-                modifier = Modifier.background(Color(0xFF161C26))
-            ) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = stringResource(R.string.action_remove_continue),
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = null,
-                            tint = Color(0xFFFF5252),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        showMenu = false
-                        onRemove()
-                    }
-                )
+            Box {
+                IconButton(
+                    onClick = { showMenu = true },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.action_options),
+                        tint = com.eliteprime.app.ui.theme.AppColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    modifier = Modifier.background(Color(0xFF161C26))
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.action_remove_continue),
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = null,
+                                tint = Color(0xFFFF5252),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onRemove()
+                        }
+                    )
+                }
             }
         }
     }

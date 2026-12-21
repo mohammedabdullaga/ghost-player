@@ -33,6 +33,9 @@ class PreferenceRepository @Inject constructor(
     private val _autoSkipIntroAndNext = MutableStateFlow(prefs.getBoolean("auto_skip_intro_next", true))
     val autoSkipIntroAndNext: StateFlow<Boolean> = _autoSkipIntroAndNext
 
+    private val _autoAssignArabicSubtitle = MutableStateFlow(prefs.getBoolean("auto_assign_arabic_subtitle", false))
+    val autoAssignArabicSubtitle: StateFlow<Boolean> = _autoAssignArabicSubtitle
+
     private val _zapAutoRevert = MutableStateFlow(prefs.getBoolean("zap_auto_revert", false))
     val zapAutoRevert: StateFlow<Boolean> = _zapAutoRevert
 
@@ -96,6 +99,12 @@ class PreferenceRepository @Inject constructor(
         prefs.edit().putLong("last_sync_timestamp", timestamp).apply()
     }
 
+    fun isLiveCatalogPrunedV1(): Boolean = prefs.getBoolean("live_catalog_pruned_v1", false)
+
+    fun setLiveCatalogPrunedV1(pruned: Boolean) {
+        prefs.edit().putBoolean("live_catalog_pruned_v1", pruned).apply()
+    }
+
     init {
         // Force Lite Mode as default for fresh installs
         if (!prefs.contains("lite_mode_enabled")) {
@@ -145,6 +154,11 @@ class PreferenceRepository @Inject constructor(
     fun setAutoSkipIntroAndNext(enabled: Boolean) {
         prefs.edit().putBoolean("auto_skip_intro_next", enabled).apply()
         _autoSkipIntroAndNext.value = enabled
+    }
+
+    fun setAutoAssignArabicSubtitle(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_assign_arabic_subtitle", enabled).apply()
+        _autoAssignArabicSubtitle.value = enabled
     }
 
     fun setZapAutoRevert(enabled: Boolean) {

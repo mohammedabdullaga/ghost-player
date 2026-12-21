@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -467,6 +469,10 @@ class SportsRadarRepository @Inject constructor(
         tvChannelsMemoryMap.clear()
         matchedChannelGroupsMemoryMap.clear()
         goalTimelineMemoryMap.clear()
+    }
+
+    fun clearMatchedChannelGroupsMemoryCache() {
+        matchedChannelGroupsMemoryMap.clear()
     }
 
     /**
@@ -1234,13 +1240,14 @@ class SportsRadarRepository @Inject constructor(
     ): SportsRadarResult? {
         return try {
             val rangeParam = "${todayDate.format(ESPN_DATE_FORMAT)}-${tomorrowDate.format(ESPN_DATE_FORMAT)}"
-            var matches = fetchEspnForDateRange(rangeParam)
+            var (matches, anySucceeded) = fetchEspnForDateRange(rangeParam)
 
-            // If both today and tomorrow are completely empty (off-day), extend to +4 days
-            if (matches.isEmpty()) {
+            // Only extend to +4 days if at least one league returned HTTP 200 (genuine off-day).
+            // If all calls errored (e.g. HTTP 400 / network error), skip firing another 15 failing requests!
+            if (matches.isEmpty() && anySucceeded) {
                 val extParam = "${todayDate.format(ESPN_DATE_FORMAT)}-${todayDate.plusDays(4).format(ESPN_DATE_FORMAT)}"
                 Log.d(TAG, "ESPN returned 0 matches for $rangeParam; querying $extParam")
-                matches = fetchEspnForDateRange(extParam)
+                matches = fetchEspnForDateRange(extParam).first
             }
 
             Log.d(TAG, "ESPN fallback returned ${matches.size} whitelisted matches for $rangeKey")
@@ -1256,27 +1263,35 @@ class SportsRadarRepository @Inject constructor(
         }
     }
 
-    private suspend fun fetchEspnForDateRange(datesParam: String): List<RadarMatch> = coroutineScope {
-        val perLeagueMatches = WhitelistedLeague.entries.map { league ->
+    private suspend fun fetchEspnForDateRange(datesParam: String): Pair<List<RadarMatch>, Boolean> = coroutineScope {
+        // Cap concurrent ESPN requests to 4 to avoid Retrofit.loadServiceMethod & socket thread storms on TV boot
+        val semaphore = Semaphore(4)
+        val perLeagueResults = WhitelistedLeague.entries.map { league ->
             async {
-                try {
-                    val response = espnApi.getLeagueScoreboard(
-                        leagueSlug = league.espnSlug,
-                        dates = datesParam
-                    )
-                    response.events.orEmpty().mapNotNull { event ->
-                        event.toRadarMatch(league)
+                semaphore.withPermit {
+                    try {
+                        val response = espnApi.getLeagueScoreboard(
+                            leagueSlug = league.espnSlug,
+                            dates = datesParam
+                        )
+                        val parsed = response.events.orEmpty().mapNotNull { event ->
+                            event.toRadarMatch(league)
+                        }
+                        parsed to true
+                    } catch (e: Exception) {
+                        Log.w(TAG, "ESPN fetch failed for ${league.espnSlug} ($datesParam): ${e.message}")
+                        emptyList<RadarMatch>() to false
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "ESPN fetch failed for ${league.espnSlug} ($datesParam): ${e.message}")
-                    emptyList()
                 }
             }
-        }.awaitAll().flatten()
+        }.awaitAll()
 
-        perLeagueMatches
+        val anySucceeded = perLeagueResults.any { it.second }
+        val sortedMatches = perLeagueResults
+            .flatMap { it.first }
             .distinctBy { it.idEvent }
             .sortedWith(matchComparator())
+        sortedMatches to anySucceeded
     }
 
     private fun EspnEventDto.toRadarMatch(league: WhitelistedLeague): RadarMatch? {
@@ -1481,6 +1496,28 @@ class SportsRadarRepository @Inject constructor(
                     !match.idEvent.isNullOrBlank() &&
                         !match.homeTeam.isNullOrBlank() &&
                         !match.awayTeam.isNullOrBlank()
+                }
+                ?.map { match ->
+                    val rawTv = match.tvChannels as? List<*> ?: emptyList<Any?>()
+                    val safeTv = rawTv.mapNotNull { item ->
+                        when (item) {
+                            is MatchTvBroadcaster -> item
+                            is Map<*, *> -> {
+                                val name = (item["channelName"] ?: item["strChannel"])?.toString()?.trim().orEmpty()
+                                if (name.isNotEmpty()) {
+                                    MatchTvBroadcaster(
+                                        channelName = name,
+                                        country = (item["country"] ?: item["strCountry"])?.toString()?.trim().orEmpty(),
+                                        logoUrl = (item["logoUrl"] ?: item["strLogo"])?.toString()?.trim().orEmpty()
+                                    )
+                                } else null
+                            }
+                            else -> null
+                        }
+                    }
+                    if (safeTv.size != match.tvChannels.size) {
+                        match.copy(tvChannels = safeTv)
+                    } else match
                 }
                 .orEmpty()
             if (matches.isEmpty()) return null

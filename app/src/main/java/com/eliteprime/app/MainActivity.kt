@@ -35,8 +35,6 @@ import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.MainShell
-import com.eliteprime.app.ui.components.AppUpdateDialog
-import com.eliteprime.app.ui.components.StartupUpdateOverlay
 import com.eliteprime.app.ui.tv.TvMainShell
 import com.eliteprime.app.ui.theme.ArenaLiveTheme
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -121,22 +119,17 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val isTv = isTelevisionDevice()
             val currentLiteMode by preferenceRepository.isLiteModeEnabled.collectAsState()
-            val availableUpdate by configRepository.availableUpdate.collectAsState()
-            var isStartupUpdating by remember { mutableStateOf(hasActiveAccount) }
 
+            // Run host enforcement strictly in the background after the first frame settles
+            // so cold boot enters Home immediately instead of blocking behind a splash spinner.
             LaunchedEffect(Unit) {
                 if (hasActiveAccount) {
-                    val startTime = System.currentTimeMillis()
+                    delay(400)
                     runCatching {
                         xtreamRepository.enforceLatestConfigHostAndSync()
                     }.onFailure { e ->
                         FirebaseCrashlytics.getInstance().recordException(e)
                     }
-                    val elapsed = System.currentTimeMillis() - startTime
-                    if (elapsed < 1200) {
-                        delay(1200 - elapsed)
-                    }
-                    isStartupUpdating = false
                 }
             }
 
@@ -145,32 +138,19 @@ class MainActivity : AppCompatActivity() {
             
             CompositionLocalProvider(LocalRenderTier provides renderTier) {
                 ArenaLiveTheme {
-                    if (isStartupUpdating) {
-                        StartupUpdateOverlay(modifier = Modifier.fillMaxSize())
+                    if (isTv) {
+                        TvMainShell(
+                            playerEngine = playerEngine,
+                            globalPlayerState = globalPlayerState,
+                            startDestination = startDest
+                        )
                     } else {
-                        availableUpdate?.let { updateConfig ->
-                            AppUpdateDialog(
-                                updateConfig = updateConfig,
-                                appUpdateManager = appUpdateManager,
-                                onDismissRequest = {
-                                    configRepository.dismissUpdateForSession()
-                                }
-                            )
-                        }
-                        if (isTv) {
-                            TvMainShell(
-                                playerEngine = playerEngine,
-                                globalPlayerState = globalPlayerState,
-                                startDestination = startDest
-                            )
-                        } else {
-                            MainShell(
-                                playerEngine = playerEngine,
-                                globalPlayerState = globalPlayerState,
-                                preferenceRepository = preferenceRepository,
-                                startDestination = startDest
-                            )
-                        }
+                        MainShell(
+                            playerEngine = playerEngine,
+                            globalPlayerState = globalPlayerState,
+                            preferenceRepository = preferenceRepository,
+                            startDestination = startDest
+                        )
                     }
                 }
             }
@@ -217,7 +197,6 @@ class MainActivity : AppCompatActivity() {
         val ts = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
         Log.i("MainActivity", "[$ts] [Lifecycle] MainActivity onResume() - App foregrounded")
         applyImmersiveMode()
-        appUpdateManager.recheckPermissionOnResume()
         // Ensure keyboard is hidden on resume
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
     }

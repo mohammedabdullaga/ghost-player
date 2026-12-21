@@ -336,25 +336,30 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
             modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (channel.streamIcon != null) {
+            if (!channel.streamIcon.isNullOrBlank()) {
                 SubcomposeAsyncImage(
                     model = channel.streamIcon,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().padding(6.dp),
                     contentScale = ContentScale.Fit,
-                    loading = { 
+                    loading = {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.6f), contentScale = ContentScale.Fit)
+                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.65f), contentScale = ContentScale.Fit)
                         }
                     },
-                    error = { 
+                    error = {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.6f), contentScale = ContentScale.Fit)
+                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.65f), contentScale = ContentScale.Fit)
                         }
                     }
                 )
             } else {
-                Icon(Icons.Default.Tv, contentDescription = null, modifier = Modifier.size(18.dp), tint = secondaryContentColor)
+                Image(
+                    painter = painterResource(id = R.drawable.app_logo),
+                    contentDescription = "GHOST TV",
+                    modifier = Modifier.fillMaxSize(0.65f),
+                    contentScale = ContentScale.Fit
+                )
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -584,7 +589,7 @@ private fun VodPosterCardContent(
     val isTv = LocalContext.current.isTelevisionDevice()
     val isLite = DeviceRenderProfile.isLiteMode()
 
-    val cleanTitle = remember(name) { cleanStreamName(name) }
+    val cleanTitle = remember(name) { resolveCardDisplayTitle(name) }
     val languageTag = remember(name) { extractLanguageTag(name) }
     val qualityTag = remember(name) { extractQualityTag(name) }
 
@@ -714,7 +719,7 @@ private fun VodPosterCardContent(
             // Static Language Tag anchored to bottom-start corner with inverted curvature
             if (languageTag != null) {
                 Surface(
-                    color = Color(0xFFA855F7),
+                    color = Color(0xFF00D2C4),
                     shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
                 ) {
@@ -881,7 +886,7 @@ fun ContinueWatchingCard(
                 ) {
                     if (languageTag != null) {
                         Surface(
-                            color = Color(0xFFA855F7),
+                            color = Color(0xFF00D2C4),
                             shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.padding(end = 6.dp)
                         ) {
@@ -1092,7 +1097,7 @@ fun ContinueWatchingCard(
                     // Static Language Tag anchored to bottom-start corner with inverted curvature
                     if (languageTag != null) {
                         Surface(
-                            color = Color(0xFFA855F7),
+                            color = Color(0xFF00D2C4),
                             shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
                             modifier = Modifier.align(Alignment.BottomStart)
                         ) {

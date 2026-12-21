@@ -333,4 +333,90 @@ class SportsChannelMatcherTest {
         // Different provider with none of those IDs returns empty so caller falls back to local matching
         assertTrue(freshMatcher.hydrateCachedChannelGroups(cachedGroups, emptyMap()).isEmpty())
     }
+
+    @Test
+    fun `matches real provider channels with Unicode superscripts SP-soccer-RTS emoji and server prefixes`() {
+        val match = RadarMatch(
+            idEvent = "2494152",
+            idLeague = "4328",
+            leagueName = "English Premier League",
+            homeTeam = "Arsenal",
+            awayTeam = "Manchester United",
+            tvChannels = listOf(
+                MatchTvBroadcaster("beIN Sports 1", "Qatar"),
+                MatchTvBroadcaster("Sky Sports Main Event", "United Kingdom"),
+                MatchTvBroadcaster("TNT Sports 1", "United Kingdom"),
+                MatchTvBroadcaster("USA Network", "United States"),
+                MatchTvBroadcaster("Sky Sport 8 NZ", "New Zealand"),
+                MatchTvBroadcaster("M+ Liga de Campeones", "Spain"),
+                MatchTvBroadcaster("Thmanyah 1", "Saudi Arabia"),
+                MatchTvBroadcaster("DAZN 1", "Germany")
+            )
+        )
+
+        val streams = listOf(
+            LiveStream(id = 285675, name = "8K: beIN SP⚽RTS 1 SD"),
+            LiveStream(id = 285695, name = "8K: beIN SP⚽RTS 1 ᴴᴰ"),
+            LiveStream(id = 285712, name = "8K: beIN SP⚽RTS 1 ʰᵉᵛᶜ"),
+            LiveStream(id = 285643, name = "8K: beIN SP⚽RTS 1 ᴿᴬᵂ"),
+            LiveStream(id = 263901, name = "F: beIN SP⚽RTS 1 SD"),
+            LiveStream(id = 263958, name = "BE: beIN SP⚽RTS 1 SD"),
+            LiveStream(id = 264016, name = "◉: beIN Sp⚽rts 1 ᴴᴰ"),
+            LiveStream(id = 264068, name = "ᵁᴴᴰ: beIN Sp⚽rts 1 ˢᵈ"),
+            LiveStream(id = 288045, name = "UK: SKY SPORTS MAIN EVENTS ᴴᴰ"),
+            LiveStream(id = 288038, name = "UK: TNT SPORTS 1 ᴴᴰ"),
+            LiveStream(id = 630001, name = "UK: TNT SPORTS 1 ᴴᴰ ᵃᵐᶻ"),
+            LiveStream(id = 292039, name = "US: USA NETWORK EAST ᴴᴰ"),
+            LiveStream(id = 291920, name = "US: USA NETWORK ᴴᴰ"),
+            LiveStream(id = 751701, name = "ES: M+ LIGA DE CAMPEONES ᴴᴰ"),
+            LiveStream(id = 793897, name = "BE: THMANYAH 1 ⱽᴵᴾ ⁴ᴷ ³⁸⁴⁰ᵖ"),
+            LiveStream(id = 322612, name = "8K: THMANYAH 1 ᴿᴬᵂ"),
+            LiveStream(id = 287213, name = "DE: DAZN 1 ᴴᴰ (WEB 720P)"),
+            // German WOW Sky Sport 8 must NOT false-match Sky Sport 8 NZ
+            LiveStream(id = 791876, name = "WOW: SKY SPORT 8 ᴴᴰ"),
+            // English beIN Sports 1 must NOT collide with Arabic beIN Sports 1
+            LiveStream(id = 288049, name = "UK: BEIN SP⚽RTS 1 ENGLISH ᴴᴰ")
+        )
+
+        val results = matcher.matchChannels(match, streams)
+
+        // Arabic channels sorted first: Thmanyah 1 (4K) + beIN SPORTS 1 (RAW)
+        val bein = results.firstOrNull { it.displayName.contains("beIN", ignoreCase = true) }
+        assertTrue("Expected beIN SPORTS 1 to match SP⚽RTS channels", bein != null)
+        assertEquals(285643L, bein!!.stream.id)
+        assertEquals("RAW", bein.qualityLabel)
+        assertEquals("beIN SPORTS 1", bein.displayName)
+        assertTrue(bein.isArabicChannel)
+        assertEquals(listOf("RAW", "HEVC", "HD", "HD", "SD", "SD", "SD", "SD"), bein.variants.map { it.qualityLabel })
+
+        val thmanyah = results.firstOrNull { it.displayName.contains("THMANYAH", ignoreCase = true) }
+        assertTrue("Expected THMANYAH 1 to match superscript 4K/3840p", thmanyah != null)
+        assertEquals(793897L, thmanyah!!.stream.id)
+        assertEquals("4K", thmanyah.qualityLabel)
+        assertEquals("SA", thmanyah.countryCode)
+        assertTrue(thmanyah.isArabicChannel)
+
+        val skyMain = results.firstOrNull { it.stream.id == 288045L }
+        assertTrue("Expected UK: SKY SPORTS MAIN EVENTS ᴴᴰ to match", skyMain != null)
+        assertEquals("HD", skyMain!!.qualityLabel)
+        assertEquals("SKY SPORTS MAIN EVENTS", skyMain.displayName)
+
+        val tnt1 = results.firstOrNull { it.displayName.equals("TNT SPORTS 1", ignoreCase = true) }
+        assertTrue("Expected UK: TNT SPORTS 1 ᴴᴰ and ᵃᵐᶻ to match", tnt1 != null)
+        assertEquals(2, tnt1!!.variants.size)
+
+        val usa = results.firstOrNull { it.displayName.contains("USA NETWORK", ignoreCase = true) }
+        assertTrue("Expected US: USA NETWORK ᴴᴰ to match", usa != null)
+
+        val movistar = results.firstOrNull { it.stream.id == 751701L }
+        assertTrue("Expected ES: M+ LIGA DE CAMPEONES ᴴᴰ to match", movistar != null)
+
+        val daznDe = results.firstOrNull { it.stream.id == 287213L }
+        assertTrue("Expected DE: DAZN 1 ᴴᴰ (WEB 720P) to match", daznDe != null)
+
+        // German WOW: SKY SPORT 8 must NOT match Sky Sport 8 NZ
+        assertFalse(results.any { it.stream.id == 791876L })
+        // UK: BEIN SP⚽RTS 1 ENGLISH must NOT match Arabic beIN Sports 1
+        assertFalse(results.any { it.stream.id == 288049L })
+    }
 }

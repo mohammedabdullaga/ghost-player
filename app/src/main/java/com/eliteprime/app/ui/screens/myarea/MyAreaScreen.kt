@@ -53,11 +53,13 @@ import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.ui.components.*
+import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -181,9 +183,13 @@ class MyAreaViewModel @Inject constructor(
             try {
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams({}, {}, {})
-                onComplete(true)
+                withContext(Dispatchers.Main) {
+                    onComplete(true)
+                }
             } catch (e: Exception) {
-                onComplete(false)
+                withContext(Dispatchers.Main) {
+                    onComplete(false)
+                }
             } finally {
                 _isSyncing.value = false
             }
@@ -253,7 +259,8 @@ fun MyAreaScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .systemBarsPadding()
+                .background(AppColors.Canvas)
+                .then(if (isPortrait) Modifier.statusBarsPadding() else Modifier.systemBarsPadding())
         ) {
             // 1. In Landscape Mobile: Top Navigation Bar
             val syncStartedMsg = stringResource(R.string.sync_started_toast)
@@ -296,76 +303,94 @@ fun MyAreaScreen(
 
             // 2. Header: Back button + Title (My Area) + Primary Tab Segmented Switcher
             if (isPortrait) {
-                // Portrait Header Row
-                Row(
+                // Ghost Editorial Floating Pill Portrait Header
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = AppColors.CanvasElevated.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, AppColors.Outline)
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(Color(0x26FFFFFF), CircleShape)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.generic_back),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.nav_my_area),
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    // Top Action: Clear all if in history, or sync catalog
-                    if (selectedTab == MyAreaTab.CONTINUE_WATCHING && totalHistoryCount > 0) {
-                        IconButton(
-                            onClick = { showClearAllDialog = true },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x1AFF5252), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteSweep,
-                                contentDescription = stringResource(R.string.cw_clear_all),
-                                tint = Color(0xFFFF5252),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    } else if (selectedTab == MyAreaTab.FAVORITES) {
-                        IconButton(
-                            onClick = {
-                                Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
-                                viewModel.syncCatalog { success ->
-                                    Toast.makeText(
-                                        context,
-                                        if (success) syncSuccessMsg else syncFailedMsg,
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                            Surface(
+                                onClick = onBack,
+                                shape = RoundedCornerShape(13.dp),
+                                color = AppColors.Surface,
+                                border = BorderStroke(1.dp, AppColors.Outline),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.generic_back),
+                                        tint = AppColors.TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                            },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x1A00E5FF), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Sync,
-                                contentDescription = stringResource(R.string.action_refresh),
-                                tint = Color(0xFF00E5FF),
-                                modifier = Modifier.size(19.dp)
+                            }
+                            Text(
+                                text = stringResource(R.string.nav_my_area),
+                                color = AppColors.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
                             )
+                        }
+
+                        // Top Action: Clear all if in history, or sync catalog
+                        if (selectedTab == MyAreaTab.CONTINUE_WATCHING && totalHistoryCount > 0) {
+                            Surface(
+                                onClick = { showClearAllDialog = true },
+                                shape = RoundedCornerShape(13.dp),
+                                color = AppColors.Live.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, AppColors.Live.copy(alpha = 0.45f)),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteSweep,
+                                        contentDescription = stringResource(R.string.cw_clear_all),
+                                        tint = AppColors.Live,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        } else if (selectedTab == MyAreaTab.FAVORITES) {
+                            Surface(
+                                onClick = {
+                                    Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
+                                    viewModel.syncCatalog { success ->
+                                        Toast.makeText(
+                                            context,
+                                            if (success) syncSuccessMsg else syncFailedMsg,
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(13.dp),
+                                color = AppColors.BrandMuted,
+                                border = BorderStroke(1.dp, AppColors.Brand.copy(alpha = 0.45f)),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Sync,
+                                        contentDescription = stringResource(R.string.action_refresh),
+                                        tint = AppColors.Brand,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -724,13 +749,14 @@ private fun PrimaryTabsSwitcher(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        color = Color(0xFF131824),
-        border = BorderStroke(1.dp, Color(0x1AFFFFFF))
+        shape = RoundedCornerShape(18.dp),
+        color = AppColors.CanvasElevated,
+        border = BorderStroke(1.dp, AppColors.Outline)
     ) {
         Row(
-            modifier = Modifier.padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             MyAreaTab.entries.forEach { tab ->
                 val isSelected = selectedTab == tab
@@ -738,8 +764,8 @@ private fun PrimaryTabsSwitcher(
                 Box(
                     modifier = Modifier
                         .then(if (!isCompact) Modifier.weight(1f) else Modifier)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (isSelected) Color(0xFF00E5FF) else Color.Transparent)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) AppColors.Brand else Color.Transparent)
                         .clickable { onTabSelected(tab) }
                         .padding(
                             horizontal = if (isCompact) 10.dp else 8.dp,
@@ -754,12 +780,12 @@ private fun PrimaryTabsSwitcher(
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = null,
-                            tint = if (isSelected) Color.Black else Color(0xFFA0A5B5),
+                            tint = if (isSelected) AppColors.Canvas else AppColors.TextSecondary,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = stringResource(tab.labelRes),
-                            color = if (isSelected) Color.Black else Color.White,
+                            color = if (isSelected) AppColors.Canvas else AppColors.TextPrimary,
                             fontSize = if (isCompact) 11.sp else 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -768,14 +794,14 @@ private fun PrimaryTabsSwitcher(
                         Box(
                             modifier = Modifier
                                 .background(
-                                    color = if (isSelected) Color.Black.copy(alpha = 0.18f) else Color(0x2600E5FF),
+                                    color = if (isSelected) AppColors.Canvas.copy(alpha = 0.20f) else AppColors.BrandMuted,
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = "$count",
-                                color = if (isSelected) Color.Black else Color(0xFF00E5FF),
+                                color = if (isSelected) AppColors.Canvas else AppColors.Brand,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -797,41 +823,41 @@ private fun SubFilterChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (isSelected) Color(0x2600E5FF) else Color(0xFF141923),
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) AppColors.BrandMuted else AppColors.CanvasElevated,
         border = BorderStroke(
             width = 1.dp,
-            color = if (isSelected) Color(0xFF00E5FF) else Color(0x1AFFFFFF)
+            color = if (isSelected) AppColors.Brand else AppColors.Outline
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                tint = if (isSelected) AppColors.Brand else AppColors.TextSecondary,
                 modifier = Modifier.size(15.dp)
             )
             Text(
                 text = label,
-                color = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                color = if (isSelected) AppColors.TextPrimary else AppColors.TextSecondary,
                 fontSize = 12.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
             )
             Box(
                 modifier = Modifier
                     .background(
-                        color = if (isSelected) Color(0xFF00E5FF).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                        color = if (isSelected) AppColors.Brand.copy(alpha = 0.22f) else AppColors.Surface,
                         shape = RoundedCornerShape(10.dp)
                     )
                     .padding(horizontal = 6.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = "$count",
-                    color = if (isSelected) Color(0xFF00E5FF) else Color(0xFFA0A5B5),
+                    color = if (isSelected) AppColors.Brand else AppColors.TextSecondary,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1220,14 +1246,18 @@ private fun MyAreaFavoriteChannelCard(
                     border = BorderStroke(0.5.dp, Color(0xFF00E5FF).copy(alpha = 0.3f)),
                     modifier = Modifier.size(42.dp)
                 ) {
-                    SubcomposeAsyncImage(
-                        model = channel.streamIcon,
-                        contentDescription = channel.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(4.dp),
-                        loading = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Tv, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp)) } },
-                        error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Tv, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(20.dp)) } }
-                    )
+                    if (!channel.streamIcon.isNullOrBlank()) {
+                        SubcomposeAsyncImage(
+                            model = channel.streamIcon,
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(4.dp),
+                            loading = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) },
+                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) }
+                        )
+                    } else {
+                        GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f)
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.domain.model.AppUpdateConfig
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -54,6 +55,12 @@ class AppUpdateManager @Inject constructor(
     }
 
     suspend fun downloadAndInstall(updateConfig: AppUpdateConfig) = withContext(Dispatchers.IO) {
+        if (!ConfigRepository.IN_APP_UPDATES_ENABLED) {
+            Log.i(TAG, "[${ts()}] In-app updates are disabled; ignoring downloadAndInstall().")
+            resetState()
+            return@withContext
+        }
+
         val apkUrl = updateConfig.resolvedApkUrl
         if (apkUrl.isBlank()) {
             _updateState.value = UpdateState.Error("Invalid APK download URL")
@@ -154,6 +161,7 @@ class AppUpdateManager @Inject constructor(
     }
 
     fun requestInstallPermission() {
+        if (!ConfigRepository.IN_APP_UPDATES_ENABLED) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                 data = Uri.parse("package:${context.packageName}")
@@ -165,6 +173,10 @@ class AppUpdateManager @Inject constructor(
     }
 
     fun proceedToInstall(apkFile: File? = pendingApkFile) {
+        if (!ConfigRepository.IN_APP_UPDATES_ENABLED) {
+            resetState()
+            return
+        }
         val file = apkFile ?: run {
             Log.e(TAG, "[${ts()}] No APK file pending installation")
             return
@@ -182,6 +194,7 @@ class AppUpdateManager @Inject constructor(
     }
 
     fun recheckPermissionOnResume() {
+        if (!ConfigRepository.IN_APP_UPDATES_ENABLED) return
         val file = pendingApkFile ?: return
         if (canRequestPackageInstalls() && _updateState.value is UpdateState.PermissionRequired) {
             Log.i(TAG, "[${ts()}] Permission now granted after returning from settings. Proceeding to install.")

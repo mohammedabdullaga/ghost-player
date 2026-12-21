@@ -53,7 +53,7 @@ import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private val ArenaOrange = Color(0xFFA855F7)
+private val ArenaOrange = Color(0xFF00D2C4)
 
 @Composable
 fun TvLoginScreen(

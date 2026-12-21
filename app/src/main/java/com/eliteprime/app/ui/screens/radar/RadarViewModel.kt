@@ -2,6 +2,8 @@ package com.eliteprime.app.ui.screens.radar
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.eliteprime.app.data.local.entity.Category
+import com.eliteprime.app.data.local.entity.Category_
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.model.MatchGoalEvent
 import com.eliteprime.app.data.model.MatchedRadarChannel
@@ -13,8 +15,10 @@ import com.eliteprime.app.data.model.WhitelistedLeague
 import com.eliteprime.app.data.radar.SportsChannelMatcher
 import com.eliteprime.app.data.repository.SportsRadarRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
+import com.eliteprime.app.data.repository.XtreamRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
+import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -112,6 +116,7 @@ class RadarViewModel @Inject constructor(
     private val sportsRadarRepository: SportsRadarRepository,
     private val sportsChannelMatcher: SportsChannelMatcher,
     private val trendingMediaRepository: TrendingMediaRepository,
+    private val xtreamRepository: XtreamRepository,
     private val boxStore: BoxStore
 ) : ViewModel() {
 
@@ -262,12 +267,12 @@ class RadarViewModel @Inject constructor(
             return currentJob
         }
         val newJob = viewModelScope.async(Dispatchers.IO) {
-            val count = readLiveStreamCount()
-            if (count <= 0) return@async false
-            if (sportsChannelMatcher.isIndexWarm() && sportsChannelMatcher.indexedPlaylistSize == count) {
+            xtreamRepository.ensureLiveCatalogPrunedOnce()
+            val liveStreams = readAllLiveStreams()
+            if (liveStreams.isEmpty()) return@async false
+            if (sportsChannelMatcher.isIndexWarm() && sportsChannelMatcher.indexedPlaylistSize == liveStreams.size) {
                 return@async true
             }
-            val liveStreams = readAllLiveStreams()
             withContext(Dispatchers.Default) {
                 sportsChannelMatcher.warmSportsIndex(liveStreams)
             }
@@ -313,40 +318,42 @@ class RadarViewModel @Inject constructor(
             match
         }
 
-        // 0ms fast path: already matched or hydrated for this event
-        val instantHit = sportsChannelMatcher.getCachedMatchResult(hydratedMatch)
-        if (instantHit != null) {
-            _uiState.update {
-                it.copy(
-                    selectedMatch = hydratedMatch,
-                    isLoadingChannels = false,
-                    matchedChannels = instantHit,
-                    isLoadingGoals = false,
-                    matchGoals = emptyList()
-                )
+        // 0ms fast path: already matched or hydrated for this event (only once live catalog is pruned)
+        if (xtreamRepository.isLiveCatalogPruned()) {
+            val instantHit = sportsChannelMatcher.getCachedMatchResult(hydratedMatch)
+            if (instantHit != null) {
+                _uiState.update {
+                    it.copy(
+                        selectedMatch = hydratedMatch,
+                        isLoadingChannels = false,
+                        matchedChannels = instantHit,
+                        isLoadingGoals = false,
+                        matchGoals = emptyList()
+                    )
+                }
+                return
             }
-            return
-        }
 
-        // <5ms synchronous-index path when broadcasters & warm index are both ready
-        if (hydratedMatch.tvChannels.isNotEmpty() && sportsChannelMatcher.isIndexWarm()) {
-            val matched = sportsChannelMatcher.matchChannelsUsingWarmIndex(hydratedMatch).orEmpty()
-            if (matched.isNotEmpty() && hydratedMatch.idEvent.isNotBlank()) {
-                sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
-                    hydratedMatch.idEvent,
-                    sportsChannelMatcher.toCachedChannelGroups(matched)
-                )
+            // <5ms synchronous-index path when broadcasters & warm index are both ready
+            if (hydratedMatch.tvChannels.isNotEmpty() && sportsChannelMatcher.isIndexWarm()) {
+                val matched = sportsChannelMatcher.matchChannelsUsingWarmIndex(hydratedMatch).orEmpty()
+                if (matched.isNotEmpty() && hydratedMatch.idEvent.isNotBlank()) {
+                    sportsRadarRepository.saveMatchedChannelGroupsToFirestoreAsync(
+                        hydratedMatch.idEvent,
+                        sportsChannelMatcher.toCachedChannelGroups(matched)
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        selectedMatch = hydratedMatch,
+                        isLoadingChannels = false,
+                        matchedChannels = matched,
+                        isLoadingGoals = false,
+                        matchGoals = emptyList()
+                    )
+                }
+                return
             }
-            _uiState.update {
-                it.copy(
-                    selectedMatch = hydratedMatch,
-                    isLoadingChannels = false,
-                    matchedChannels = matched,
-                    isLoadingGoals = false,
-                    matchGoals = emptyList()
-                )
-            }
-            return
         }
 
         _uiState.update {
@@ -452,17 +459,29 @@ class RadarViewModel @Inject constructor(
         return hydrated
     }
 
-    private suspend fun readLiveStreamCount(): Int = withContext(Dispatchers.IO) {
-        try {
-            runCatching { boxStore.boxFor(LiveStream::class.java).count().toInt() }.getOrDefault(0)
-        } finally {
-            runCatching { boxStore.closeThreadResources() }
-        }
+    private fun readActiveLiveCategoryIds(): Set<String> {
+        return runCatching {
+            boxStore.boxFor(Category::class.java).query()
+                .equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE)
+                .build().use { q ->
+                    q.find().mapNotNull { it.categoryId.trim().takeIf(String::isNotEmpty) }.toHashSet()
+                }
+        }.getOrDefault(emptySet())
     }
 
     private suspend fun readAllLiveStreams(): List<LiveStream> = withContext(Dispatchers.IO) {
         try {
-            runCatching { boxStore.boxFor(LiveStream::class.java).all }.getOrDefault(emptyList())
+            val activeCategoryIds = readActiveLiveCategoryIds()
+            val all = runCatching { boxStore.boxFor(LiveStream::class.java).all }.getOrDefault(emptyList())
+            if (activeCategoryIds.isEmpty()) {
+                all
+            } else {
+                val filtered = all.filter { stream ->
+                    val catId = stream.remoteCategoryId?.trim()
+                    !catId.isNullOrEmpty() && catId in activeCategoryIds
+                }
+                filtered.ifEmpty { all }
+            }
         } finally {
             runCatching { boxStore.closeThreadResources() }
         }
@@ -471,10 +490,18 @@ class RadarViewModel @Inject constructor(
     private suspend fun readLiveStreamsByIds(ids: Collection<Long>): Map<Long, LiveStream> = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext emptyMap()
         try {
+            val activeCategoryIds = readActiveLiveCategoryIds()
             runCatching {
                 boxStore.boxFor(LiveStream::class.java)
                     .get(ids)
                     .filterNotNull()
+                    .filter { stream ->
+                        if (activeCategoryIds.isEmpty()) true
+                        else {
+                            val catId = stream.remoteCategoryId?.trim()
+                            !catId.isNullOrEmpty() && catId in activeCategoryIds
+                        }
+                    }
                     .associateBy { it.id }
             }.getOrDefault(emptyMap())
         } finally {

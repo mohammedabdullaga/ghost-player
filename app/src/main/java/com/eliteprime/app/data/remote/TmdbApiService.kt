@@ -8,14 +8,16 @@ interface TmdbApiService {
     suspend fun searchMovie(
         @Query("api_key") apiKey: String,
         @Query("query") query: String,
-        @Query("year") year: Int? = null
+        @Query("year") year: Int? = null,
+        @Query("language") language: String? = null
     ): TmdbSearchResponse
 
     @GET("search/tv")
     suspend fun searchTv(
         @Query("api_key") apiKey: String,
         @Query("query") query: String,
-        @Query("first_air_date_year") firstAirDateYear: Int? = null
+        @Query("first_air_date_year") firstAirDateYear: Int? = null,
+        @Query("language") language: String? = null
     ): TmdbSearchResponse
 
     @GET("trending/movie/week")
@@ -79,9 +81,11 @@ data class TmdbSearchResult(
     val id: Int = 0,
     val title: String? = null,
     val name: String? = null,
+    val overview: String? = null,
     val backdrop_path: String? = null,
     val poster_path: String? = null,
     val genre_ids: List<Int> = emptyList(),
     val release_date: String? = null,
-    val first_air_date: String? = null
+    val first_air_date: String? = null,
+    val vote_average: Double = 0.0
 )

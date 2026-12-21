@@ -40,16 +40,16 @@ object MatchClockParser {
     private val AM_PM_REGEX = Regex("""\b(AM|PM)\b""", RegexOption.IGNORE_CASE)
 
     // Collapse spaces around clock separators (e.g. "34 : 15" -> "34:15", "90 + 02 : 15" -> "90+02:15")
-    private val SPACED_SEP_REGEX = Regex("""([0-9OoDQIl|SsBZz]+)\s*([:;.∶·'’`,])\s*([0-9OoDQIl|SsBZz]{2})(?!\d)""")
+    private val SPACED_SEP_REGEX = Regex("""([0-9OoDQIl|SsBZz]+)\s*([:;.∶·'’`,–\-])\s*([0-9OoDQIl|SsBZz]{2})(?!\d)""")
     private val SPACED_PLUS_REGEX = Regex("""(\d{2,3})\s*\+\s*(\d{1,2})""")
 
     // Combined stoppage format: e.g. 45+2:15 or 90+03:42
     private val COMBINED_STOPPAGE_REGEX =
-        Regex("""(?:^|[^\d])(45|90|105|120)\s*\+\s*(\d{1,2})\s*[:;.∶·'’`,]\s*([0-5]\d)(?:$|[^\d])""")
+        Regex("""(?:^|[^\d])(45|90|105|120)\s*\+\s*(\d{1,2})\s*[:;.∶·'’`,–\-]\s*([0-5]\d)(?:$|[^\d])""")
 
-    // Standard match clock: e.g. 04:08, 34:15, 92:40, 118:05, 34'15 (allowing common OCR separators)
+    // Standard match clock: e.g. 04:08, 34:15, 92:40, 118:05, 34'15, 34-15 (allowing common OCR separators)
     private val STANDARD_CLOCK_REGEX =
-        Regex("""(?:^|[^\d])(\+?\d{1,3})\s*[:;.∶·'’`,]\s*([0-5]\d)(?:$|[^\d])""")
+        Regex("""(?:^|[^\d])(\+?\d{1,3})\s*[:;.∶·'’`,–\-]\s*([0-5]\d)(?:$|[^\d])""")
 
     private val HALF_BOUNDARY_SECONDS = setOf(45 * 60, 90 * 60, 105 * 60, 120 * 60)
 
@@ -159,7 +159,7 @@ object MatchClockParser {
         return joinedPlus.split(Regex("""\s+""")).joinToString(" ") { token ->
             val looksLikeClock = token.any {
                 it == ':' || it == ';' || it == '.' || it == '∶' || it == '·' ||
-                    it == '\'' || it == '’' || it == '`' || it == ','
+                    it == '\'' || it == '’' || it == '`' || it == ',' || it == '-' || it == '–'
             } && token.count { it.isDigit() || it in "OoDQIl|SsBZz" } >= 3 && token.any { it.isDigit() }
             if (!looksLikeClock) {
                 token
@@ -173,7 +173,7 @@ object MatchClockParser {
                             'S', 's' -> '5'
                             'B' -> '8'
                             'Z', 'z' -> '2'
-                            '·', '∶', '\'', '’', '`', ',' -> ':'
+                            '·', '∶', '\'', '’', '`', ',', '-', '–' -> ':'
                             else -> ch
                         }
                     )

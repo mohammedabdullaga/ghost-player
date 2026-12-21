@@ -211,6 +211,7 @@ class PlayerViewModel @Inject constructor(
     private var activeStreamId: Long = streamId
     private var activeProviderId: Long = 0
     private var autoResumeJob: Job? = null
+    private var resolvePlayJob: Job? = null
     private val _userActionTrigger = MutableSharedFlow<Unit>(replay = 1)
     private var seekJob: Job? = null
 
@@ -237,7 +238,6 @@ class PlayerViewModel @Inject constructor(
                 loadSeriesContext()
             } else if (type == "live") {
                 loadLiveContext()
-                observeForeignCommentaryPrompt()
             }
             if (type == "movie" || type == "series") {
                 startTrendingWatchTracker()
@@ -247,14 +247,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun observeForeignCommentaryPrompt() {
-        if (!autoPromptSync || type != "live") return
-        viewModelScope.launch {
-            isPlaying.collect { playing ->
-                if (playing && !foreignBannerDismissed && !liveAudioInjectorManager.isInjecting.value) {
-                    _showForeignCommentaryBanner.value = true
-                }
-            }
-        }
+        // Time-Shift Studio / foreign commentary sync prompt disabled
+        _showForeignCommentaryBanner.value = false
     }
 
     private fun startTrendingWatchTracker() {
@@ -882,7 +876,8 @@ class PlayerViewModel @Inject constructor(
             return
         }
 
-        viewModelScope.launch {
+        resolvePlayJob?.cancel()
+        resolvePlayJob = viewModelScope.launch {
             val account = withContext(Dispatchers.IO) { xtreamRepository.getAccount() }
             if (account != null) {
                 activeProviderId = account.id
@@ -894,7 +889,15 @@ class PlayerViewModel @Inject constructor(
                 var seasonNum: Int? = null
                 var epNum: Int? = null
 
-                if (type == "movie" || type == "series") {
+                if (type == "live") {
+                    withContext(Dispatchers.IO) {
+                        val live = runCatching { boxStore.boxFor(LiveStream::class.java).get(targetStreamId) }.getOrNull()
+                        if (live != null) {
+                            directUrl = live.directSource?.takeIf { it.isNotBlank() }
+                            poster = live.streamIcon
+                        }
+                    }
+                } else if (type == "movie" || type == "series") {
                     withContext(Dispatchers.IO) {
                         var attempts = 0
                         while (attempts < 5) {
@@ -959,10 +962,11 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
 
+                val resolvedDirectUrl = directUrl?.takeIf { it.isNotBlank() }
                 val url = if (!overrideUrl.isNullOrBlank()) {
                     if (overrideUrl.startsWith("/") && !overrideUrl.startsWith("file://")) "file://$overrideUrl" else overrideUrl
-                } else if (!directUrl.isNullOrBlank()) {
-                    directUrl
+                } else if (resolvedDirectUrl != null) {
+                    resolvedDirectUrl
                 } else {
                     XtreamUrlFactory.buildPlaybackUrl(
                         serverUrl = account.serverUrl,
@@ -978,6 +982,7 @@ class PlayerViewModel @Inject constructor(
                     val isLiveStream = (type == "live")
                     val isCatchUpStream = (type == "catchup")
                     val streamType = when {
+                        isLiveStream && url.contains(".m3u8", ignoreCase = true) -> StreamType.HLS
                         isLiveStream -> StreamType.MPEG_TS
                         isCatchUpStream && url.endsWith(".m3u8", ignoreCase = true) -> StreamType.HLS
                         isCatchUpStream -> StreamType.PROGRESSIVE // Catch-Up archive files are seekable VOD recordings!
@@ -1004,11 +1009,17 @@ class PlayerViewModel @Inject constructor(
                             val allHostUrls = withContext(Dispatchers.IO) { xtreamRepository.getActiveHostUrls() }
                             val accountBase = account.serverUrl.trimEnd('/') + "/"
                             val kind = if (type == "series") "series" else type
-                            allHostUrls
-                                .filter { it != accountBase }
-                                .map { hostUrl ->
-                                    XtreamUrlFactory.buildPlaybackUrl(hostUrl, account.username, account.password, kind, targetStreamId, extension)
+                            buildList {
+                                allHostUrls
+                                    .filter { it != accountBase }
+                                    .forEach { hostUrl ->
+                                        add(XtreamUrlFactory.buildPlaybackUrl(hostUrl, account.username, account.password, kind, targetStreamId, extension))
+                                    }
+                                if (isLiveStream) {
+                                    val hlsPrimary = XtreamUrlFactory.buildPlaybackUrl(account.serverUrl, account.username, account.password, "live", targetStreamId, "m3u8")
+                                    if (hlsPrimary != url) add(hlsPrimary)
                                 }
+                            }.distinct()
                         }
                         else -> emptyList()
                     }
@@ -1499,13 +1510,18 @@ class PlayerViewModel @Inject constructor(
             Log.d("PlayerVM", "resumeOnForeground ignored while resumePrompt is showing")
             return
         }
+        if (resolvePlayJob?.isActive == true) {
+            Log.d("PlayerVM", "resumeOnForeground skipped: initial stream resolution already in progress")
+            return
+        }
         val currentPos = currentPosition.value
         val state = playbackState.value
         Log.d("PlayerVM", "resumeOnForeground called: pos=$currentPos, state=$state, type=$type")
 
         if (state == PlaybackState.IDLE || state == PlaybackState.ERROR) {
-            Log.i("PlayerVM", "Re-preparing playback stream on foreground return at position $currentPos")
-            resolveAndPlay(activeStreamId, _displayTitle.value, resumeAt = if (currentPos > 1000) currentPos else null)
+            val resumeAt = if (type != "live" && currentPos > 1000) currentPos else null
+            Log.i("PlayerVM", "Re-preparing playback stream on foreground return at position ${resumeAt ?: 0L}")
+            resolveAndPlay(activeStreamId, _displayTitle.value, resumeAt = resumeAt)
         } else if (!isPlaying.value) {
             playerEngine.play()
         }
@@ -1527,7 +1543,13 @@ class PlayerViewModel @Inject constructor(
         
         // Direct transition from FULLSCREEN to PREVIEW for Live TV only when returning to an inline live preview/guide
         // Keeps playerEngine active so the inline preview resumes seamlessly without freezing or rebuffering.
-        val isReturningToLivePreview = type == "live" && (from == "live_preview" || from == "live_guide" || from == "live_portrait")
+        val isReturningToLivePreview = type == "live" && (
+            from == "live_preview" ||
+            from == "live_guide" ||
+            from == "live_portrait" ||
+            from == "brand" ||
+            from == "brand_portrait"
+        )
         if (isReturningToLivePreview) {
             globalPlayerState.enterPreview(playerEngine)
             playerEngine.play()

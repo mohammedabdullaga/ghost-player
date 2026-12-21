@@ -1005,7 +1005,7 @@ fun TvLiveTvScreen(
                                     previewChannel?.let { viewModel.toggleFavorite(it) }
                                 },
                                 onOpenAudioStudio = {
-                                    showTimeshiftWelcomeStudio = true
+                                    // Time-Shift Studio disabled
                                 },
                                 onManageCategories = {
                                     viewModel.enterCategoryReorderMode()
@@ -1175,7 +1175,7 @@ fun TvLiveTvScreen(
                     onSeekToPosition = {},
                     onOpenSubtitleTracks = { showFullscreenSubtitleDialog = true },
                     onOpenAudioTracks = { showFullscreenAudioDialog = true },
-                    onOpenAudioSync = { showTimeshiftWelcomeStudio = true },
+                    onOpenAudioSync = {},
                     onToggleAspectRatio = { viewModel.toggleAspectRatio() },
                     onEnterPiP = {},
                     onToggleVisibility = {
@@ -2263,9 +2263,9 @@ private fun TvPreviewActionButtons(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Column(
         modifier = Modifier
-            .padding(horizontal = LiveSpacing.lg, vertical = 4.dp)
+            .padding(horizontal = LiveSpacing.lg, vertical = 6.dp)
             .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Row 1: Fullscreen + Favorite
         Row(
@@ -2295,7 +2295,7 @@ private fun TvPreviewActionButtons(
                                 true
                             }
                             Key.DirectionDown -> {
-                                runCatching { audioFocusRequester.requestFocus() }
+                                runCatching { reorderFocusRequester.requestFocus() }
                                 true
                             }
                             else -> false
@@ -2389,74 +2389,12 @@ private fun TvPreviewActionButtons(
             }
         }
 
-        // Row 2: Audio Studio (Orange Highlight) + Reorder & Hide Categories (Uniform Dark Teal)
+        // Row 2: Reorder & Hide Categories (Time-Shift Studio button hidden/disabled)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            var isAudioFocused by remember { mutableStateOf(false) }
-            TvSurfaceCard(
-                onClick = onOpenAudioStudio,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .focusRequester(audioFocusRequester)
-                    .onFocusChanged { isAudioFocused = it.isFocused }
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        val towardsReorder = if (isRtl) Key.DirectionLeft else Key.DirectionRight
-                        val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
-                        when (event.key) {
-                            towardsReorder -> {
-                                runCatching { reorderFocusRequester.requestFocus() }
-                                true
-                            }
-                            towardsChannels -> {
-                                onNavigateBackToChannels()
-                                true
-                            }
-                            Key.DirectionUp -> {
-                                runCatching { fsFocusRequester.requestFocus() }
-                                true
-                            }
-                            else -> false
-                        }
-                    },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = AppColors.ArenaOrange,
-                    focusedContainerColor = Color(0xFFC084FC),
-                    pressedContainerColor = Color(0xFF7E22CE)
-                ),
-                border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.5.dp, Color.White)),
-                    border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)))
-                )
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        Icons.Default.GraphicEq,
-                        null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        stringResource(R.string.player_audio_studio),
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
             var isReorderFocused by remember { mutableStateOf(false) }
             TvSurfaceCard(
                 onClick = onManageCategories,
@@ -2467,16 +2405,16 @@ private fun TvPreviewActionButtons(
                     .onFocusChanged { isReorderFocused = it.isFocused }
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        val towardsAudio = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                        val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
                         val towardsOuterEdge = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                         when (event.key) {
-                            towardsAudio -> {
-                                runCatching { audioFocusRequester.requestFocus() }
+                            towardsChannels -> {
+                                onNavigateBackToChannels()
                                 true
                             }
                             towardsOuterEdge -> true
                             Key.DirectionUp -> {
-                                runCatching { favFocusRequester.requestFocus() }
+                                runCatching { fsFocusRequester.requestFocus() }
                                 true
                             }
                             else -> false

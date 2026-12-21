@@ -31,8 +31,14 @@ class ConfigRepository @Inject constructor(
     private val json: Json
 ) {
     private val TAG = "ConfigRepository"
+    @Volatile
     private var cachedConfig: ConfigResponse? = null
+    @Volatile
+    private var lastConfigFetchMs: Long = 0L
+    @Volatile
+    private var lastRemoteConfigFetchMs: Long = 0L
     private val CONFIG_ENDPOINT = "https://api.dropremax.site/api/config"
+    private val CONFIG_CACHE_TTL_MS = 60_000L
 
     private val remoteConfig: FirebaseRemoteConfig = FirebaseRemoteConfig.getInstance()
     private val _isByeDpiAvailable = MutableStateFlow(true)
@@ -42,9 +48,9 @@ class ConfigRepository @Inject constructor(
     val availableUpdate: StateFlow<AppUpdateConfig?> = _availableUpdate.asStateFlow()
 
     companion object {
+        const val IN_APP_UPDATES_ENABLED = false
         val HARDCODED_HOSTS = listOf(
-            HostEntry(url = "http://ghostpro.beauty", priority = 1, status = "active"),
-            HostEntry(url = "http://v-77.life", priority = 2, status = "active")
+            HostEntry(url = "http://newbh4k.store", priority = 1, status = "active")
         )
     }
 
@@ -55,7 +61,7 @@ class ConfigRepository @Inject constructor(
 
     private fun setupRemoteConfig() {
         val configSettings = FirebaseRemoteConfigSettings.Builder()
-            .setMinimumFetchIntervalInSeconds(if (BuildConfig.DEBUG) 0 else 3600)
+            .setMinimumFetchIntervalInSeconds(if (BuildConfig.DEBUG) 60 else 3600)
             .build()
         remoteConfig.setConfigSettingsAsync(configSettings)
         remoteConfig.setDefaultsAsync(mapOf("byedpi_available" to true))
@@ -71,7 +77,12 @@ class ConfigRepository @Inject constructor(
         refreshRemoteConfig()
     }
 
-    fun refreshRemoteConfig() {
+    fun refreshRemoteConfig(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastRemoteConfigFetchMs) < CONFIG_CACHE_TTL_MS) {
+            return
+        }
+        lastRemoteConfigFetchMs = now
         Log.d(TAG, "refreshRemoteConfig() called")
         remoteConfig.fetchAndActivate()
             .addOnCompleteListener { task ->
@@ -87,7 +98,13 @@ class ConfigRepository @Inject constructor(
             }
     }
 
-    suspend fun fetchConfig(): ConfigResponse? = withContext(Dispatchers.IO) {
+    suspend fun fetchConfig(forceRefresh: Boolean = false): ConfigResponse? = withContext(Dispatchers.IO) {
+        val existing = cachedConfig
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && existing != null && (now - lastConfigFetchMs) < CONFIG_CACHE_TTL_MS) {
+            return@withContext existing
+        }
+
         Log.d(TAG, "fetchConfig() - Current remote byedpi_available state: ${remoteConfig.getBoolean("byedpi_available")}")
         var attempts = 0
         val maxAttempts = 3
@@ -108,7 +125,12 @@ class ConfigRepository @Inject constructor(
                     if (response.isSuccessful) {
                         val config = json.decodeFromString<ConfigResponse>(body)
                         cachedConfig = config
-                        checkForAppUpdate(config)
+                        lastConfigFetchMs = System.currentTimeMillis()
+                        if (IN_APP_UPDATES_ENABLED) {
+                            checkForAppUpdate(config)
+                        } else {
+                            _availableUpdate.value = null
+                        }
                         Log.i(TAG, "Config successfully fetched and parsed")
                         return@withContext config
                     } else {
@@ -135,8 +157,7 @@ class ConfigRepository @Inject constructor(
 
     fun getProxyHosts(): List<String> {
         val hosts = mutableListOf(
-            "ghostpro.beauty",
-            "v-77.life"
+            "newbh4k.store"
         )
         val config = cachedConfig
         if (config != null) {
@@ -159,6 +180,12 @@ class ConfigRepository @Inject constructor(
     }
 
     fun checkForAppUpdate(config: ConfigResponse? = cachedConfig): AppUpdateConfig? {
+        if (!IN_APP_UPDATES_ENABLED) {
+            Log.d(TAG, "In-app updates are disabled for this build.")
+            _availableUpdate.value = null
+            return null
+        }
+
         val update = config?.update ?: return null
         val currentVersionCode = BuildConfig.VERSION_CODE
         val isForced = update.force_update || currentVersionCode < update.min_supported_version_code

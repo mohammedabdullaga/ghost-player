@@ -76,8 +76,9 @@ class XtreamStreamParser @Inject constructor(
             }
         }
         
+        val seenIds = HashSet<Long>(16384)
+        var hadFatalParseError = false
         try {
-            val seenIds = mutableSetOf<Long>()
             val batch = mutableListOf<LiveStream>()
             if (reader.peek() == JsonToken.BEGIN_ARRAY) {
                 reader.beginArray()
@@ -86,6 +87,7 @@ class XtreamStreamParser @Inject constructor(
                 val element = try {
                     JsonParser.parseReader(reader)
                 } catch (e: Exception) {
+                    hadFatalParseError = true
                     Log.e(TAG, "Syntax error in live stream array at count $count. Error: ${e.message}")
                     FirebaseCrashlytics.getInstance().recordException(e)
                     break
@@ -127,11 +129,18 @@ class XtreamStreamParser @Inject constructor(
             Log.i(TAG, "Finished parsing live streams. Total count: $count")
             trace.putAttribute("count", count.toString())
         } catch (e: Exception) {
+            hadFatalParseError = true
             Log.e(TAG, "Critical error in parseLiveStreams: ${e.message}")
             FirebaseCrashlytics.getInstance().recordException(e)
         } finally {
             writeChannel.close()
             writerJob.join()
+            if (categoryId == null && !hadFatalParseError && seenIds.isNotEmpty()) {
+                val existingIds = runCatching {
+                    liveBox.query().build().use { it.property(LiveStream_.id).findLongs() }
+                }.getOrDefault(LongArray(0))
+                pruneStaleIds(existingIds, seenIds, { chunk -> liveBox.remove(*chunk) }, "live streams")
+            }
             onProgress(count)
             try { reader.close() } catch (_: Exception) {}
             trace.stop()
@@ -172,6 +181,37 @@ class XtreamStreamParser @Inject constructor(
                             if (newMovie.tmdbId == 0L && old.tmdbId > 0L) {
                                 newMovie.tmdbId = old.tmdbId
                             }
+                            // Preserve previously enriched poster/metadata when provider list omits them
+                            if (newMovie.streamIcon.isNullOrBlank() && !old.streamIcon.isNullOrBlank()) {
+                                newMovie.streamIcon = old.streamIcon
+                            } else if (!old.streamIcon.isNullOrBlank() && old.streamIcon!!.contains("image.tmdb.org", ignoreCase = true)) {
+                                // Keep verified TMDB fallback poster if provider keeps serving the same broken/missing URL
+                                newMovie.streamIcon = old.streamIcon
+                            }
+                            if (newMovie.backdropUrl.isNullOrBlank() && !old.backdropUrl.isNullOrBlank()) {
+                                newMovie.backdropUrl = old.backdropUrl
+                            }
+                            if (newMovie.plot.isNullOrBlank() && !old.plot.isNullOrBlank()) {
+                                newMovie.plot = old.plot
+                            }
+                            if (newMovie.genre.isNullOrBlank() && !old.genre.isNullOrBlank()) {
+                                newMovie.genre = old.genre
+                            }
+                            if (newMovie.releaseDate.isNullOrBlank() && !old.releaseDate.isNullOrBlank()) {
+                                newMovie.releaseDate = old.releaseDate
+                            }
+                            if (newMovie.director.isNullOrBlank() && !old.director.isNullOrBlank()) {
+                                newMovie.director = old.director
+                            }
+                            if (newMovie.cast.isNullOrBlank() && !old.cast.isNullOrBlank()) {
+                                newMovie.cast = old.cast
+                            }
+                            if (newMovie.duration.isNullOrBlank() && !old.duration.isNullOrBlank()) {
+                                newMovie.duration = old.duration
+                            }
+                            if (newMovie.rating <= 0.0 && old.rating > 0.0) {
+                                newMovie.rating = old.rating
+                            }
                         }
                     }
                     movieBox.put(batch)
@@ -181,6 +221,8 @@ class XtreamStreamParser @Inject constructor(
             }
         }
         
+        val seenIds = HashSet<Long>(16384)
+        var hadFatalParseError = false
         try {
             val batch = mutableListOf<Movie>()
             if (reader.peek() == JsonToken.BEGIN_ARRAY) {
@@ -190,6 +232,7 @@ class XtreamStreamParser @Inject constructor(
                 val element = try {
                     JsonParser.parseReader(reader)
                 } catch (e: Exception) {
+                    hadFatalParseError = true
                     Log.e(TAG, "Syntax error in movie array at count $count. Error: ${e.message}")
                     FirebaseCrashlytics.getInstance().recordException(e)
                     break
@@ -200,6 +243,7 @@ class XtreamStreamParser @Inject constructor(
                         val jsonObj = element.asJsonObject
                         val movie: Movie? = gson.fromJson(jsonObj, Movie::class.java)
                         if (movie != null && movie.id != 0L) {
+                            seenIds.add(movie.id)
                             if (movie.tmdbId == 0L) {
                                 movie.tmdbId = extractTmdbId(jsonObj)
                             }
@@ -215,7 +259,7 @@ class XtreamStreamParser @Inject constructor(
                         writeChannel.send(batch.toList())
                         batch.clear()
                         onProgress(count)
-                        if (count % 5000 == 0) Log.i(TAG, "Live Streams Progress: Captured $count channels so far...")
+                        if (count % 5000 == 0) Log.i(TAG, "Movies Progress: Captured $count movies so far...")
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Mapping error for movie at count $count: ${e.message}")
@@ -226,11 +270,18 @@ class XtreamStreamParser @Inject constructor(
             }
             trace.putAttribute("count", count.toString())
         } catch (e: Exception) {
+            hadFatalParseError = true
             Log.e(TAG, "Critical error in parseMovies: ${e.message}")
             FirebaseCrashlytics.getInstance().recordException(e)
         } finally {
             writeChannel.close()
             writerJob.join()
+            if (categoryId == null && !hadFatalParseError && seenIds.isNotEmpty()) {
+                val existingIds = runCatching {
+                    movieBox.query().build().use { it.property(Movie_.id).findLongs() }
+                }.getOrDefault(LongArray(0))
+                pruneStaleIds(existingIds, seenIds, { chunk -> movieBox.remove(*chunk) }, "movies")
+            }
             onProgress(count)
             try { reader.close() } catch (_: Exception) {}
             trace.stop()
@@ -269,6 +320,32 @@ class XtreamStreamParser @Inject constructor(
                             if (newSeries.tmdbId == 0L && old.tmdbId > 0L) {
                                 newSeries.tmdbId = old.tmdbId
                             }
+                            if (newSeries.cover.isNullOrBlank() && !old.cover.isNullOrBlank()) {
+                                newSeries.cover = old.cover
+                            } else if (!old.cover.isNullOrBlank() && old.cover!!.contains("image.tmdb.org", ignoreCase = true)) {
+                                newSeries.cover = old.cover
+                            }
+                            if (newSeries.backdropUrl.isNullOrBlank() && !old.backdropUrl.isNullOrBlank()) {
+                                newSeries.backdropUrl = old.backdropUrl
+                            }
+                            if (newSeries.plot.isNullOrBlank() && !old.plot.isNullOrBlank()) {
+                                newSeries.plot = old.plot
+                            }
+                            if (newSeries.genre.isNullOrBlank() && !old.genre.isNullOrBlank()) {
+                                newSeries.genre = old.genre
+                            }
+                            if (newSeries.releaseDate.isNullOrBlank() && !old.releaseDate.isNullOrBlank()) {
+                                newSeries.releaseDate = old.releaseDate
+                            }
+                            if (newSeries.director.isNullOrBlank() && !old.director.isNullOrBlank()) {
+                                newSeries.director = old.director
+                            }
+                            if (newSeries.cast.isNullOrBlank() && !old.cast.isNullOrBlank()) {
+                                newSeries.cast = old.cast
+                            }
+                            if (newSeries.rating <= 0.0 && old.rating > 0.0) {
+                                newSeries.rating = old.rating
+                            }
                         }
                     }
                     seriesBox.put(batch)
@@ -278,6 +355,8 @@ class XtreamStreamParser @Inject constructor(
             }
         }
         
+        val seenIds = HashSet<Long>(8192)
+        var hadFatalParseError = false
         try {
             val batch = mutableListOf<Series>()
             if (reader.peek() == JsonToken.BEGIN_ARRAY) {
@@ -287,6 +366,7 @@ class XtreamStreamParser @Inject constructor(
                 val element = try {
                     JsonParser.parseReader(reader)
                 } catch (e: Exception) {
+                    hadFatalParseError = true
                     Log.e(TAG, "Syntax error in series array at count $count. Error: ${e.message}")
                     FirebaseCrashlytics.getInstance().recordException(e)
                     break
@@ -297,6 +377,7 @@ class XtreamStreamParser @Inject constructor(
                         val jsonObj = element.asJsonObject
                         val series: Series? = gson.fromJson(jsonObj, Series::class.java)
                         if (series != null && series.id != 0L) {
+                            seenIds.add(series.id)
                             if (series.tmdbId == 0L) {
                                 series.tmdbId = extractTmdbId(jsonObj)
                             }
@@ -312,7 +393,7 @@ class XtreamStreamParser @Inject constructor(
                         writeChannel.send(batch.toList())
                         batch.clear()
                         onProgress(count)
-                        if (count % 5000 == 0) Log.i(TAG, "Live Streams Progress: Captured $count channels so far...")
+                        if (count % 5000 == 0) Log.i(TAG, "Series Progress: Captured $count series so far...")
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Mapping error for series at count $count: ${e.message}")
@@ -323,15 +404,46 @@ class XtreamStreamParser @Inject constructor(
             }
             trace.putAttribute("count", count.toString())
         } catch (e: Exception) {
+            hadFatalParseError = true
             Log.e(TAG, "Critical error in parseSeries: ${e.message}")
             FirebaseCrashlytics.getInstance().recordException(e)
         } finally {
             writeChannel.close()
             writerJob.join()
+            if (categoryId == null && !hadFatalParseError && seenIds.isNotEmpty()) {
+                val existingIds = runCatching {
+                    seriesBox.query().build().use { it.property(Series_.id).findLongs() }
+                }.getOrDefault(LongArray(0))
+                pruneStaleIds(existingIds, seenIds, { chunk -> seriesBox.remove(*chunk) }, "series")
+            }
             onProgress(count)
             try { reader.close() } catch (_: Exception) {}
             trace.stop()
         }
+    }
+
+    private fun pruneStaleIds(
+        existingIds: LongArray,
+        seenIds: Set<Long>,
+        removeChunk: (LongArray) -> Unit,
+        label: String
+    ) {
+        if (existingIds.isEmpty() || seenIds.isEmpty()) return
+        val stale = ArrayList<Long>()
+        for (id in existingIds) {
+            if (id !in seenIds) stale.add(id)
+        }
+        if (stale.isEmpty()) return
+        val chunkSize = 2000
+        var offset = 0
+        while (offset < stale.size) {
+            val end = minOf(offset + chunkSize, stale.size)
+            val chunk = LongArray(end - offset) { idx -> stale[offset + idx] }
+            runCatching { removeChunk(chunk) }
+                .onFailure { Log.e(TAG, "Failed pruning stale $label chunk: ${it.message}") }
+            offset = end
+        }
+        Log.i(TAG, "Pruned ${stale.size} stale $label no longer present on server")
     }
 
     private fun extractTmdbId(obj: com.google.gson.JsonObject): Long {

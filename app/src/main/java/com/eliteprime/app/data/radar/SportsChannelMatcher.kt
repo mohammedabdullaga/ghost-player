@@ -29,17 +29,22 @@ class SportsChannelMatcher @Inject constructor() {
     companion object {
         private val NOISE_WORDS = setOf(
             "hd", "fhd", "uhd", "4k", "8k", "sd", "lq", "hq", "hevc", "h265", "h264", "raw",
-            "vip", "ch", "channel", "live", "backup", "bak", "low", "high", "mobile",
-            "50fps", "60fps", "fps", "1080p", "720p", "2160p", "480p", "360p",
+            "vip", "ch", "channel", "live", "backup", "bak", "bk", "low", "high", "mobile",
+            "50fps", "60fps", "fps", "3840p", "2160p", "1080p", "720p", "480p", "360p",
             "full", "quality", "stream", "direct", "timeshift", "multi", "audio",
-            "east", "west"
+            "east", "west", "amz", "sat", "web", "src", "dolby", "atmos", "hdr", "sdr"
         )
 
         // Optional connector prepositions stripped only when comparing multi-word Spanish/French/English titles
         private val FILLER_PREPOSITIONS = setOf("de", "del")
 
         private val COUNTRY_PREFIX_REGEX = Regex(
-            """^\s*(?:(?:ex[\-\s]?yu|[a-z]{2,3})\s*[:|\-/•]\s*|\[[^\]]+]\s*|\([^)]+\)\s*)+""",
+            """^\s*(?:(?:ex[\-\s]?yu|[a-z]{2,3})\s*[:|\-/•]\s*|(?:[a-z]|[0-9]{1,2}k|◉)\s*:\s*|\[[^\]]+]\s*|\([^)]+\)\s*)+""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val PROVIDER_QUALITY_PREFIX_REGEX = Regex(
+            """^\s*(?:[0-9]{1,2}k|uhd|fhd|hd|sd|raw|vip|◉)\s*:\s*""",
             RegexOption.IGNORE_CASE
         )
 
@@ -58,14 +63,19 @@ class SportsChannelMatcher @Inject constructor() {
             RegexOption.IGNORE_CASE
         )
 
-        private val DISPLAY_NOISE_TAG_REGEX = Regex(
-            """\b(?:hevc|h\.?265|h\.?264|50\s*fps|60\s*fps|fps|2160p?|1080p?|720p?|480p?|360p?|fhd|uhd|4k|8k|hd|sd|lq|hq|raw|vip|backup|bak|low\s*quality|low|mobile|direct|stream|timeshift)\b""",
+        private val SOURCE_TAG_PAREN_REGEX = Regex(
+            """[(\[]\s*(?:stc|stz|bk|back[\-\s]?up|sat|web(?:\s+\d+p)?|low\s*bit|feed|sp|multi[\-\s]?audio|und)\s*[)\]]""",
             RegexOption.IGNORE_CASE
         )
 
-        private val DISPLAY_DECORATION_REGEX = Regex("""[#*_=~•|]+""")
+        private val DISPLAY_NOISE_TAG_REGEX = Regex(
+            """\b(?:hevc|h\.?265|h\.?264|50\s*fps|60\s*fps|fps|3840p?|2160p?|1080p?|720p?|480p?|360p?|fhd|uhd|4k|8k|hd|sd|lq|hq|raw|vip|backup|bak|bk|amz|sat|web|dolby|atmos|hdr|low\s*quality|low|mobile|direct|stream|timeshift)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val SOCCER_SPORTS_REGEX = Regex("""(sp)⚽\uFE0F?(rts?)""", RegexOption.IGNORE_CASE)
+        private val DISPLAY_DECORATION_REGEX = Regex("""[#*_=~•|◉]+""")
         private val EMPTY_BRACKETS_REGEX = Regex("""\(\s*\)|\[\s*]""")
-        private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{Nd}\s]+""")
         private val MULTI_SPACE_REGEX = Regex("""\s+""")
         private val NUMBER_REGEX = Regex("""\b(\d{1,3})\b""")
         private val DIACRITICS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
@@ -82,8 +92,8 @@ class SportsChannelMatcher @Inject constructor() {
         private val STAR_PLUS_REGEX = Regex("""\bstar\s*\+""", RegexOption.IGNORE_CASE)
         private val LA_LIGA_REGEX = Regex("""\bla\s+liga\b""", RegexOption.IGNORE_CASE)
 
-        // Quality detection patterns (checked on original channel name before stripping noise words)
-        private val Q_4K_UHD_REGEX = Regex("""\b(8k|4k|uhd|2160p?)\b""", RegexOption.IGNORE_CASE)
+        // Quality detection patterns (checked on folded channel name after stripping provider prefix)
+        private val Q_4K_UHD_REGEX = Regex("""\b(8k|4k|uhd|2160p?|3840p?)\b""", RegexOption.IGNORE_CASE)
         private val Q_RAW_REGEX = Regex("""\b(raw|original|src)\b""", RegexOption.IGNORE_CASE)
         private val Q_FHD_REGEX = Regex("""\b(fhd|full\s*hd|1080p?|hevc|h\.?265|50fps|60fps)\b""", RegexOption.IGNORE_CASE)
         private val Q_HD_REGEX = Regex("""\b(hd|720p?|hq)\b""", RegexOption.IGNORE_CASE)
@@ -503,12 +513,14 @@ class SportsChannelMatcher @Inject constructor() {
 
     /**
      * Produces a clean, single-line StreamFC-style display name by stripping noisy tags
-     * (`+6H`, `HEVC`, `50FPS`, `AR:`, `UK |`, `###`, `SD`, `HD`, `FHD`, `4K`, `RAW`, `VIP`, etc.).
+     * (`+6H`, `HEVC`, `50FPS`, `AR:`, `UK |`, `###`, `SD`, `HD`, `FHD`, `4K`, `RAW`, `VIP`,
+     * and Unicode superscripts like `ᴴᴰ`, `ᴿᴬᵂ`, `⁴ᴷ`, `ᵃᵐᶻ`).
      */
     fun cleanDisplayName(rawName: String): String {
-        var cleaned = rawName.trim()
+        var cleaned = foldUnicodeCompatibility(rawName.trim())
         if (cleaned.isEmpty()) return ""
         cleaned = COUNTRY_PREFIX_REGEX.replace(cleaned, " ")
+        cleaned = SOURCE_TAG_PAREN_REGEX.replace(cleaned, " ")
         cleaned = TIME_SHIFT_REGEX.replace(cleaned, " ")
         cleaned = DISPLAY_DECORATION_REGEX.replace(cleaned, " ")
         cleaned = DISPLAY_NOISE_TAG_REGEX.replace(cleaned, " ")
@@ -776,8 +788,12 @@ class SportsChannelMatcher @Inject constructor() {
     }
 
     fun detectQuality(channelName: String): StreamQuality {
-        val raw = channelName.trim()
-        if (raw.isEmpty()) return StreamQuality(rank = 2, label = "")
+        val trimmed = channelName.trim()
+        if (trimmed.isEmpty()) return StreamQuality(rank = 2, label = "")
+        val folded = foldUnicodeCompatibility(trimmed)
+        // Ignore leading provider/package prefix like "8K: beIN SPORTS 1 SD" or "UHD: beIN Sports 1 sd"
+        // so the actual stream quality tag determines the badge & sort order.
+        val raw = PROVIDER_QUALITY_PREFIX_REGEX.replace(folded, "").trim().ifEmpty { folded }
 
         val has4k = Q_4K_UHD_REGEX.containsMatchIn(raw)
         val hasRaw = Q_RAW_REGEX.containsMatchIn(raw)
@@ -788,7 +804,8 @@ class SportsChannelMatcher @Inject constructor() {
         val uhdOnly = has4k &&
             raw.contains("uhd", ignoreCase = true) &&
             !raw.contains("4k", ignoreCase = true) &&
-            !raw.contains("8k", ignoreCase = true)
+            !raw.contains("8k", ignoreCase = true) &&
+            !raw.contains("3840", ignoreCase = true)
         val hevcOnly = hasFhd &&
             (raw.contains("hevc", ignoreCase = true) || raw.contains("h265", ignoreCase = true) || raw.contains("h.265", ignoreCase = true)) &&
             !raw.contains("fhd", ignoreCase = true) &&
@@ -806,11 +823,21 @@ class SportsChannelMatcher @Inject constructor() {
     }
 
     private fun extractExplicitCountry(channelName: String, isArabic: Boolean): String? {
-        val trimmed = channelName.trim()
+        val trimmed = foldUnicodeCompatibility(channelName.trim())
         val rawCode = LEADING_REGION_CODE_REGEX.find(trimmed)?.groupValues?.get(1)
             ?: BRACKET_REGION_CODE_REGEX.find(trimmed)?.groupValues?.get(1)
         if (rawCode != null) {
-            val mapped = COUNTRY_ALIASES[rawCode.lowercase(Locale.US)]
+            val lowerCode = rawCode.lowercase(Locale.US)
+            // On Arabic IPTV playlists (e.g. "BE: beIN SP⚽RTS 1", "BE: THMANYAH 1"),
+            // "BE:" is a server/source tag (ᴮᴱ), NOT Belgium.
+            if (isArabic && lowerCode == "be") {
+                return "ar"
+            }
+            // "WOW:" is Sky Deutschland's streaming package (DE| WOW SPORTS)
+            if (lowerCode == "wow") {
+                return "de"
+            }
+            val mapped = COUNTRY_ALIASES[lowerCode]
             if (mapped != null) return mapped
         }
         if (isArabic) return "ar"
@@ -855,7 +882,7 @@ class SportsChannelMatcher @Inject constructor() {
     fun detectArabicChannel(channelName: String): Boolean {
         val raw = channelName.trim()
         if (raw.isEmpty()) return false
-        val lower = raw.lowercase(Locale.US)
+        val lower = foldUnicodeCompatibility(raw).lowercase(Locale.US)
 
         if (ARABIC_SCRIPT_REGEX.containsMatchIn(raw)) return true
         if (ARABIC_PREFIX_REGEX.containsMatchIn(lower)) return true
@@ -872,8 +899,13 @@ class SportsChannelMatcher @Inject constructor() {
         return false
     }
 
-    private fun stripAccents(input: String): String {
-        // Fast path: 95%+ of IPTV channel names are pure ASCII — skip ICU Normalizer completely
+    /**
+     * Folds Unicode compatibility characters (superscripts like `ᴴᴰ`, `ᴿᴬᵂ`, `ʰᵉᵛᶜ`, `⁴ᴷ`,
+     * `³⁸⁴⁰ᵖ`, `ⱽᴵᴾ`, `ᵁᴴᴰ`, `ˢᵈ`, `ᵃᵐᶻ`, `⁽ᴮᴷ⁾`), small capitals (`ᴅ`), accented Latin
+     * characters, and decorative `SP⚽RTS` emoji substitutions into clean ASCII while keeping
+     * Arabic/non-Latin scripts intact and taking a zero-allocation fast path for pure ASCII.
+     */
+    private fun foldUnicodeCompatibility(input: String): String {
         var allAscii = true
         for (i in input.indices) {
             if (input[i].code > 127) {
@@ -883,23 +915,72 @@ class SportsChannelMatcher @Inject constructor() {
         }
         if (allAscii) return input
 
-        val replaced = input
-            .replace('ð', 'd').replace('Ð', 'd')
-            .replace('đ', 'd').replace('Đ', 'd')
-            .replace('ø', 'o').replace('Ø', 'o')
-            .replace('ł', 'l').replace('Ł', 'l')
-        val decomposed = Normalizer.normalize(replaced, Normalizer.Form.NFD)
-        return DIACRITICS_REGEX.replace(decomposed, "")
+        val working = if ('⚽' in input) {
+            SOCCER_SPORTS_REGEX.replace(input) { match ->
+                val prefix = match.groupValues[1]
+                val suffix = match.groupValues[2]
+                val oChar = if (prefix.last().isUpperCase()) "O" else "o"
+                "$prefix$oChar$suffix"
+            }
+        } else {
+            input
+        }
+
+        val decomposed = Normalizer.normalize(working, Normalizer.Form.NFKD)
+        val withoutMarks = DIACRITICS_REGEX.replace(decomposed, "")
+
+        val sb = StringBuilder(withoutMarks.length)
+        for (i in withoutMarks.indices) {
+            val ch = withoutMarks[i]
+            val mapped = when (ch) {
+                'ð', 'Ð', 'đ', 'Đ', 'ᴅ' -> 'd'
+                'ø', 'Ø', 'ᴏ' -> 'o'
+                'ł', 'Ł', 'ʟ' -> 'l'
+                'ı', 'ɪ', 'ᶦ' -> 'i'
+                'ᴀ' -> 'a'
+                'ʙ' -> 'b'
+                'ᴄ' -> 'c'
+                'ᴇ' -> 'e'
+                'ꜰ' -> 'f'
+                'ɢ' -> 'g'
+                'ʜ' -> 'h'
+                'ᴊ' -> 'j'
+                'ᴋ' -> 'k'
+                'ᴍ' -> 'm'
+                'ɴ' -> 'n'
+                'ᴘ' -> 'p'
+                'ʀ' -> 'r'
+                'ꜱ' -> 's'
+                'ᴛ' -> 't'
+                'ᴜ' -> 'u'
+                'ᴠ' -> 'v'
+                'ᴡ' -> 'w'
+                'ʏ' -> 'y'
+                'ᴢ' -> 'z'
+                '\u00A0' -> ' '
+                else -> ch
+            }
+            sb.append(mapped)
+        }
+        return sb.toString()
     }
 
+    private fun stripAccents(input: String): String = foldUnicodeCompatibility(input)
+
     internal fun normalizeName(raw: String): String {
-        val withoutPrefix = COUNTRY_PREFIX_REGEX.replace(raw, " ")
-        val withoutTimeShift = if (withoutPrefix.contains('+') || withoutPrefix.contains('-') || withoutPrefix.contains("timeshift", ignoreCase = true)) {
-            TIME_SHIFT_REGEX.replace(withoutPrefix, " ")
+        val folded = foldUnicodeCompatibility(raw)
+        val withoutPrefix = COUNTRY_PREFIX_REGEX.replace(folded, " ")
+        val withoutSourceTags = if ('(' in withoutPrefix || '[' in withoutPrefix) {
+            SOURCE_TAG_PAREN_REGEX.replace(withoutPrefix, " ")
         } else {
             withoutPrefix
         }
-        var prepped = stripAccents(withoutTimeShift.lowercase(Locale.US))
+        val withoutTimeShift = if (withoutSourceTags.contains('+') || withoutSourceTags.contains('-') || withoutSourceTags.contains("timeshift", ignoreCase = true)) {
+            TIME_SHIFT_REGEX.replace(withoutSourceTags, " ")
+        } else {
+            withoutSourceTags
+        }
+        var prepped = withoutTimeShift.lowercase(Locale.US)
 
         // Normalize branded "+" / "." shortcuts BEFORE stripping punctuation (guarded by cheap char checks)
         if ('+' in prepped) {
@@ -917,9 +998,9 @@ class SportsChannelMatcher @Inject constructor() {
             prepped = LA_LIGA_REGEX.replace(prepped, "laliga")
         }
 
-        val cleaned = NON_ALNUM_REGEX.replace(prepped, " ")
+        val cleaned = replaceNonAlnumWithSpace(prepped)
 
-        // Strip quality/technical noise tokens BEFORE splitting alpha-digits so "4k", "1080p", "50fps" don't become numbers
+        // Strip quality/technical noise tokens BEFORE splitting alpha-digits so "4k", "1080p", "3840p", "50fps" don't become numbers
         val withoutTechNoise = MULTI_SPACE_REGEX.split(cleaned.trim())
             .filter { it.isNotBlank() && it !in NOISE_WORDS }
             .joinToString(" ")
@@ -939,6 +1020,7 @@ class SportsChannelMatcher @Inject constructor() {
                     "sports" -> "sport"
                     "events" -> "event"
                     "multisports" -> "multisport"
+                    "supersports" -> "supersport"
                     "laligatv" -> "laliga"
                     "beinsport", "beinsports" -> "bein sport"
                     "skysport", "skysports" -> "sky sport"
@@ -970,6 +1052,19 @@ class SportsChannelMatcher @Inject constructor() {
 
     private fun extractNumbersFromNormalized(norm: String): Set<String> {
         return NUMBER_REGEX.findAll(norm).map { it.groupValues[1] }.toSet()
+    }
+
+    private fun replaceNonAlnumWithSpace(text: String): String {
+        if (text.isEmpty()) return ""
+        val sb = StringBuilder(text.length)
+        text.codePoints().forEach { codePoint ->
+            if (Character.isLetterOrDigit(codePoint) || Character.isWhitespace(codePoint)) {
+                sb.appendCodePoint(codePoint)
+            } else {
+                sb.append(' ')
+            }
+        }
+        return sb.toString()
     }
 
     private data class NormalizedStream(

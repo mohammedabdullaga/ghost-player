@@ -33,6 +33,7 @@ import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
 import com.eliteprime.app.ui.components.ArenaMobileBottomBar
 import com.eliteprime.app.ui.components.edgeSwipeToBack
+import com.eliteprime.app.ui.screens.brands.BrandCatalogScreen
 import com.eliteprime.app.ui.screens.home.HomeScreen
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.catchup.MobileCatchUpScreen
@@ -40,9 +41,11 @@ import com.eliteprime.app.ui.screens.live.MobileLiveTvScreen
 import com.eliteprime.app.ui.screens.live.LiveViewModel
 import com.eliteprime.app.ui.screens.login.LoginScreen
 import com.eliteprime.app.ui.screens.login.LoginViewModel
+import com.eliteprime.app.ui.screens.movies.BrandMoviesScreen
 import com.eliteprime.app.ui.screens.movies.MovieScreen
 import com.eliteprime.app.ui.screens.movies.MovieViewModel
 import com.eliteprime.app.ui.screens.search.SearchResultFilter
+import com.eliteprime.app.ui.screens.series.BrandSeriesScreen
 import com.eliteprime.app.ui.screens.series.SeriesScreen
 import com.eliteprime.app.ui.screens.series.SeriesViewModel
 import com.eliteprime.app.ui.screens.search.SearchScreen
@@ -227,6 +230,23 @@ fun AppNavigation(
                 },
                 onSearchTeam = { team ->
                     stopPlayerAndNavigate("search?query=${Uri.encode(team)}&filter=LIVE_TV")
+                },
+                onBrandClick = { brandKey ->
+                    navController.navigate("brand_catalog/${Uri.encode(brandKey)}")
+                }
+            )
+        }
+        composable(
+            route = "brand_catalog/{brandKey}",
+            arguments = listOf(navArgument("brandKey") { type = NavType.StringType })
+        ) {
+            BrandCatalogScreen(
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
+                onPlayChannel = { streamId, title, fromPortrait ->
+                    val safeTitle = title.ifBlank { "Live" }
+                    val fromParam = if (fromPortrait) "brand_portrait" else "brand"
+                    navController.navigate("player/$streamId/live/${Uri.encode(safeTitle)}?from=$fromParam")
                 }
             )
         }
@@ -310,10 +330,32 @@ fun AppNavigation(
                 onMovieClick = { movie ->
                     navController.navigate("movie_details/${movie.id}")
                 },
+                onPlayMovie = { movie ->
+                    navController.navigate("player/${movie.id}/movie/${Uri.encode(movie.name)}")
+                },
                 onCategoryClick = { catId, catName ->
                     navController.navigate("vod_category_detail/movie/$catId/${Uri.encode(catName)}")
                 },
+                onVodBrandClick = { brandId ->
+                    navController.navigate("brand_movies/${Uri.encode(brandId)}")
+                },
                 onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable(
+            route = "brand_movies/{brandId}",
+            arguments = listOf(navArgument("brandId") { type = NavType.StringType })
+        ) {
+            BrandMoviesScreen(
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
+                onMovieClick = { movie ->
+                    navController.navigate("movie_details/${movie.id}")
+                },
+                onPlayMovie = { movie ->
+                    val safeTitle = movie.name.ifBlank { "Movie" }
+                    navController.navigate("player/${movie.id}/movie/${Uri.encode(safeTitle)}")
+                }
             )
         }
         composable("series") {
@@ -333,7 +375,22 @@ fun AppNavigation(
                 onCategoryClick = { catId, catName ->
                     navController.navigate("vod_category_detail/series/$catId/${Uri.encode(catName)}")
                 },
+                onSeriesBrandClick = { brandId ->
+                    navController.navigate("brand_series/${Uri.encode(brandId)}")
+                },
                 onResumeHistoryItem = onResumeHistoryItem
+            )
+        }
+        composable(
+            route = "brand_series/{brandId}",
+            arguments = listOf(navArgument("brandId") { type = NavType.StringType })
+        ) {
+            BrandSeriesScreen(
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
+                onSeriesClick = { series ->
+                    navController.navigate("series_details/${series.id}")
+                }
             )
         }
         composable(
@@ -625,7 +682,10 @@ fun AppNavigation(
         currentRoute?.startsWith("series_details") == true ||
         currentRoute?.startsWith("vod_category_detail") == true ||
         currentRoute?.startsWith("movie_category_detail") == true ||
-        currentRoute?.startsWith("series_category_detail") == true
+        currentRoute?.startsWith("series_category_detail") == true ||
+        currentRoute?.startsWith("brand_catalog") == true ||
+        currentRoute?.startsWith("brand_movies") == true ||
+        currentRoute?.startsWith("brand_series") == true
     val isHomeRoute = currentRoute == "home" || currentRoute == defaultLanding
 
     Scaffold(

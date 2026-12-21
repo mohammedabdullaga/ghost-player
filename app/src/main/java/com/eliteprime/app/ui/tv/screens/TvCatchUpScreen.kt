@@ -8,13 +8,12 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -42,12 +40,14 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
-import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.model.CatchUpProgram
+import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
 import com.eliteprime.app.ui.screens.catchup.CatchUpDayTab
 import com.eliteprime.app.ui.screens.catchup.CatchUpViewModel
-import com.eliteprime.app.ui.tv.core.ArenaTopBar
+import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.tv.core.GhostTvPillChip
+import com.eliteprime.app.ui.tv.core.GhostTvRailScaffold
 import com.eliteprime.app.ui.tv.core.TvNavTab
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.launch
@@ -55,17 +55,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private object TvArchiveTheme {
-    val DeepVaultBg = Color(0xFF090514)
-    val CardBg = Color(0xFF151026)
-    val CardSelectedBg = Color(0xFF241744)
-    val AmberGold = Color(0xFFC084FC)
-    val AmberLight = Color(0xFFD8B4FE)
-    val VioletGlow = Color(0xFFA855F7)
-    val TextPrimary = Color(0xFFFFFFFF)
-    val TextMuted = Color(0xFFA5A1B8)
-}
-
+/**
+ * TV Catch-Up Archive — Unified Vertical Timeline / Stepper Layout.
+ * Replaces the legacy 2-pane split archive box with:
+ * 1. Collapsible Left Rail Navigation
+ * 2. Top Date Selector Strip & Active Channel Banner
+ * 3. Compact Category Group + Selectable Channel Selector Strip
+ * 4. Full-width Vertical Broadcast Timeline / Stepper Archive List
+ */
 @Composable
 fun TvCatchUpScreen(
     onBack: () -> Unit,
@@ -92,170 +89,150 @@ fun TvCatchUpScreen(
     val isLoadingPrograms by viewModel.isLoadingPrograms.collectAsState()
     val scope = rememberCoroutineScope()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF1E1736),
-                        TvArchiveTheme.DeepVaultBg
-                    ),
-                    radius = 1400f
-                )
-            )
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Arena Top Navbar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 36.dp, vertical = 14.dp)
-            ) {
-                ArenaTopBar(
-                    activeTab = TvNavTab.CATCH_UP,
-                    isScrolled = true,
-                    onTabSelected = { tab ->
-                        when (tab) {
-                            TvNavTab.HOME -> onNavigateToHome()
-                            TvNavTab.LIVE -> onNavigateToLive()
-                            TvNavTab.RADAR -> onNavigateToRadar()
-                            TvNavTab.CATCH_UP -> {}
-                            TvNavTab.MOVIES -> onNavigateToMovies()
-                            TvNavTab.SERIES -> onNavigateToSeries()
-                            TvNavTab.FAVORITES -> onNavigateToFavorites()
-                            TvNavTab.SEARCH -> onNavigateToSearch()
-                        }
-                    },
-                    onNavigateToSettings = onNavigateToSettings
-                )
-            }
+    val activeDayKey = selectedDayKey ?: dayTabs.firstOrNull()?.dayKey
 
-            // 2. Distinct "TIME-MACHINE ARCHIVE" Header & Provider Category Ribbon
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 42.dp)
+    GhostTvRailScaffold(
+        activeTab = TvNavTab.CATCH_UP,
+        onTabSelected = { tab ->
+            when (tab) {
+                TvNavTab.HOME -> onNavigateToHome()
+                TvNavTab.LIVE -> onNavigateToLive()
+                TvNavTab.RADAR -> onNavigateToRadar()
+                TvNavTab.CATCH_UP -> {}
+                TvNavTab.MOVIES -> onNavigateToMovies()
+                TvNavTab.SERIES -> onNavigateToSeries()
+                TvNavTab.FAVORITES -> onNavigateToFavorites()
+                TvNavTab.SEARCH -> onNavigateToSearch()
+            }
+        },
+        onNavigateToSettings = onNavigateToSettings
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AppColors.Canvas)
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. TOP ARCHIVE HEADER + HORIZONTAL DATE SELECTOR STRIP
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(AppColors.BrandMuted)
+                            .border(1.dp, AppColors.Brand.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Surface(
-                            color = TvArchiveTheme.AmberGold.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, TvArchiveTheme.AmberGold)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = null,
-                                    tint = TvArchiveTheme.AmberGold,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.catchup_header_badge),
-                                    color = TvArchiveTheme.AmberLight,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.sp
-                                )
-                            }
-                        }
-
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            tint = AppColors.Brand,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
                         Text(
                             text = stringResource(R.string.catchup_header_title),
-                            color = TvArchiveTheme.TextPrimary,
+                            color = AppColors.TextPrimary,
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = stringResource(R.string.catchup_channels_count, channels.size) +
+                                (selectedChannel?.let { "  •  ${it.name}" } ?: ""),
+                            color = AppColors.TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    Text(
-                        text = stringResource(R.string.catchup_channels_count, channels.size),
-                        color = TvArchiveTheme.AmberLight,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Horizontal Provider Categories Ribbon (distinct from Live TV's vertical sidebar)
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
-                ) {
-                    item(key = "ALL_ARCHIVE_CATS") {
-                        TvArchiveCategoryPill(
-                            title = stringResource(R.string.nav_all_channels),
-                            isSelected = selectedCategoryId == null || selectedCategoryId == "ALL",
-                            onClick = { viewModel.selectCategory("ALL") }
-                        )
-                    }
-                    items(categories, key = { it.id }) { cat ->
-                        TvArchiveCategoryPill(
-                            title = cat.categoryName,
-                            isSelected = selectedCategoryId == cat.categoryId,
-                            onClick = { viewModel.selectCategory(cat.categoryId) }
-                        )
+                // Horizontal Date Selector Strip on Top
+                if (dayTabs.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.focusGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(dayTabs, key = { it.dayKey }) { tab ->
+                            val label = when (tab.relativeIndex) {
+                                0 -> "${stringResource(R.string.catchup_today)} · ${tab.displayDate}"
+                                1 -> "${stringResource(R.string.catchup_yesterday)} · ${tab.displayDate}"
+                                else -> tab.displayDate
+                            }
+                            GhostTvPillChip(
+                                label = label,
+                                selected = tab.dayKey == activeDayKey,
+                                icon = Icons.Default.DateRange,
+                                onClick = { viewModel.selectDay(tab.dayKey) }
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 3. Main Split Vault Layout: Left Archive Channel Dock + Right Calendar & Program Grid
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 42.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            // 2. CHANNEL GROUP & SELECTABLE CHANNEL STRIP PANEL
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = AppColors.CanvasElevated,
+                border = BorderStroke(1.dp, AppColors.Outline)
             ) {
-                // LEFT PANE: Archive-Enabled Channels List (with Days Archive badge)
-                Surface(
+                Column(
                     modifier = Modifier
-                        .width(340.dp)
-                        .fillMaxHeight(),
-                    color = TvArchiveTheme.CardBg.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (channels.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.catchup_empty_channels),
-                                color = TvArchiveTheme.TextMuted,
-                                fontSize = 13.sp
+                    // Category Groups Row
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "ALL_ARCHIVE_CATS") {
+                            GhostTvPillChip(
+                                label = stringResource(R.string.nav_all_channels),
+                                selected = selectedCategoryId == null || selectedCategoryId == "ALL",
+                                onClick = { viewModel.selectCategory("ALL") }
                             )
                         }
+                        items(categories, key = { it.id }) { cat ->
+                            GhostTvPillChip(
+                                label = cat.categoryName,
+                                selected = selectedCategoryId == cat.categoryId,
+                                onClick = { viewModel.selectCategory(cat.categoryId) }
+                            )
+                        }
+                    }
+
+                    // Horizontal Selectable Archive Channel Strip
+                    if (channels.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.catchup_empty_channels),
+                            color = AppColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
                     } else {
-                        LazyColumn(
+                        LazyRow(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
                                 .focusGroup(),
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(channels, key = { it.id }) { channel ->
-                                TvArchiveChannelRow(
+                                TvTimelineChannelPillCard(
                                     channel = channel,
                                     isSelected = selectedChannel?.id == channel.id,
                                     onClick = { viewModel.selectChannel(channel) }
@@ -264,171 +241,148 @@ fun TvCatchUpScreen(
                         }
                     }
                 }
+            }
 
-                // RIGHT PANE: Selected Channel Banner + Day Tabs + 2-Column Time-Slot Cards
-                Surface(
+            // 3. UNIFIED VERTICAL TIMELINE / STEPPER ARCHIVE STREAM
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                shape = RoundedCornerShape(20.dp),
+                color = AppColors.CanvasElevated,
+                border = BorderStroke(1.dp, AppColors.Outline)
+            ) {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    color = TvArchiveTheme.CardBg.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, TvArchiveTheme.AmberGold.copy(alpha = 0.22f))
+                        .fillMaxSize()
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(18.dp)
-                    ) {
-                        val activeChannel = selectedChannel
-                        if (activeChannel != null) {
-                            // Channel Header & Calendar Date Selector
+                    val activeChannel = selectedChannel
+                    if (activeChannel != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f)
+                                Text(
+                                    text = activeChannel.name,
+                                    color = AppColors.TextPrimary,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val daysCount = activeChannel.tvArchiveDuration.takeIf { it > 0 } ?: 3
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = AppColors.BrandMuted
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.08f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (!activeChannel.streamIcon.isNullOrBlank()) {
-                                            SubcomposeAsyncImage(
-                                                model = activeChannel.streamIcon,
-                                                contentDescription = activeChannel.name,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(4.dp),
-                                                contentScale = ContentScale.Fit
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Default.LiveTv,
-                                                contentDescription = null,
-                                                tint = TvArchiveTheme.AmberGold
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = stringResource(R.string.catchup_days_badge, daysCount),
+                                        color = AppColors.Brand,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.catchup_programs_count, programs.size),
+                                color = AppColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
 
-                                    Column {
-                                        Text(
-                                            text = activeChannel.name,
-                                            color = TvArchiveTheme.TextPrimary,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 2,
-                                            lineHeight = 22.sp,
-                                            overflow = TextOverflow.Ellipsis
+                        when {
+                            isLoadingPrograms -> {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = AppColors.Brand,
+                                            modifier = Modifier.size(26.dp),
+                                            strokeWidth = 3.dp
                                         )
-                                        val daysCount = activeChannel.tvArchiveDuration.takeIf { it > 0 } ?: 3
                                         Text(
-                                            text = stringResource(R.string.catchup_days_badge, daysCount) +
-                                                "  •  " + stringResource(R.string.catchup_programs_count, programs.size),
-                                            color = TvArchiveTheme.AmberLight,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            text = stringResource(R.string.catchup_loading_schedule),
+                                            color = AppColors.TextSecondary,
+                                            fontSize = 13.5.sp
                                         )
                                     }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // Horizontal Calendar Day Tabs
-                            val activeDayKey = selectedDayKey ?: dayTabs.firstOrNull()?.dayKey
-                            LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusGroup(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(dayTabs, key = { it.dayKey }) { tab ->
-                                    TvArchiveDayTabChip(
-                                        tab = tab,
-                                        isSelected = tab.dayKey == activeDayKey,
-                                        onClick = { viewModel.selectDay(tab.dayKey) }
+                            programs.isEmpty() -> {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.catchup_empty_programs),
+                                        color = AppColors.TextSecondary,
+                                        fontSize = 14.sp
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            // Programs Timeline Grid
-                            when {
-                                isLoadingPrograms -> {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            CircularProgressIndicator(
-                                                color = TvArchiveTheme.AmberGold,
-                                                modifier = Modifier.size(28.dp),
-                                                strokeWidth = 3.dp
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.catchup_loading_schedule),
-                                                color = TvArchiveTheme.TextMuted,
-                                                fontSize = 14.sp
-                                            )
-                                        }
-                                    }
-                                }
-                                programs.isEmpty() -> {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.catchup_empty_programs),
-                                            color = TvArchiveTheme.TextMuted,
-                                            fontSize = 14.sp
+                            else -> {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .focusGroup(),
+                                    contentPadding = PaddingValues(bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    itemsIndexed(
+                                        items = programs,
+                                        key = { _, p -> "${p.id}_${p.startTimeMs}" }
+                                    ) { index, program ->
+                                        TvTimelineProgramStepperRow(
+                                            program = program,
+                                            isFirst = index == 0,
+                                            isLast = index == programs.lastIndex,
+                                            onClick = {
+                                                scope.launch {
+                                                    val urls = viewModel.resolveCatchUpUrls(program)
+                                                    val primaryUrl = urls.firstOrNull() ?: return@launch
+                                                    val displayTitle = "${activeChannel.name} • ${program.title}"
+                                                    onPlayCatchUp(
+                                                        activeChannel.id,
+                                                        displayTitle,
+                                                        primaryUrl,
+                                                        program.startEpochSec,
+                                                        program.endEpochSec,
+                                                        program.rawServerStart
+                                                    )
+                                                }
+                                            }
                                         )
                                     }
                                 }
-                                else -> {
-                                    LazyVerticalGrid(
-                                        columns = GridCells.Fixed(2),
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .focusGroup(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        contentPadding = PaddingValues(bottom = 16.dp)
-                                    ) {
-                                        items(programs, key = { it.id }) { program ->
-                                            TvArchiveProgramCard(
-                                                program = program,
-                                                onClick = {
-                                                    scope.launch {
-                                                        val urls = viewModel.resolveCatchUpUrls(program)
-                                                        val primaryUrl = urls.firstOrNull() ?: return@launch
-                                                        val displayTitle = "${activeChannel.name} • ${program.title}"
-                                                        onPlayCatchUp(
-                                                            activeChannel.id,
-                                                            displayTitle,
-                                                            primaryUrl,
-                                                            program.startEpochSec,
-                                                            program.endEpochSec,
-                                                            program.rawServerStart
-                                                        )
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
                             }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.catchup_empty_channels),
+                                color = AppColors.TextSecondary,
+                                fontSize = 14.sp
+                            )
                         }
                     }
                 }
@@ -438,60 +392,7 @@ fun TvCatchUpScreen(
 }
 
 @Composable
-private fun TvArchiveCategoryPill(
-    title: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    TvSurfaceCard(
-        onClick = onClick,
-        modifier = Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .height(38.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(19.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = when {
-                isSelected -> TvArchiveTheme.AmberGold
-                else -> TvArchiveTheme.CardBg
-            },
-            focusedContainerColor = Color.White
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                BorderStroke(
-                    1.dp,
-                    if (isSelected) TvArchiveTheme.AmberLight else Color.White.copy(alpha = 0.12f)
-                )
-            ),
-            focusedBorder = Border(BorderStroke(2.dp, TvArchiveTheme.AmberGold))
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = title,
-                color = when {
-                    isFocused -> Color.Black
-                    isSelected -> Color.Black
-                    else -> TvArchiveTheme.TextPrimary
-                },
-                fontSize = 13.sp,
-                fontWeight = if (isSelected || isFocused) FontWeight.ExtraBold else FontWeight.Medium,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun TvArchiveChannelRow(
+private fun TvTimelineChannelPillCard(
     channel: LiveStream,
     isSelected: Boolean,
     onClick: () -> Unit
@@ -502,37 +403,37 @@ private fun TvArchiveChannelRow(
     TvSurfaceCard(
         onClick = onClick,
         modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 68.dp)
+            .widthIn(min = 168.dp, max = 230.dp)
+            .height(50.dp)
             .onFocusChanged { isFocused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) TvArchiveTheme.CardSelectedBg else Color.White.copy(alpha = 0.04f),
-            focusedContainerColor = TvArchiveTheme.AmberGold
+            containerColor = if (isSelected) AppColors.BrandMuted else AppColors.Surface,
+            focusedContainerColor = AppColors.Brand
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(
                 BorderStroke(
                     1.dp,
-                    if (isSelected) TvArchiveTheme.AmberGold else Color.Transparent
+                    if (isSelected) AppColors.Brand else AppColors.Outline
                 )
             ),
-            focusedBorder = Border(BorderStroke(2.dp, Color.White))
+            focusedBorder = Border(BorderStroke(2.dp, AppColors.Focus))
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f)
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f)
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.35f)),
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isFocused) AppColors.Canvas.copy(alpha = 0.14f) else AppColors.CanvasElevated),
                 contentAlignment = Alignment.Center
             ) {
                 if (!channel.streamIcon.isNullOrBlank()) {
@@ -542,230 +443,209 @@ private fun TvArchiveChannelRow(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(3.dp),
-                        contentScale = ContentScale.Fit
+                        contentScale = ContentScale.Fit,
+                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f) }
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Default.Restore,
-                        contentDescription = null,
-                        tint = if (isFocused) Color.Black else TvArchiveTheme.AmberLight,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f)
                 }
             }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = channel.name,
-                    color = if (isFocused) Color.Black else TvArchiveTheme.TextPrimary,
-                    fontSize = 13.5.sp,
-                    lineHeight = 17.5.sp,
-                    fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 2,
+                    color = if (isFocused) AppColors.Canvas else AppColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = if (isSelected || isFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (isFocused) Color.Black.copy(alpha = 0.14f)
-                            else TvArchiveTheme.AmberGold.copy(alpha = 0.16f)
-                        )
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.catchup_days_badge, days),
-                        color = if (isFocused) Color.Black else TvArchiveTheme.AmberLight,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.catchup_days_badge, days),
+                    color = if (isFocused) AppColors.Canvas.copy(alpha = 0.8f) else AppColors.Brand,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TvArchiveDayTabChip(
-    tab: CatchUpDayTab,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val label = when (tab.relativeIndex) {
-        0 -> "${stringResource(R.string.catchup_today)} (${tab.displayDate})"
-        1 -> "${stringResource(R.string.catchup_yesterday)} (${tab.displayDate})"
-        else -> tab.displayDate
-    }
-
-    TvSurfaceCard(
-        onClick = onClick,
-        modifier = Modifier
-            .height(36.dp)
-            .onFocusChanged { isFocused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) TvArchiveTheme.VioletGlow.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f),
-            focusedContainerColor = TvArchiveTheme.AmberGold
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(
-                BorderStroke(
-                    1.dp,
-                    if (isSelected) TvArchiveTheme.AmberGold else Color.White.copy(alpha = 0.1f)
-                )
-            ),
-            focusedBorder = Border(BorderStroke(2.dp, Color.White))
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                color = if (isFocused) Color.Black else if (isSelected) TvArchiveTheme.AmberLight else TvArchiveTheme.TextPrimary,
-                fontSize = 12.5.sp,
-                fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
-private fun TvArchiveProgramCard(
+private fun TvTimelineProgramStepperRow(
     program: CatchUpProgram,
+    isFirst: Boolean,
+    isLast: Boolean,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val timeRange = remember(program.startTimeMs, program.endTimeMs) {
-        "${timeFormatter.format(Date(program.startTimeMs))} - ${timeFormatter.format(Date(program.endTimeMs))}"
-    }
+    val startTime = remember(program.startTimeMs) { timeFormatter.format(Date(program.startTimeMs)) }
+    val endTime = remember(program.endTimeMs) { timeFormatter.format(Date(program.endTimeMs)) }
 
-    TvSurfaceCard(
-        onClick = onClick,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 114.dp)
-            .onFocusChanged { isFocused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = TvArchiveTheme.CardSelectedBg.copy(alpha = 0.72f),
-            focusedContainerColor = TvArchiveTheme.AmberGold
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))),
-            focusedBorder = Border(BorderStroke(2.dp, Color.White))
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f)
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
+        // Leading Stepper Time Column + Vertical Rail Node
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .width(96.dp)
+                .fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: Time Range Pill + Duration Badge + Play Circle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier.width(56.dp),
+                horizontalAlignment = Alignment.End
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Text(
+                    text = startTime,
+                    color = if (isFocused) AppColors.Brand else AppColors.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = endTime,
+                    color = AppColors.TextTertiary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            // Vertical Timeline Connector & Node
+            Box(
+                modifier = Modifier
+                    .width(18.dp)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Time Range Pill
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isFocused) Color.Black.copy(alpha = 0.16f)
-                                else TvArchiveTheme.AmberGold.copy(alpha = 0.18f)
-                            )
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .width(2.dp)
+                            .weight(1f)
+                            .background(if (isFirst) Color.Transparent else AppColors.Outline)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(if (isFocused) 12.dp else 9.dp)
+                            .clip(CircleShape)
+                            .background(if (isFocused) AppColors.Brand else AppColors.SurfaceEmphasis)
+                            .border(2.dp, AppColors.Brand, CircleShape)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .weight(1f)
+                            .background(if (isLast) Color.Transparent else AppColors.Outline)
+                    )
+                }
+            }
+        }
+
+        // Main Focusable Timeline Episode Card
+        TvSurfaceCard(
+            onClick = onClick,
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { isFocused = it.isFocused },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = AppColors.Surface,
+                focusedContainerColor = AppColors.Brand
+            ),
+            border = ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, AppColors.Outline)),
+                focusedBorder = Border(BorderStroke(2.dp, AppColors.Focus))
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.012f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = program.title,
+                        color = if (isFocused) AppColors.Canvas else AppColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (program.description.isNotBlank()) {
+                        Text(
+                            text = program.description,
+                            color = if (isFocused) AppColors.Canvas.copy(alpha = 0.78f) else AppColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Duration Pill
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isFocused) AppColors.Canvas.copy(alpha = 0.14f) else AppColors.CanvasElevated
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Schedule,
                             contentDescription = null,
-                            tint = if (isFocused) Color.Black else TvArchiveTheme.AmberLight,
-                            modifier = Modifier.size(14.dp)
+                            tint = if (isFocused) AppColors.Canvas else AppColors.TextSecondary,
+                            modifier = Modifier.size(12.dp)
                         )
-                        Text(
-                            text = timeRange,
-                            color = if (isFocused) Color.Black else TvArchiveTheme.AmberLight,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-
-                    // Duration Pill
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isFocused) Color.Black.copy(alpha = 0.10f)
-                                else Color.White.copy(alpha = 0.07f)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
                         Text(
                             text = "${program.durationMinutes} min",
-                            color = if (isFocused) Color.Black.copy(alpha = 0.85f) else TvArchiveTheme.TextMuted,
+                            color = if (isFocused) AppColors.Canvas else AppColors.TextSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
 
-                // Right Replay Button Circle
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(if (isFocused) Color.Black else TvArchiveTheme.AmberGold),
-                    contentAlignment = Alignment.Center
+                // Replay Action Pill
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isFocused) AppColors.Canvas else AppColors.Brand
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = stringResource(R.string.catchup_replay_btn),
-                        tint = if (isFocused) TvArchiveTheme.AmberGold else Color.Black,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = stringResource(R.string.catchup_replay_btn),
+                            tint = if (isFocused) AppColors.Brand else AppColors.Canvas,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.catchup_replay_btn),
+                            color = if (isFocused) AppColors.Brand else AppColors.Canvas,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
-            }
-
-            // Full-Width Program Title (multi-line so long names show in full)
-            Text(
-                text = program.title,
-                color = if (isFocused) Color.Black else TvArchiveTheme.TextPrimary,
-                fontSize = 14.5.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (program.description.isNotBlank()) {
-                Text(
-                    text = program.description,
-                    color = if (isFocused) Color.Black.copy(alpha = 0.78f) else TvArchiveTheme.TextMuted,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.5.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
     }

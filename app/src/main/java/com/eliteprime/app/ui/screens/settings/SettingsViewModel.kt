@@ -54,6 +54,7 @@ data class SettingsUiState(
     val subtitleStyle: PlayerSubtitleStyle = PlayerSubtitleStyle(),
     val autoPlayNextEpisode: Boolean = true,
     val autoSkipIntroAndNext: Boolean = true,
+    val autoAssignArabicSubtitle: Boolean = false,
     val zapAutoRevert: Boolean = false,
     val preventStandby: Boolean = true,
     val isLiteModeEnabled: Boolean = false,
@@ -141,7 +142,8 @@ class SettingsViewModel @Inject constructor(
         _updateStatus,
         _lastUpdateCheckTimestamp,
         preferenceRepository.hideNonArContent,
-        preferenceRepository.autoSkipIntroAndNext
+        preferenceRepository.autoSkipIntroAndNext,
+        preferenceRepository.autoAssignArabicSubtitle
     ) { params ->
         SettingsUiState(
             account = params[0] as? XtreamAccount,
@@ -170,7 +172,8 @@ class SettingsViewModel @Inject constructor(
             updateStatus = params[23] as String,
             lastUpdateCheckTimestamp = params[24] as Long,
             hideNonArContent = params[25] as Boolean,
-            autoSkipIntroAndNext = params[26] as Boolean
+            autoSkipIntroAndNext = params[26] as Boolean,
+            autoAssignArabicSubtitle = params[27] as Boolean
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -234,6 +237,10 @@ class SettingsViewModel @Inject constructor(
         preferenceRepository.setAutoSkipIntroAndNext(enabled)
     }
 
+    fun setAutoAssignArabicSubtitle(enabled: Boolean) {
+        preferenceRepository.setAutoAssignArabicSubtitle(enabled)
+    }
+
     fun setZapAutoRevert(enabled: Boolean) {
         preferenceRepository.setZapAutoRevert(enabled)
     }
@@ -259,27 +266,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun checkForUpdates() {
-        viewModelScope.launch {
-            _isCheckingForUpdates.value = true
-            _updateStatus.value = "Checking..."
-
-            val now = System.currentTimeMillis()
-            preferenceRepository.setLastUpdateCheckTimestamp(now)
-            _lastUpdateCheckTimestamp.value = now
-
-            val config = configRepository.fetchConfig()
-            val updateConfig = configRepository.checkForAppUpdate(config)
-
-            if (updateConfig != null) {
-                _updateStatus.value = "New update available: v${updateConfig.resolvedVersionName}"
-                _latestVersion.value = updateConfig.resolvedVersionName
-            } else {
-                _updateStatus.value = "Up to date"
-                _latestVersion.value = BuildConfig.VERSION_NAME
-            }
-
-            _isCheckingForUpdates.value = false
-        }
+        // In-app updates are disabled for Ghost TV builds to prevent receiving main app APK updates.
+        _isCheckingForUpdates.value = false
+        _updateStatus.value = "Up to date"
+        _latestVersion.value = BuildConfig.VERSION_NAME
     }
 
     fun updateStorageConfig(uri: Uri) {
@@ -293,7 +283,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun logout() {
-        accountBox.removeAll()
+        xtreamRepository.logout()
     }
 
     private val _userMessage = MutableSharedFlow<String>()

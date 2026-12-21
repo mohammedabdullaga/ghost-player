@@ -507,7 +507,8 @@
     <string name="detail_downloaded">محمّل</string>
     <string name="detail_download">تنزيل</string>
     <string name="detail_story">القصة</string>
-    <string name="detail_seasons_count">•  %1$d مواسم</string>
+    <string name="detail_season_single">موسم واحد</string>
+    <string name="detail_seasons_count">%1$d مواسم</string>
     <string name="detail_continue_episode">متابعة الحلقة %1$d</string>
     <string name="detail_play_episode_1">تشغيل الحلقة 1</string>
     <string name="detail_seasons_episodes">المواسم والحلقات</string>
@@ -686,6 +687,8 @@
     <!-- TheIntroDB Skip Intro / Recap / Credits / Next Episode -->
     <string name="settings_auto_skip_intro_next">تخطي المقدمات والانتقال التلقائي</string>
     <string name="settings_auto_skip_intro_next_subtitle">عرض أزرار تخطي المقدمة والملخص والشارة والانتقال التلقائي للحلقة التالية</string>
+    <string name="settings_auto_ar_subtitle">تعيين الترجمة العربية تلقائياً</string>
+    <string name="settings_auto_ar_subtitle_subtitle">تفعيل الترجمة العربية تلقائياً للأفلام والمسلسلات عند توفرها</string>
     <string name="player_skip_intro">تخطي المقدمة</string>
     <string name="player_skip_recap">تخطي الملخص</string>
     <string name="player_skip_credits">تخطي الشارة</string>
@@ -705,6 +708,8 @@
     <string name="radar_no_trending">لا توجد أعمال رائجة بعد — ابدأ المشاهدة لتحديث القائمة</string>
     <string name="radar_refresh">تحديث</string>
     <string name="radar_watch_channels">قنوات البث</string>
+    <string name="radar_channel_single">قناة واحدة</string>
+    <string name="radar_channels_count">%1$d قنوات</string>
     <string name="radar_channels_dialog_title">القنوات المتاحة</string>
     <string name="radar_channels_loading">جاري مطابقة القنوات في قائمتك…</string>
     <string name="radar_channels_empty">لم يتم العثور على قنوات البث الرسمية لهذه المباراة في قائمتك بعد</string>
@@ -736,4 +741,66 @@
     <string name="radar_goal_penalty">جزاء</string>
     <string name="radar_goal_own_goal">ذاتي</string>
     <string name="home_top_matches_title">أبرز مباريات اليوم والغد</string>
+    <string name="home_explore_by_brand">استكشف حسب العلامة التجارية</string>
+    <string name="brand_explore_all_title">جميع العلامات التجارية</string>
+    <string name="brand_other_channels">قنوات أخرى</string>
+    <string name="brand_unverified_tag">وسم غير موثق</string>
+    <string name="brand_unverified_8k_tag">8K غير موثق</string>
+    <string name="brand_filter_all">الكل</string>
+    <string name="brand_filter_more_sd">+ SD</string>
+    <string name="brand_sort_raw_first">RAW أولاً</string>
+    <string name="brand_sort_uhd_first">UHD أولاً</string>
+    <string name="brand_bein_tab_sports">رياضة</string>
+    <string name="brand_bein_tab_uhd">UHD</string>
+    <string name="brand_bein_tab_raw_8k">RAW / 8K</string>
+    <string name="brand_bein_tab_entertainment">ترفيه</string>
+    <string name="brand_no_channels">لا توجد قنوات تطابق هذا الفلتر</string>
+    <string name="brand_search_hint">ابحث في قنوات %1$s…</string>
+    <string name="brand_channels_count_format">%1$d قناة</string>
+    <string name="brand_watch_fullscreen">مشاهدة بملء الشاشة</string>
+    <string name="brand_tap_again_fullscreen">اضغط مجدداً على القناة لملء الشاشة</string>
+    <string name="brand_select_channel_preview">اختر قناة للمعاينة</string>
+
+    <!-- Browse Movies by Brand (VOD) -->
+    <string name="vod_browse_by_brand_title">تصفح الأفلام حسب المنصة</string>
+    <string name="vod_brand_movie_count_format">%1$s فيلم</string>
+    <string name="vod_brand_movie_count_single">فيلم واحد</string>
+    <string name="vod_brand_collection_subtitle">مجموعة مختارة</string>
+    <string name="vod_brand_search_hint">ابحث في %1$s…</string>
+    <string name="vod_brand_sort_newest_added">الأحدث إضافة</string>
+    <string name="vod_brand_sort_year_newest">الأحدث سنة</string>
+    <string name="vod_brand_sort_rating">التقييم</string>
+    <string name="vod_brand_sort_az">أ – ي</string>
+    <string name="vod_brand_tag_all">الكل</string>
+    <string name="vod_brand_tag_4k">4K</string>
+    <string name="vod_brand_tag_hdr">HDR</string>
+    <string name="vod_brand_tag_arabic">عربي</string>
+    <string name="vod_brand_tag_english">إنجليزي</string>
+    <string name="vod_brand_tab_all">الكل</string>
+    <string name="vod_brand_more_sub_prefix">+ %1$s</string>
+    <string name="vod_brand_empty_title">لا توجد أفلام تطابق الفلتر</string>
+    <string name="vod_brand_empty_subtitle">جرّب مسح البحث أو تغيير القسم.</string>
+    <string name="vod_brand_clear_filters">إعادة تعيين الفلاتر</string>
+    <string name="vod_brand_featured_badge">مميز</string>
+    <string name="vod_brand_showing_count">%1$s عنوان</string>
+
+    <!-- Category Browser Trigger & Modal -->
+    <string name="category_browser_subtitle">تصفح جميع الباقات والتصنيفات المتاحة (%1$d)</string>
+    <string name="category_browser_cta">تصفح الباقات</string>
+    <string name="category_browser_search_hint">ابحث عن باقة…</string>
+    <string name="category_browser_filter_all">الكل</string>
+    <string name="category_browser_filter_arabic">عربي</string>
+    <string name="category_browser_filter_english">أجنبي / إنجليزي</string>
+    <string name="category_browser_filter_4k">4K / UHD</string>
+    <string name="category_browser_filter_kids">أطفال وأنمي</string>
+    <string name="category_browser_empty">لا توجد باقات مطابقة للبحث</string>
+    <string name="category_browser_items_count">%1$s عنوان</string>
+
+    <!-- Browse Series by Brand -->
+    <string name="series_browse_by_brand_title">تصفح المسلسلات حسب المنصة</string>
+    <string name="series_brand_count_format">%1$s مسلسل</string>
+    <string name="series_brand_count_single">مسلسل واحد</string>
+    <string name="series_brand_tag_turkish">تركي</string>
+    <string name="series_brand_action_seasons">المواسم</string>
+    <string name="series_brand_empty_title">لا توجد مسلسلات تطابق الفلتر</string>
 </resources>

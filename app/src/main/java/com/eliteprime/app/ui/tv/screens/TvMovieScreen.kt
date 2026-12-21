@@ -66,7 +66,17 @@ import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.model.VodBrandRegistry
 import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.BrowseMoviesByBrandShelf
+import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.GhostCategoryBrowserTriggerBar
+import com.eliteprime.app.ui.components.GhostEditorialHeroStage
+import com.eliteprime.app.ui.components.GhostTvCategoryBrowserDialog
+import com.eliteprime.app.ui.components.GhostTvEditorialLandscapeCard
+import com.eliteprime.app.util.HeroLanguagePrioritizer
+import com.eliteprime.app.ui.components.InlineMetaPill
+import com.eliteprime.app.ui.components.resolveCardDisplayTitle
 import com.eliteprime.app.ui.components.TvConfirmDialog
 import com.eliteprime.app.ui.components.TvExitDialog
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
@@ -74,8 +84,11 @@ import com.eliteprime.app.ui.screens.dashboard.HomeCategoryRow
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.screens.movies.MovieCategoryRow
 import com.eliteprime.app.ui.screens.movies.MovieViewModel
+import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.tv.core.ArenaTopBar
+import com.eliteprime.app.ui.tv.core.GhostTvRailScaffold
 import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
+import com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton
 import com.eliteprime.app.ui.tv.core.TvNavTab
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.Job
@@ -142,6 +155,7 @@ fun TvMovieScreen(
     onBack: () -> Unit,
     onMovieClick: (Movie) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
+    onVodBrandClick: (String) -> Unit = {},
     onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
@@ -187,46 +201,81 @@ fun TvMovieScreen(
     }
 
     val scrollState = rememberLazyListState()
+    val brandListState = rememberLazyListState()
     val topBarFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val heroPrimaryFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val brandFocusRequesters = remember {
+        VodBrandRegistry.BRANDS.associate { it.id to FocusRequester() }
+    }
+    var didRequestInitialFocus by remember { mutableStateOf(false) }
+    var heroHasFocus by remember { mutableStateOf(false) }
+    var brandShelfHasFocus by remember { mutableStateOf(false) }
     var showCategoriesPopup by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        delay(50)
-        runCatching { topBarFocusRequester.requestFocus() }
-    }
-
     val recentlyAdded by viewModel.recentlyAddedMovies.collectAsState()
+    val heroMovies by viewModel.heroMovies.collectAsState()
     val trendingMovies by viewModel.trendingOnAppMovies.collectAsState()
     val topRated by viewModel.topRatedMovies.collectAsState()
     val categoryRows by viewModel.movieCategoryRows.collectAsState()
     val movieCategories by viewModel.movieCategories.collectAsState()
     val continueWatching by viewModel.continueWatchingMovies.collectAsState()
+    val vodBrandCounts by viewModel.vodBrandCounts.collectAsState()
+    val pendingReturnBrandId by viewModel.pendingReturnBrandId.collectAsState()
 
-    // --- TMDB-ENRICHED BANNER POOL (Zero Empty Metadata Safeguard) ---
-    val eligibleBannerItems = remember(recentlyAdded, topRated, categoryRows) {
-        val candidates = (recentlyAdded + topRated + categoryRows.take(3).flatMap { it.items })
+    // Whenever focus returns to the Hero card from lower rows, scroll cleanly back to top (0, 0)
+    // so the entire Hero stage is visible instead of stopping half-clipped at the bottom CTA buttons.
+    LaunchedEffect(heroHasFocus, pendingReturnBrandId) {
+        if (heroHasFocus && pendingReturnBrandId == null) {
+            withFrameNanos { }
+            if (scrollState.firstVisibleItemIndex > 0 || scrollState.firstVisibleItemScrollOffset > 0) {
+                scrollState.animateScrollToItem(0, 0)
+            }
+        }
+    }
+
+    // --- TMDB-ENRICHED BANNER POOL (Prioritizes Arabic & English categories over Kurdish/other languages) ---
+    val categoryNameById = remember(movieCategories, categoryRows) {
+        buildMap {
+            for (cat in movieCategories) {
+                put(cat.categoryId, cat.categoryName)
+                put(cat.categoryId.trim(), cat.categoryName)
+            }
+            for (row in categoryRows) {
+                put(row.categoryId, row.categoryName)
+                put(row.categoryId.trim(), row.categoryName)
+            }
+        }
+    }
+
+    val eligibleBannerItems = remember(heroMovies, trendingMovies, recentlyAdded, topRated, categoryRows, categoryNameById) {
+        val prioritizedRowItems = categoryRows
+            .sortedBy { HeroLanguagePrioritizer.classifyCategoryName(it.categoryName).rank }
+            .take(8)
+            .flatMap { it.items.take(12) }
+
+        val candidates = (heroMovies + trendingMovies.map { it.media } + recentlyAdded + topRated + prioritizedRowItems)
             .map { it.toHeroDetails() }
 
-        val enriched = candidates.filter { item ->
-            val hasBackdrop = !item.backdropUrl.isNullOrBlank() || !item.posterUrl.isNullOrBlank()
-            val hasPlot = !item.overview.isNullOrBlank() && item.overview.length > 20
-            hasBackdrop && hasPlot
-        }.distinctBy { it.cleanTitle }
-
-        if (enriched.isNotEmpty()) {
-            enriched.shuffled()
-        } else {
-            candidates.filter { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
-                .distinctBy { it.cleanTitle }
-                .shuffled()
-        }
+        HeroLanguagePrioritizer.selectHeroBannerItems(
+            candidates = candidates,
+            shuffleWithinTier = false,
+            minPlotLength = 20,
+            cleanTitleOf = { it.cleanTitle },
+            categoryNameOf = { item ->
+                val catId = item.movie.remoteCategoryId
+                if (catId.isNullOrBlank()) null else categoryNameById[catId] ?: categoryNameById[catId.trim()]
+            },
+            rawTitleOf = { it.rawTitle },
+            overviewOf = { it.overview },
+            hasArtworkOf = { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
+        )
     }
 
     var currentFeaturedIndex by remember { mutableIntStateOf(0) }
 
     // Auto-shuffle timer: switches featured movie every 12 seconds
-    LaunchedEffect(eligibleBannerItems) {
-        if (eligibleBannerItems.isNotEmpty()) {
+    LaunchedEffect(eligibleBannerItems.size) {
+        if (eligibleBannerItems.size > 1) {
             while (isActive) {
                 delay(12000) // 12 seconds
                 currentFeaturedIndex = (currentFeaturedIndex + 1) % eligibleBannerItems.size
@@ -234,238 +283,168 @@ fun TvMovieScreen(
         }
     }
 
-    val currentFeaturedItem = remember(eligibleBannerItems, currentFeaturedIndex) {
-        eligibleBannerItems.getOrNull(currentFeaturedIndex)
+    val safeHeroIndex = if (eligibleBannerItems.isNotEmpty()) currentFeaturedIndex % eligibleBannerItems.size else 0
+    val currentFeaturedItem = remember(eligibleBannerItems, safeHeroIndex) {
+        eligibleBannerItems.getOrNull(safeHeroIndex)
+    }
+
+    // Restore TV D-pad focus directly onto the exact brand card when returning from BrandMoviesScreen
+    LaunchedEffect(pendingReturnBrandId) {
+        val brandId = pendingReturnBrandId ?: return@LaunchedEffect
+        didRequestInitialFocus = true
+        val brandShelfIndex = if (movieCategories.isNotEmpty()) 2 else 1
+        val shelfInfo = scrollState.layoutInfo.visibleItemsInfo.firstOrNull {
+            it.key == "tv_browse_movies_by_brand_shelf"
+        }
+        val isShelfFullyVisible = shelfInfo != null &&
+            shelfInfo.offset >= scrollState.layoutInfo.viewportStartOffset &&
+            shelfInfo.offset + shelfInfo.size <= scrollState.layoutInfo.viewportEndOffset
+        if (!isShelfFullyVisible) {
+            scrollState.scrollToItem(brandShelfIndex)
+        }
+        val brandIdx = VodBrandRegistry.BRANDS.indexOfFirst { it.id == brandId }
+        if (brandIdx >= 0) {
+            brandListState.scrollToItem(brandIdx)
+        }
+        val requester = brandFocusRequesters[brandId] ?: brandFocusRequesters.values.firstOrNull()
+        // Re-assert focus across the NavHost pop animation window so the exiting screen's
+        // detachment cannot steal focus back to the Hero CTA button.
+        val retryDelays = longArrayOf(60L, 140L, 240L, 360L)
+        for (waitMs in retryDelays) {
+            withFrameNanos { }
+            delay(waitMs)
+            if (requester != null && !brandShelfHasFocus) {
+                runCatching { requester.requestFocus() }
+            }
+        }
+        viewModel.clearPendingReturnBrand()
+    }
+
+    LaunchedEffect(currentFeaturedItem != null, pendingReturnBrandId) {
+        if (!didRequestInitialFocus && pendingReturnBrandId == null && currentFeaturedItem != null) {
+            delay(90)
+            if (scrollState.firstVisibleItemIndex > 0) {
+                scrollState.scrollToItem(0, 0)
+                withFrameNanos { }
+                delay(60)
+            }
+            val focused = runCatching { heroPrimaryFocusRequester.requestFocus() }.isSuccess
+            if (!focused) {
+                runCatching { topBarFocusRequester.requestFocus() }
+            }
+            didRequestInitialFocus = true
+        }
     }
 
     val isTopScrolled = remember {
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
     }
 
-    // LAYOUT ARCHITECTURE (CINEMATIC LTR SPOTLIGHT)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MovieTheme.Background)
-    ) {
-        // --- LAYER 1: BACKDROP IMAGE (Positioned on the RIGHT in LTR) ---
-        currentFeaturedItem?.let { hero ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.65f)
-                    .fillMaxHeight(0.46f) // Compact Height (46%)
-                    .align(Alignment.TopEnd) // RIGHT SIDE POSITIONING
-            ) {
-                Crossfade(
-                    targetState = hero.backdropUrl ?: hero.posterUrl,
-                    animationSpec = tween(1000),
-                    label = "movieSpotlightFade"
-                ) { imageUrl ->
-                    SubcomposeAsyncImage(
-                        model = imageUrl,
-                        contentDescription = hero.cleanTitle,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { ShimmerBox(Modifier.fillMaxSize()) }
-                    )
-                }
+    val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
 
-                // Gradient Left: Fades smoothly from right-image into the left-text dark background
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    MovieTheme.Background, // Solid dark under left text area
-                                    Color(0x990B0E14),
-                                    Color.Transparent
-                                ),
-                                startX = 0f
-                            )
-                        )
-                )
-
-                // Gradient Bottom: Fades smoothly into the content rows below
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color(0x990B0E14),
-                                    MovieTheme.Background
-                                ),
-                                startY = 80f
-                            )
-                        )
-                )
-
-                // Gradient Top: Subtle darkening for TopBar legibility
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xCC0B0E14),
-                                    Color.Transparent
-                                ),
-                                endY = 80f
-                            )
-                        )
-                )
+    GhostTvRailScaffold(
+        activeTab = TvNavTab.MOVIES,
+        topBarFocusRequester = topBarFocusRequester,
+        onTabSelected = { tab ->
+            when (tab) {
+                TvNavTab.HOME -> onNavigateToHome()
+                TvNavTab.LIVE -> onNavigateToLive()
+                TvNavTab.RADAR -> onNavigateToRadar()
+                TvNavTab.CATCH_UP -> onNavigateToCatchUp()
+                TvNavTab.MOVIES -> {}
+                TvNavTab.SERIES -> onNavigateToSeries()
+                TvNavTab.FAVORITES -> onNavigateToFavorites()
+                TvNavTab.SEARCH -> onNavigateToSearch()
             }
-        }
-
-        // --- LAYER 2: SCROLLABLE MAIN CONTENT (LazyColumn) ---
+        },
+        onNavigateToSettings = onNavigateToSettings
+    ) {
         LazyColumn(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // ITEM 1: NEON TOP BAR (With "الأفلام" active tab with neon underline)
-            item {
-                ArenaTopBar(
-                    activeTab = TvNavTab.MOVIES,
-                    isScrolled = !isTopScrolled.value,
-                    topBarFocusRequester = topBarFocusRequester,
-                    onTabSelected = { tab ->
-                        when (tab) {
-                            TvNavTab.HOME -> onNavigateToHome()
-                            TvNavTab.LIVE -> onNavigateToLive()
-                            TvNavTab.RADAR -> onNavigateToRadar()
-                            TvNavTab.CATCH_UP -> onNavigateToCatchUp()
-                            TvNavTab.MOVIES -> {}
-                            TvNavTab.SERIES -> onNavigateToSeries()
-                            TvNavTab.FAVORITES -> onNavigateToFavorites()
-                            TvNavTab.SEARCH -> onNavigateToSearch()
-                        }
-                    },
-                    onNavigateToSettings = onNavigateToSettings,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 48.dp, vertical = 10.dp)
-                )
-            }
-
-            // ITEM 2: HERO METADATA (LEFT ALIGNED IN LTR, COMPACT METRICS)
+            // ITEM 1: ASYMMETRIC SPLIT EDITORIAL HERO STAGE
             item {
                 currentFeaturedItem?.let { hero ->
-                    Column(
+                    GhostEditorialHeroStage(
+                        title = hero.cleanTitle,
+                        overview = hero.overview,
+                        posterUrl = hero.posterUrl,
+                        backdropUrl = hero.backdropUrl,
+                        rating = hero.voteAverage,
+                        qualityTag = hero.qualityTag,
+                        year = hero.year,
+                        genre = hero.genre,
+                        eyebrow = stringResource(R.string.nav_movies),
+                        currentIndex = safeHeroIndex,
+                        totalCount = eligibleBannerItems.size,
                         modifier = Modifier
-                            .fillMaxWidth(0.52f) // Takes left half of viewport
-                            .padding(start = 54.dp, top = 8.dp, bottom = 8.dp), // Overscan fixed 54.dp
-                        horizontalAlignment = Alignment.Start // Strict LEFT alignment
+                            .padding(horizontal = 24.dp)
+                            .onFocusChanged { heroHasFocus = it.hasFocus }
                     ) {
-                        // Title (headlineMedium: ~25.sp, Bold)
-                        Text(
-                            text = hero.cleanTitle,
-                            style = TextStyle(
-                                color = Color.White,
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Bold,
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.85f),
-                                    offset = Offset(2f, 2f),
-                                    blurRadius = 6f
-                                )
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                        NeonPrimaryTvButton(
+                            text = stringResource(R.string.action_play_now),
+                            icon = Icons.Default.PlayArrow,
+                            focusRequester = heroPrimaryFocusRequester,
+                            onClick = { onMovieClick(hero.movie) }
                         )
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Compact Badges row (Rating, 4K, +16, Year, Genre)
-                        MovieHeroMetadataBadges(hero = hero)
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Synopsis/Plot (max 2 lines, 12.sp)
-                        if (!hero.overview.isNullOrBlank()) {
-                            Text(
-                                text = hero.overview,
-                                style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFC0C4CC)),
-                                fontSize = 12.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                lineHeight = 16.sp
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Action Buttons (Neon Glassmorphism Style)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            NeonPrimaryTvButton(
-                                text = stringResource(R.string.action_play_now),
-                                icon = Icons.Default.PlayArrow,
-                                onClick = { onMovieClick(hero.movie) }
-                            )
-
-                            com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton(
-                                text = stringResource(R.string.action_more_details),
-                                icon = Icons.Default.Info,
-                                onClick = { onMovieClick(hero.movie) }
-                            )
-                        }
+                        NeonSecondaryTvButton(
+                            text = stringResource(R.string.action_more_details),
+                            icon = Icons.Default.Info,
+                            onClick = { onMovieClick(hero.movie) }
+                        )
                     }
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
+            // ITEM 2: MODAL CATEGORY BROWSER TRIGGER (Replaces flat horizontal category strip)
             if (movieCategories.isNotEmpty()) {
                 item {
-                    Top10MovieCategoriesRow(
-                        categories = movieCategories,
-                        viewModel = viewModel,
-                        onCategoryClick = onCategoryClick,
-                        onShowAllClick = { showCategoriesPopup = true }
+                    GhostCategoryBrowserTriggerBar(
+                        title = stringResource(R.string.home_movie_categories),
+                        categoriesCount = movieCategories.size,
+                        onOpenBrowser = { showCategoriesPopup = true },
+                        isTv = true,
+                        modifier = Modifier.padding(horizontal = 24.dp)
                     )
                 }
             }
 
+            // ITEM 2.5: BROWSE MOVIES BY BRAND SHELF
+            item(key = "tv_browse_movies_by_brand_shelf") {
+                BrowseMoviesByBrandShelf(
+                    brandCounts = vodBrandCounts,
+                    onBrandClick = { brandId ->
+                        viewModel.recordSelectedBrand(brandId)
+                        onVodBrandClick(brandId)
+                    },
+                    isTv = true,
+                    listState = brandListState,
+                    brandFocusRequesters = brandFocusRequesters,
+                    modifier = Modifier.onFocusChanged { brandShelfHasFocus = it.hasFocus }
+                )
+            }
+
+            // VARIED RHYTHM: 16:9 Editorial Landscape Cards for Trending Movies
             if (trendingMovies.isNotEmpty()) {
                 item(key = "tv_trending_movies_row") {
                     TvContentRowSection(
                         title = stringResource(R.string.trending_row_movies_title)
                     ) {
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp)
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp)
                         ) {
                             itemsIndexed(trendingMovies, key = { _, entry -> "tv_trend_movie_${entry.media.id}" }) { _, entry ->
                                 val movie = entry.media
-                                MoviePosterCard(
-                                    movie = movie,
-                                    onClick = { onMovieClick(movie) },
-                                    trendingViewsCount = entry.viewsCount
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (recentlyAdded.isNotEmpty()) {
-                item {
-                    TvContentRowSection(
-                        title = stringResource(R.string.home_recently_added_movies)
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
-                        ) {
-                            itemsIndexed(recentlyAdded, key = { _, m -> m.id }) { _, movie ->
-                                MoviePosterCard(
-                                    movie = movie,
+                                GhostTvEditorialLandscapeCard(
+                                    rawTitle = movie.name,
+                                    artworkUrl = movie.streamIcon?.takeIf { it.isNotBlank() } ?: movie.backdropUrl,
+                                    rating = movie.rating,
+                                    trendingViewsCount = entry.viewsCount,
                                     onClick = { onMovieClick(movie) }
                                 )
                             }
@@ -475,13 +454,13 @@ fun TvMovieScreen(
             }
 
             if (continueWatching.isNotEmpty()) {
-                item {
+                item(key = "tv_continue_watching_movies_row") {
                     TvContentRowSection(
                         title = stringResource(R.string.home_continue_watching)
                     ) {
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp)
                         ) {
                             itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
                                 MovieContinueWatchingCard(
@@ -495,14 +474,34 @@ fun TvMovieScreen(
                 }
             }
 
+            if (recentlyAdded.isNotEmpty()) {
+                item(key = "tv_recently_added_movies_row") {
+                    TvContentRowSection(
+                        title = stringResource(R.string.home_recently_added_movies)
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp)
+                        ) {
+                            itemsIndexed(recentlyAdded, key = { _, m -> m.id }) { _, movie ->
+                                MoviePosterCard(
+                                    movie = movie,
+                                    onClick = { onMovieClick(movie) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (topRated.isNotEmpty()) {
                 item {
                     TvContentRowSection(
                         title = stringResource(R.string.home_top_rated_movies)
                     ) {
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp)
                         ) {
                             itemsIndexed(topRated, key = { _, m -> m.id }) { _, movie ->
                                 MoviePosterCard(
@@ -515,15 +514,15 @@ fun TvMovieScreen(
                 }
             }
 
-            // ITEM 6+: DYNAMIC XTREAM MOVIE CATEGORIES
+            // DYNAMIC XTREAM MOVIE CATEGORIES
             itemsIndexed(categoryRows, key = { _, cat -> cat.categoryId }) { _, categoryRow ->
                 if (categoryRow.items.isNotEmpty()) {
                     TvContentRowSection(
                         title = categoryRow.categoryName
                     ) {
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = PaddingValues(start = 54.dp, end = 54.dp) // TV Safe Padding
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp)
                         ) {
                             val itemsToShow = categoryRow.items.take(30)
                             itemsIndexed(itemsToShow, key = { _, m -> m.id }) { _, movie ->
@@ -547,11 +546,14 @@ fun TvMovieScreen(
             }
         }
 
-        // --- D. ALL MOVIE CATEGORIES POPUP DIALOG (MODAL OVERLAY) ---
+        // 2-COLUMN GLASS MODAL CATEGORY BROWSER DIALOG
         if (showCategoriesPopup) {
-            MovieCategoriesPopupDialog(
+            GhostTvCategoryBrowserDialog(
+                title = stringResource(R.string.home_all_movie_categories),
                 categories = movieCategories,
-                viewModel = viewModel,
+                countProvider = { catId ->
+                    categoryCounts[catId] ?: categoryCounts[catId.trim()] ?: viewModel.getCategoryCount(catId)
+                },
                 onDismiss = { showCategoriesPopup = false },
                 onCategoryClick = onCategoryClick
             )
@@ -1128,26 +1130,19 @@ private fun TvContentRowSection(
 ) {
     Column(
         modifier = Modifier
-            .padding(vertical = 8.dp)
+            .padding(vertical = 6.dp)
             .suppressParentVerticalScroll()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(start = 54.dp, bottom = 10.dp) // TV Safe Zone (54.dp)
+            modifier = Modifier.padding(start = 24.dp, bottom = 10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height(16.dp)
-                    .background(MovieTheme.PrimaryTeal, RoundedCornerShape(2.dp))
-            )
             Text(
-                text = title.uppercase(),
-                color = MovieTheme.TextWhite,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+                text = title,
+                color = AppColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.2.sp
             )
         }
         content()
@@ -1162,20 +1157,23 @@ private fun MoviePosterCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
-    val posterUrl = movie.streamIcon ?: movie.backdropUrl
-    val cleanTitle = remember(movie.name) { cleanStreamName(movie.name) }
+    val posterUrl = remember(movie.streamIcon, movie.backdropUrl) {
+        movie.streamIcon?.takeIf { it.isNotBlank() } ?: movie.backdropUrl?.takeIf { it.isNotBlank() }
+    }
+    val cleanTitle = remember(movie.name) { resolveCardDisplayTitle(movie.name) }
     val qualityTag = remember(movie.name) { extractQualityTag(movie.name) }
     val languageTag = remember(movie.name) { extractLanguageTag(movie.name) }
+    val yearTag = remember(movie.releaseDate) { movie.releaseDate?.take(4)?.takeIf { it.length == 4 } }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1.0f,
-        animationSpec = tween(220),
+        targetValue = if (isFocused) 1.05f else 1.0f,
+        animationSpec = tween(200),
         label = "posterScale"
     )
 
     Column(
         modifier = Modifier
-            .width(146.dp)
+            .width(140.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1183,138 +1181,81 @@ private fun MoviePosterCard(
             .then(
                 if (isFocused) {
                     Modifier
-                        .shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(12.dp),
-                            ambientColor = MovieTheme.PrimaryTeal,
-                            spotColor = MovieTheme.PrimaryTeal
-                        )
-                        .border(
-                            width = 2.5.dp,
-                            color = MovieTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                        .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                        .border(2.dp, AppColors.Brand, RoundedCornerShape(16.dp))
                 } else {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = 0.10f),
-                        shape = RoundedCornerShape(12.dp)
-                    )
+                    Modifier.border(1.dp, AppColors.Outline, RoundedCornerShape(16.dp))
                 }
             )
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF131822))
-            .onFocusChanged {
-                isFocused = it.isFocused
-            }
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.CanvasElevated)
+            .onFocusChanged { isFocused = it.isFocused }
             .clickable { onClick() }
     ) {
+        // Pure unobstructed 2:3 artwork — Ghost TV logo fallback when missing/failed
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .background(AppColors.Surface)
         ) {
-            SubcomposeAsyncImage(
-                model = posterUrl,
-                contentDescription = cleanTitle,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                error = { ShimmerBox(Modifier.fillMaxSize()) }
-            )
-
-            // 4K Ultra HD Badge / Quality Tag on top-start
-            QualityBadge(
-                qualityTag = qualityTag,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 5.dp, top = 5.dp)
-            )
-
-            if (movie.rating > 0) {
-                Surface(
-                    color = Color(0xD90B0E14),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = String.format(java.util.Locale.US, "★ %.1f", movie.rating),
-                        color = MovieTheme.PrimaryTeal,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            // Trending Fire Counter Badge (Bottom-Start)
-            if (trendingViewsCount != null && trendingViewsCount > 0L) {
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = Color(0xDD190E2E),
-                    border = BorderStroke(1.dp, Color(0x99A855F7)),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp)
-                ) {
-                    Text(
-                        text = "🔥 $trendingViewsCount",
-                        color = Color(0xFFE9D5FF),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+            if (posterUrl != null) {
+                SubcomposeAsyncImage(
+                    model = posterUrl,
+                    contentDescription = cleanTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                )
+            } else {
+                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
             }
         }
 
-        Box(
+        // Generous fixed-height footer so title + rating/year/tags NEVER clip below card edges
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26)),
-            contentAlignment = Alignment.Center
+                .height(64.dp)
+                .background(if (isFocused) AppColors.Brand else AppColors.CanvasElevated)
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
+            Text(
+                text = cleanTitle,
+                color = if (isFocused) AppColors.Canvas else AppColors.TextPrimary,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
+            )
+
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        start = if (languageTag != null) 34.dp else 6.dp,
-                        end = 6.dp,
-                        top = 3.dp,
-                        bottom = 3.dp
-                    ),
-                contentAlignment = Alignment.Center
+                    .height(22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = cleanTitle,
-                    color = if (isFocused) Color(0xFF080B10) else Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
-                    lineHeight = 15.sp,
-                    maxLines = if (isFocused) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
-                )
-            }
-
-            // Static Language Tag anchored to bottom-start corner with inverted curvature
-            if (languageTag != null) {
-                Surface(
-                    color = Color(0xFFA855F7),
-                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
-                    modifier = Modifier.align(Alignment.BottomStart)
-                ) {
-                    Text(
-                        text = languageTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                if (movie.rating > 0) {
+                    InlineMetaPill(
+                        text = String.format(java.util.Locale.US, "★ %.1f", movie.rating),
+                        inverted = isFocused
                     )
+                }
+                if (yearTag != null) {
+                    InlineMetaPill(text = yearTag, inverted = isFocused)
+                } else if (qualityTag != null) {
+                    InlineMetaPill(text = qualityTag, inverted = isFocused)
+                }
+                if (languageTag != null) {
+                    InlineMetaPill(text = languageTag, inverted = isFocused, accent = true)
+                }
+                if (trendingViewsCount != null && trendingViewsCount > 0L) {
+                    InlineMetaPill(text = "🔥 $trendingViewsCount", inverted = isFocused, accent = true)
                 }
             }
         }
@@ -1332,14 +1273,14 @@ private fun TvSeeMorePosterCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1.0f,
-        animationSpec = tween(220),
+        targetValue = if (isFocused) 1.05f else 1.0f,
+        animationSpec = tween(200),
         label = "seeMorePosterScale"
     )
 
     Column(
         modifier = Modifier
-            .width(146.dp)
+            .width(140.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1348,25 +1289,25 @@ private fun TvSeeMorePosterCard(
                 if (isFocused) {
                     Modifier
                         .shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(12.dp),
+                            elevation = 14.dp,
+                            shape = RoundedCornerShape(16.dp),
                             ambientColor = MovieTheme.PrimaryTeal,
                             spotColor = MovieTheme.PrimaryTeal
                         )
                         .border(
-                            width = 2.5.dp,
+                            width = 2.dp,
                             color = MovieTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(16.dp)
                         )
                 } else {
                     Modifier.border(
                         width = 1.dp,
                         color = MovieTheme.PrimaryTeal.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(16.dp)
                     )
                 }
             )
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 if (isFocused) Brush.verticalGradient(
                     listOf(MovieTheme.PrimaryTeal.copy(alpha = 0.25f), Color(0xFF131822))
@@ -1413,7 +1354,7 @@ private fun TvSeeMorePosterCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(64.dp)
                 .background(
                     if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26)
                 ),
@@ -1444,7 +1385,10 @@ private fun MovieContinueWatchingCard(
     var longPressTriggered by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val cleanTitle = remember(history.name) { cleanStreamName(history.name) }
+    val cleanTitle = remember(history.name) { resolveCardDisplayTitle(history.name) }
+    val validCwArtwork = remember(history.backdropUrl, history.posterUrl) {
+        history.backdropUrl?.takeIf { it.isNotBlank() } ?: history.posterUrl?.takeIf { it.isNotBlank() }
+    }
     val qualityTag = remember(history.name) { extractQualityTag(history.name) }
     val languageTag = remember(history.name) { extractLanguageTag(history.name) }
     val progress = remember(history.lastPositionMs, history.durationMs) {
@@ -1471,25 +1415,25 @@ private fun MovieContinueWatchingCard(
                     Modifier
                         .shadow(
                             elevation = 16.dp,
-                            shape = RoundedCornerShape(12.dp),
-                            ambientColor = MovieTheme.PrimaryTeal,
-                            spotColor = MovieTheme.PrimaryTeal
+                            shape = RoundedCornerShape(16.dp),
+                            ambientColor = AppColors.Brand,
+                            spotColor = AppColors.Brand
                         )
                         .border(
-                            width = 2.5.dp,
-                            color = MovieTheme.PrimaryTeal,
-                            shape = RoundedCornerShape(12.dp)
+                            width = 2.dp,
+                            color = AppColors.Brand,
+                            shape = RoundedCornerShape(16.dp)
                         )
                 } else {
                     Modifier.border(
                         width = 1.dp,
-                        color = Color.White.copy(alpha = 0.10f),
-                        shape = RoundedCornerShape(12.dp)
+                        color = AppColors.Outline,
+                        shape = RoundedCornerShape(16.dp)
                     )
                 }
             )
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF131822))
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.CanvasElevated)
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (!it.isFocused) {
@@ -1545,44 +1489,24 @@ private fun MovieContinueWatchingCard(
             }
             .clickable { onClick() }
     ) {
+        // Pure unobstructed 16:9 artwork + bottom progress rail
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .background(AppColors.Surface)
         ) {
-            SubcomposeAsyncImage(
-                model = history.backdropUrl ?: history.posterUrl,
-                contentDescription = cleanTitle,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                error = { ShimmerBox(Modifier.fillMaxSize()) }
-            )
-
-            // 4K Ultra HD Badge / Quality Tag on top-start
-            QualityBadge(
-                qualityTag = qualityTag,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 5.dp, top = 5.dp)
-            )
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 7.dp, bottom = 9.dp)
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xD9080A0F))
-                    .border(1.dp, MovieTheme.PrimaryTeal, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = MovieTheme.PrimaryTeal,
-                    modifier = Modifier.size(15.dp)
+            if (validCwArtwork != null) {
+                SubcomposeAsyncImage(
+                    model = validCwArtwork,
+                    contentDescription = cleanTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                 )
+            } else {
+                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
             }
 
             LinearProgressIndicator(
@@ -1590,58 +1514,63 @@ private fun MovieContinueWatchingCard(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(4.dp),
-                color = MovieTheme.PrimaryTeal,
-                trackColor = Color.Black.copy(alpha = 0.65f)
+                    .height(3.5.dp),
+                color = AppColors.Brand,
+                trackColor = AppColors.Canvas.copy(alpha = 0.65f)
             )
         }
 
-        Box(
+        // Fixed-height bottom-docked metadata footer
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .background(if (isFocused) MovieTheme.PrimaryTeal else Color(0xFF151B26)),
-            contentAlignment = Alignment.Center
+                .height(60.dp)
+                .background(if (isFocused) AppColors.Brand else AppColors.CanvasElevated)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = if (languageTag != null) 34.dp else 6.dp,
-                        end = 6.dp,
-                        top = 3.dp,
-                        bottom = 3.dp
-                    ),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = cleanTitle,
-                    color = if (isFocused) Color(0xFF080B10) else Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
+                    color = if (isFocused) AppColors.Canvas else AppColors.TextPrimary,
+                    fontSize = 12.sp,
                     lineHeight = 15.sp,
-                    maxLines = if (isFocused) 1 else 2,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
                 )
-            }
-
-            // Static Language Tag anchored to bottom-start corner with inverted curvature
-            if (languageTag != null) {
-                Surface(
-                    color = Color(0xFFA855F7),
-                    shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
-                    modifier = Modifier.align(Alignment.BottomStart)
+                Row(
+                    modifier = Modifier.height(22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = languageTag,
-                        color = Color.Black,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                    if (qualityTag != null) {
+                        InlineMetaPill(text = qualityTag, inverted = isFocused)
+                    }
+                    if (languageTag != null) {
+                        InlineMetaPill(text = languageTag, inverted = isFocused, accent = true)
+                    }
                 }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(if (isFocused) AppColors.Canvas.copy(alpha = 0.16f) else AppColors.BrandMuted),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isFocused) AppColors.Canvas else AppColors.Brand,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

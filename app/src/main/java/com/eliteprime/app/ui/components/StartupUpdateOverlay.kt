@@ -33,9 +33,9 @@ fun StartupUpdateOverlay(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        arenaOrange.copy(alpha = 0.16f),
-                        Color(0xFF110A24),
-                        Color(0xFF07050F)
+                        arenaOrange.copy(alpha = 0.14f),
+                        Color(0xFF121620),
+                        Color(0xFF0B0E14)
                     ),
                     radius = 1200f
                 )
@@ -43,7 +43,7 @@ fun StartupUpdateOverlay(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = Color(0xFF160E2B).copy(alpha = 0.94f),
+            color = Color(0xFF141A24).copy(alpha = 0.94f),
             shape = RoundedCornerShape(28.dp),
             border = BorderStroke(1.2.dp, arenaOrange.copy(alpha = 0.32f)),
             modifier = Modifier

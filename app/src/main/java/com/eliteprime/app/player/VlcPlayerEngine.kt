@@ -9,6 +9,7 @@ import android.os.Build
 import android.util.Log
 import android.view.View
 import com.eliteprime.app.R
+import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.domain.model.StreamInfo
 import com.eliteprime.app.domain.model.VideoFormat
 import com.eliteprime.app.player.timeshift.LiveTimeshiftState
@@ -35,7 +36,8 @@ import javax.inject.Singleton
 
 @Singleton
 class VlcPlayerEngine @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val preferenceRepository: PreferenceRepository
 ) : PlayerEngine {
 
     @Volatile private var libVLC: LibVLC? = null
@@ -46,6 +48,7 @@ class VlcPlayerEngine @Inject constructor(
     @Volatile private var isSurfaceAttached = false
     @Volatile private var attachedLayout: VLCVideoLayout? = null
     private var currentStreamInfo: StreamInfo? = null
+    @Volatile private var hasAppliedInitialSubtitlePref = false
     
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var statsPollingJob: Job? = null
@@ -183,6 +186,14 @@ class VlcPlayerEngine @Inject constructor(
                         vlcReconnectAttempt = 0
                         vlcReconnectJob?.cancel()
                         _retryStatus.value = null
+                        if (!hasAppliedInitialSubtitlePref) {
+                            hasAppliedInitialSubtitlePref = true
+                            val isLive = currentStreamInfo?.isLive == true
+                            val autoArabicSub = !isLive && preferenceRepository.autoAssignArabicSubtitle.value
+                            if (!autoArabicSub) {
+                                mediaPlayer?.setSpuTrack(-1)
+                            }
+                        }
                         updateTracks()
                         updateVideoFormat()
                     }
@@ -251,7 +262,9 @@ class VlcPlayerEngine @Inject constructor(
         val url = pendingUrl ?: return
         val startPosMs = currentStreamInfo?.startPositionMs ?: 0L
         val isLive = currentStreamInfo?.isLive == true
-        Log.i(TAG, "Executing load for: $url (startPosMs=$startPosMs)")
+        val autoArabicSub = !isLive && preferenceRepository.autoAssignArabicSubtitle.value
+        hasAppliedInitialSubtitlePref = false
+        Log.i(TAG, "Executing load for: $url (startPosMs=$startPosMs, autoArabicSub=$autoArabicSub)")
         
         val media = Media(libVLC, Uri.parse(url))
         // Direct zero-copy MediaCodec hardware decoding on SurfaceView
@@ -260,6 +273,12 @@ class VlcPlayerEngine @Inject constructor(
         media.addOption(":clock-synchro=0")
         media.addOption(":network-caching=3000")
         media.addOption(":live-caching=3000")
+        if (autoArabicSub) {
+            media.addOption(":sub-language=ar,ara,Arabic")
+        } else {
+            media.addOption(":sub-track=-1")
+            media.addOption(":no-sub-autodetect-file")
+        }
         if (!isLive && startPosMs > 1000L) {
             val startSec = startPosMs / 1000.0
             media.addOption(":start-time=$startSec")
@@ -408,6 +427,7 @@ class VlcPlayerEngine @Inject constructor(
     }
     override fun selectVideoTrack(trackId: String) { /* VLC doesn't easily support dynamic video track switching same way */ }
     override fun selectSubtitleTrack(trackId: String?) { 
+        hasAppliedInitialSubtitlePref = true
         mediaPlayer?.setSpuTrack(trackId?.toInt() ?: -1)
         updateTracks()
     }

@@ -1,8 +1,7 @@
 package com.eliteprime.app.ui.screens.search
 
+import android.content.Context
 import android.content.res.Configuration
-import android.widget.Toast
-import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,8 +30,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -42,33 +39,60 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.intl.Locale as ComposeLocale
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface as TvSurface
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.components.*
+import com.eliteprime.app.ui.screens.home.MobilePosterCardWithTag
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.util.isTelevisionDevice
 
-private object SearchTheme {
-    val Background = Color(0xFF090D14)
-    val CardBackground = Color(0xFF131924)
-    val FieldBackground = Color(0xFF121722)
-    val CyanAccent = Color(0xFF00E5FF)
-    val TextMuted = Color(0xFFA0A7B5)
-    val BorderSubtle = Color(0x22FFFFFF)
+private const val PREFS_SEARCH_HISTORY = "ghost_search_prefs"
+private const val KEY_RECENT_QUERIES = "recent_queries_v1"
+
+private fun loadRecentQueries(context: Context): List<String> {
+    val raw = context.getSharedPreferences(PREFS_SEARCH_HISTORY, Context.MODE_PRIVATE)
+        .getString(KEY_RECENT_QUERIES, "")
+        .orEmpty()
+    if (raw.isBlank()) return emptyList()
+    return raw.split("||").map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
 }
 
+private fun saveRecentQuery(context: Context, term: String): List<String> {
+    val cleaned = term.trim()
+    if (cleaned.length < 2) return loadRecentQueries(context)
+    val updated = (listOf(cleaned) + loadRecentQueries(context).filterNot { it.equals(cleaned, ignoreCase = true) }).take(8)
+    context.getSharedPreferences(PREFS_SEARCH_HISTORY, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_RECENT_QUERIES, updated.joinToString("||"))
+        .apply()
+    return updated
+}
+
+private fun clearRecentQueries(context: Context) {
+    context.getSharedPreferences(PREFS_SEARCH_HISTORY, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_RECENT_QUERIES)
+        .apply()
+}
+
+/**
+ * Command-Style Instant Discovery Screen (Mobile Portrait & Landscape).
+ * Features:
+ * - Floating top command search bar with instant clear & match telemetry
+ * - Unified segmented type bar (All | Movies | Series | Live TV)
+ * - Instant recent & trending query pills in idle discovery state
+ * - Live grouped results with instant jump / play actions & clean bottom-docked poster cards
+ */
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel = hiltViewModel(),
@@ -82,111 +106,73 @@ fun SearchScreen(
     LaunchedEffect(initialQuery, initialFilter) {
         viewModel.applyInitialSearch(initialQuery, initialFilter)
     }
+
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val query by viewModel.query.collectAsState()
     val selectedFilter = uiState.activeFilter
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    val isTv = LocalContext.current.isTelevisionDevice()
+    val isTv = context.isTelevisionDevice()
     val configuration = LocalConfiguration.current
     val isPortrait = !isTv && (configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
-    val accentColor = if (isTv) AppColors.ArenaOrange else SearchTheme.CyanAccent
-    val horizontalPadding = if (isPortrait) 16.dp else 28.dp
+    val horizontalPadding = if (isPortrait) 16.dp else 24.dp
 
+    var recentQueries by remember { mutableStateOf(loadRecentQueries(context)) }
     val totalResultsCount = uiState.movies.size + uiState.series.size + uiState.channels.size
 
-    LaunchedEffect(Unit) {
-        if (isTv) {
-            focusRequester.requestFocus()
+    val recordCurrentQuery: () -> Unit = {
+        if (query.trim().length >= 2) {
+            recentQueries = saveRecentQuery(context, query)
         }
     }
 
-    AppBackground {
+    LaunchedEffect(Unit) {
+        if (isTv) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AppColors.Canvas)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (!isTv) Modifier.statusBarsPadding() else Modifier)
         ) {
-            // 1. TOP HEADER & SEARCH BAR
-            if (isTv) {
-                TvSearchHeader(
-                    query = query,
-                    onQueryChange = { viewModel.onQueryChange(it) },
-                    focusRequester = focusRequester,
-                    accentColor = accentColor,
-                    onBack = onBack,
-                    onSearchAction = {
-                        keyboardController?.hide()
-                        viewModel.onSearchSubmitted()
-                    },
-                    selectedFilter = selectedFilter
-                )
-            } else {
-                MobileSearchHeader(
-                    query = query,
-                    onQueryChange = { viewModel.onQueryChange(it) },
-                    focusRequester = focusRequester,
-                    accentColor = accentColor,
-                    onBack = onBack,
-                    onSearchAction = {
-                        keyboardController?.hide()
-                        viewModel.onSearchSubmitted()
-                    },
-                    selectedFilter = selectedFilter
-                )
-            }
+            // 1. FLOATING COMMAND SEARCH BAR
+            CommandSearchBar(
+                query = query,
+                selectedFilter = selectedFilter,
+                totalResultsCount = totalResultsCount,
+                isLoading = uiState.isLoading,
+                focusRequester = focusRequester,
+                horizontalPadding = horizontalPadding,
+                onQueryChange = { viewModel.onQueryChange(it) },
+                onBack = onBack,
+                onSearchAction = {
+                    keyboardController?.hide()
+                    recordCurrentQuery()
+                    viewModel.onSearchSubmitted()
+                }
+            )
 
-            // 2. CATEGORY FILTER CHIPS (Always visible immediately upon entering search)
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp)
-            ) {
-                item {
-                    SearchFilterChip(
-                        label = stringResource(R.string.live_scope_all),
-                        count = totalResultsCount,
-                        icon = Icons.Default.AllInclusive,
-                        isActive = selectedFilter == SearchResultFilter.ALL,
-                        accentColor = accentColor,
-                        onClick = { viewModel.setFilter(SearchResultFilter.ALL) }
-                    )
-                }
-                item {
-                    SearchFilterChip(
-                        label = stringResource(R.string.filter_movies),
-                        count = uiState.movies.size,
-                        icon = Icons.Default.Movie,
-                        isActive = selectedFilter == SearchResultFilter.MOVIES,
-                        accentColor = accentColor,
-                        onClick = { viewModel.setFilter(SearchResultFilter.MOVIES) }
-                    )
-                }
-                item {
-                    SearchFilterChip(
-                        label = stringResource(R.string.filter_series),
-                        count = uiState.series.size,
-                        icon = Icons.Default.VideoLibrary,
-                        isActive = selectedFilter == SearchResultFilter.SERIES,
-                        accentColor = accentColor,
-                        onClick = { viewModel.setFilter(SearchResultFilter.SERIES) }
-                    )
-                }
-                item {
-                    SearchFilterChip(
-                        label = stringResource(R.string.generic_live),
-                        count = uiState.channels.size,
-                        icon = Icons.Default.Tv,
-                        isActive = selectedFilter == SearchResultFilter.LIVE_TV,
-                        accentColor = accentColor,
-                        onClick = { viewModel.setFilter(SearchResultFilter.LIVE_TV) }
-                    )
-                }
-            }
+            // 2. UNIFIED SEGMENTED TYPE BAR
+            CommandSegmentedTypeBar(
+                selectedFilter = selectedFilter,
+                allCount = totalResultsCount,
+                moviesCount = uiState.movies.size,
+                seriesCount = uiState.series.size,
+                channelsCount = uiState.channels.size,
+                hasQuery = query.isNotBlank(),
+                horizontalPadding = horizontalPadding,
+                onSelectFilter = { viewModel.setFilter(it) }
+            )
 
-            // 3. SEARCH RESULTS CONTENT AREA
+            // 3. COMMAND DISCOVERY / LIVE GROUPED RESULTS BODY
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -194,32 +180,54 @@ fun SearchScreen(
             ) {
                 when {
                     query.isBlank() -> {
-                        ModernIdleState(
+                        CommandDiscoveryIdleView(
+                            recentQueries = recentQueries,
                             selectedFilter = selectedFilter,
-                            onSelectFilter = { filter ->
-                                viewModel.setFilter(filter)
-                            }
+                            horizontalPadding = horizontalPadding,
+                            onQuerySelected = { term ->
+                                viewModel.onQueryChange(term)
+                                recentQueries = saveRecentQuery(context, term)
+                            },
+                            onClearRecents = {
+                                clearRecentQueries(context)
+                                recentQueries = emptyList()
+                            },
+                            onSelectFilter = { viewModel.setFilter(it) }
                         )
                     }
-                    uiState.isLoading -> {
-                        ModernLoadingState(accentColor = accentColor)
+
+                    uiState.isLoading && totalResultsCount == 0 -> {
+                        CommandLoadingState()
                     }
+
                     totalResultsCount == 0 -> {
-                        ModernNoResultsState(query = query)
+                        CommandNoResultsState(
+                            query = query,
+                            onReset = { viewModel.onQueryChange("") }
+                        )
                     }
+
                     else -> {
                         when (selectedFilter) {
                             SearchResultFilter.ALL -> {
-                                SearchAllResultsView(
+                                CommandAllResultsView(
                                     movies = uiState.movies,
                                     series = uiState.series,
                                     channels = uiState.channels,
-                                    accentColor = accentColor,
                                     isPortrait = isPortrait,
                                     horizontalPadding = horizontalPadding,
-                                    onMovieClick = onMovieClick,
-                                    onSeriesClick = onSeriesClick,
-                                    onChannelClick = onChannelClick,
+                                    onMovieClick = {
+                                        recordCurrentQuery()
+                                        onMovieClick(it)
+                                    },
+                                    onSeriesClick = {
+                                        recordCurrentQuery()
+                                        onSeriesClick(it)
+                                    },
+                                    onChannelClick = {
+                                        recordCurrentQuery()
+                                        onChannelClick(it)
+                                    },
                                     onViewAllMovies = { viewModel.setFilter(SearchResultFilter.MOVIES) },
                                     onViewAllSeries = { viewModel.setFilter(SearchResultFilter.SERIES) },
                                     onViewAllChannels = { viewModel.setFilter(SearchResultFilter.LIVE_TV) },
@@ -227,29 +235,41 @@ fun SearchScreen(
                                     onToggleSeriesFavorite = { viewModel.toggleFavorite(it) }
                                 )
                             }
+
                             SearchResultFilter.MOVIES -> {
-                                MoviesGridView(
+                                CommandMoviesGridView(
                                     movies = uiState.movies,
                                     isPortrait = isPortrait,
                                     horizontalPadding = horizontalPadding,
-                                    onMovieClick = onMovieClick,
+                                    onMovieClick = {
+                                        recordCurrentQuery()
+                                        onMovieClick(it)
+                                    },
                                     onToggleFavorite = { viewModel.toggleFavorite(it) }
                                 )
                             }
+
                             SearchResultFilter.SERIES -> {
-                                SeriesGridView(
+                                CommandSeriesGridView(
                                     series = uiState.series,
                                     isPortrait = isPortrait,
                                     horizontalPadding = horizontalPadding,
-                                    onSeriesClick = onSeriesClick,
+                                    onSeriesClick = {
+                                        recordCurrentQuery()
+                                        onSeriesClick(it)
+                                    },
                                     onToggleFavorite = { viewModel.toggleFavorite(it) }
                                 )
                             }
+
                             SearchResultFilter.LIVE_TV -> {
-                                ChannelsListView(
+                                CommandChannelsListView(
                                     channels = uiState.channels,
                                     horizontalPadding = horizontalPadding,
-                                    onChannelClick = onChannelClick
+                                    onChannelClick = {
+                                        recordCurrentQuery()
+                                        onChannelClick(it)
+                                    }
                                 )
                             }
                         }
@@ -260,18 +280,17 @@ fun SearchScreen(
     }
 }
 
-// -------------------------------------------------------------
-// MOBILE SEARCH HEADER (Integrated Back + Modern Search Box)
-// -------------------------------------------------------------
 @Composable
-private fun MobileSearchHeader(
+private fun CommandSearchBar(
     query: String,
-    onQueryChange: (String) -> Unit,
+    selectedFilter: SearchResultFilter,
+    totalResultsCount: Int,
+    isLoading: Boolean,
     focusRequester: FocusRequester,
-    accentColor: Color,
+    horizontalPadding: Dp,
+    onQueryChange: (String) -> Unit,
     onBack: () -> Unit,
-    onSearchAction: () -> Unit,
-    selectedFilter: SearchResultFilter = SearchResultFilter.ALL
+    onSearchAction: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -285,52 +304,53 @@ private fun MobileSearchHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Back Button with subtle glass container
-        IconButton(
+        Surface(
             onClick = onBack,
-            modifier = Modifier
-                .size(42.dp)
-                .background(Color.White.copy(alpha = 0.08f), CircleShape)
+            shape = RoundedCornerShape(16.dp),
+            color = AppColors.CanvasElevated,
+            border = BorderStroke(1.dp, AppColors.Outline)
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(
+                modifier = Modifier.size(44.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = AppColors.TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
-        // Modern Pill Search Box
-        Box(
+        Surface(
             modifier = Modifier
                 .weight(1f)
-                .height(46.dp)
-                .clip(RoundedCornerShape(23.dp))
-                .background(SearchTheme.FieldBackground)
-                .border(
-                    width = if (isFocused) 1.5.dp else 1.dp,
-                    color = if (isFocused) accentColor else Color.White.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(23.dp)
-                )
-                .padding(horizontal = 14.dp),
-            contentAlignment = Alignment.CenterStart
+                .height(48.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = AppColors.CanvasElevated,
+            border = BorderStroke(
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = if (isFocused) AppColors.Brand else AppColors.Outline
+            )
         ) {
             Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
-                    tint = if (isFocused || query.isNotEmpty()) accentColor else SearchTheme.TextMuted,
+                    tint = if (isFocused || query.isNotEmpty()) AppColors.Brand else AppColors.TextTertiary,
                     modifier = Modifier.size(20.dp)
                 )
-
-                Spacer(modifier = Modifier.width(10.dp))
 
                 Box(
                     modifier = Modifier.weight(1f),
@@ -339,13 +359,12 @@ private fun MobileSearchHeader(
                     if (query.isEmpty()) {
                         Text(
                             text = searchPlaceholder,
-                            color = SearchTheme.TextMuted,
-                            fontSize = 13.sp,
+                            color = AppColors.TextTertiary,
+                            fontSize = 13.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-
                     BasicTextField(
                         value = query,
                         onValueChange = onQueryChange,
@@ -355,17 +374,38 @@ private fun MobileSearchHeader(
                             .onFocusChanged { isFocused = it.isFocused },
                         singleLine = true,
                         textStyle = TextStyle(
-                            color = Color.White,
+                            color = AppColors.TextPrimary,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        cursorBrush = SolidColor(accentColor),
+                        cursorBrush = SolidColor(AppColors.Brand),
                         keyboardOptions = KeyboardOptions(
                             imeAction = ImeAction.Search,
                             hintLocales = LocaleList(ComposeLocale("ar"), ComposeLocale("en"))
                         ),
                         keyboardActions = KeyboardActions(onSearch = { onSearchAction() })
                     )
+                }
+
+                if (isLoading && query.isNotBlank()) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = AppColors.Brand,
+                        strokeWidth = 2.dp
+                    )
+                } else if (query.isNotBlank() && totalResultsCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AppColors.BrandMuted
+                    ) {
+                        Text(
+                            text = "$totalResultsCount",
+                            color = AppColors.Brand,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
                 }
 
                 if (query.isNotEmpty()) {
@@ -376,7 +416,7 @@ private fun MobileSearchHeader(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(R.string.action_clear),
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = AppColors.TextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -386,174 +426,273 @@ private fun MobileSearchHeader(
     }
 }
 
-// -------------------------------------------------------------
-// TV SEARCH HEADER
-// -------------------------------------------------------------
 @Composable
-private fun TvSearchHeader(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    focusRequester: FocusRequester,
-    accentColor: Color,
-    onBack: () -> Unit,
-    onSearchAction: () -> Unit,
-    selectedFilter: SearchResultFilter = SearchResultFilter.ALL
+private fun CommandSegmentedTypeBar(
+    selectedFilter: SearchResultFilter,
+    allCount: Int,
+    moviesCount: Int,
+    seriesCount: Int,
+    channelsCount: Int,
+    hasQuery: Boolean,
+    horizontalPadding: Dp,
+    onSelectFilter: (SearchResultFilter) -> Unit
 ) {
-    Column(
+    val segments = listOf(
+        Triple(SearchResultFilter.ALL, stringResource(R.string.live_scope_all), allCount),
+        Triple(SearchResultFilter.MOVIES, stringResource(R.string.filter_movies), moviesCount),
+        Triple(SearchResultFilter.SERIES, stringResource(R.string.filter_series), seriesCount),
+        Triple(SearchResultFilter.LIVE_TV, stringResource(R.string.generic_live), channelsCount)
+    )
+
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp, vertical = 14.dp)
+            .padding(horizontal = horizontalPadding, vertical = 4.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = AppColors.CanvasElevated,
+        border = BorderStroke(1.dp, AppColors.Outline)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TvSurface(
-                onClick = onBack,
-                modifier = Modifier.size(42.dp),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.Black.copy(alpha = 0.45f),
-                    focusedContainerColor = Color.White
-                ),
-                shape = ClickableSurfaceDefaults.shape(CircleShape),
-                border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                )
-            ) {
-                var isFocused by remember { mutableStateOf(false) }
-                Box(
+            segments.forEach { (filter, label, count) ->
+                val isSelected = selectedFilter == filter
+                Surface(
+                    onClick = { onSelectFilter(filter) },
                     modifier = Modifier
-                        .fillMaxSize()
-                        .onFocusChanged { isFocused = it.isFocused },
-                    contentAlignment = Alignment.Center
+                        .weight(1f)
+                        .height(36.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) AppColors.Brand else AppColors.CanvasElevated
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = if (isFocused) Color.Black else Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester),
-                placeholder = {
-                    Text(
-                        text = when (selectedFilter) {
-                            SearchResultFilter.ALL -> stringResource(R.string.search_placeholder)
-                            SearchResultFilter.MOVIES -> stringResource(R.string.search_movies_short_hint)
-                            SearchResultFilter.SERIES -> stringResource(R.string.search_series_short_hint)
-                            SearchResultFilter.LIVE_TV -> stringResource(R.string.search_live_short_hint)
-                        },
-                        color = Color.White.copy(alpha = 0.5f)
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = accentColor)
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = null, tint = Color.White)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) AppColors.Canvas else AppColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (hasQuery && count > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "$count",
+                                color = if (isSelected) AppColors.Canvas.copy(alpha = 0.78f) else AppColors.Brand,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
-                },
-                keyboardOptions = KeyboardOptions(
-                    imeAction = ImeAction.Search,
-                    hintLocales = LocaleList(ComposeLocale("ar"), ComposeLocale("en"))
-                ),
-                keyboardActions = KeyboardActions(onSearch = { onSearchAction() }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                    focusedContainerColor = SearchTheme.FieldBackground,
-                    unfocusedContainerColor = SearchTheme.FieldBackground,
-                    cursorColor = accentColor
-                )
-            )
+                }
+            }
         }
     }
 }
 
-// -------------------------------------------------------------
-// FILTER CHIP
-// -------------------------------------------------------------
 @Composable
-private fun SearchFilterChip(
-    label: String,
-    count: Int,
+private fun CommandDiscoveryIdleView(
+    recentQueries: List<String>,
+    selectedFilter: SearchResultFilter,
+    horizontalPadding: Dp,
+    onQuerySelected: (String) -> Unit,
+    onClearRecents: () -> Unit,
+    onSelectFilter: (SearchResultFilter) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        // 1. RECENT SEARCHES PILLS
+        if (recentQueries.isNotEmpty()) {
+            item(key = "recent_queries") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                tint = AppColors.Brand,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.search_idle_all_title),
+                                color = AppColors.TextPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+
+                        Surface(
+                            onClick = onClearRecents,
+                            shape = RoundedCornerShape(12.dp),
+                            color = AppColors.Surface
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_clear),
+                                color = AppColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(recentQueries, key = { "rec_$it" }) { term ->
+                            GhostMobilePillChip(
+                                label = term,
+                                selected = false,
+                                icon = Icons.Default.History,
+                                onClick = { onQuerySelected(term) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. COMPACT QUICK SCOPE CARDS
+        item(key = "scope_cards") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.tv_search_pick_type_title),
+                    color = AppColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CommandScopeCard(
+                        title = stringResource(R.string.nav_movies),
+                        subtitle = stringResource(R.string.search_type_movies_short),
+                        icon = Icons.Default.Movie,
+                        isSelected = selectedFilter == SearchResultFilter.MOVIES,
+                        onClick = { onSelectFilter(SearchResultFilter.MOVIES) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CommandScopeCard(
+                        title = stringResource(R.string.nav_series),
+                        subtitle = stringResource(R.string.search_type_series_short),
+                        icon = Icons.Default.VideoLibrary,
+                        isSelected = selectedFilter == SearchResultFilter.SERIES,
+                        onClick = { onSelectFilter(SearchResultFilter.SERIES) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CommandScopeCard(
+                        title = stringResource(R.string.nav_live_tv),
+                        subtitle = stringResource(R.string.search_type_live_short),
+                        icon = Icons.Default.LiveTv,
+                        isSelected = selectedFilter == SearchResultFilter.LIVE_TV,
+                        onClick = { onSelectFilter(SearchResultFilter.LIVE_TV) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CommandScopeCard(
+                        title = stringResource(R.string.live_scope_all),
+                        subtitle = stringResource(R.string.search_type_all_short),
+                        icon = Icons.Default.Apps,
+                        isSelected = selectedFilter == SearchResultFilter.ALL,
+                        onClick = { onSelectFilter(SearchResultFilter.ALL) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandScopeCard(
+    title: String,
+    subtitle: String,
     icon: ImageVector,
-    isActive: Boolean,
-    accentColor: Color,
-    onClick: () -> Unit
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        color = if (isActive) accentColor.copy(alpha = 0.16f) else SearchTheme.CardBackground,
-        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.height(64.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) AppColors.BrandMuted else AppColors.CanvasElevated,
         border = BorderStroke(
-            width = if (isActive) 1.5.dp else 1.dp,
-            color = if (isActive) accentColor else Color.White.copy(alpha = 0.1f)
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) AppColors.Brand else AppColors.Outline
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = if (isActive) accentColor else SearchTheme.TextMuted
-            )
-            Text(
-                text = label,
-                color = if (isActive) Color.White else SearchTheme.TextMuted,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 12.sp
-            )
-            if (count > 0) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (isActive) accentColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = count.toString(),
-                        color = if (isActive) accentColor else Color.White.copy(alpha = 0.6f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isSelected) AppColors.Brand else AppColors.Surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isSelected) AppColors.Canvas else AppColors.Brand,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = AppColors.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = AppColors.TextSecondary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
 }
 
-// -------------------------------------------------------------
-// ALL RESULTS VIEW (Categorized Shelves)
-// -------------------------------------------------------------
 @Composable
-private fun SearchAllResultsView(
+private fun CommandAllResultsView(
     movies: List<Movie>,
     series: List<Series>,
     channels: List<LiveStream>,
-    accentColor: Color,
     isPortrait: Boolean,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     onMovieClick: (Movie) -> Unit,
     onSeriesClick: (Series) -> Unit,
     onChannelClick: (LiveStream) -> Unit,
@@ -565,76 +704,21 @@ private fun SearchAllResultsView(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. MOVIES SHELF
-        if (movies.isNotEmpty()) {
-            item {
-                SectionHeaderWithAction(
-                    title = stringResource(R.string.nav_movies),
-                    count = movies.size,
-                    accentColor = accentColor,
-                    horizontalPadding = horizontalPadding,
-                    onViewAll = onViewAllMovies
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(movies.take(15), key = { it.id }) { movie ->
-                        Box(modifier = Modifier.width(if (isPortrait) 115.dp else 135.dp)) {
-                            VodPosterCard(
-                                movie = movie,
-                                onClick = { onMovieClick(movie) },
-                                onToggleFavorite = onToggleMovieFavorite
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. SERIES SHELF
-        if (series.isNotEmpty()) {
-            item {
-                SectionHeaderWithAction(
-                    title = stringResource(R.string.nav_series),
-                    count = series.size,
-                    accentColor = accentColor,
-                    horizontalPadding = horizontalPadding,
-                    onViewAll = onViewAllSeries
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(series.take(15), key = { it.id }) { s ->
-                        Box(modifier = Modifier.width(if (isPortrait) 115.dp else 135.dp)) {
-                            SeriesPosterCard(
-                                series = s,
-                                onClick = { onSeriesClick(s) },
-                                onToggleFavorite = onToggleSeriesFavorite
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. LIVE TV CHANNELS
+        // 1. LIVE TV INSTANT JUMP GROUP (Top priority for instant play)
         if (channels.isNotEmpty()) {
             item {
-                SectionHeaderWithAction(
+                CommandGroupHeader(
                     title = stringResource(R.string.search_live_channels_title),
                     count = channels.size,
-                    accentColor = accentColor,
                     horizontalPadding = horizontalPadding,
                     onViewAll = onViewAllChannels
                 )
             }
-            items(channels.take(10), key = { it.id }) { channel ->
-                Box(modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 3.dp)) {
+            items(channels.take(6), key = { "live_${it.id}" }) { channel ->
+                Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                     ChannelRow(
                         channel = channel,
                         isSelected = false,
@@ -643,24 +727,82 @@ private fun SearchAllResultsView(
                 }
             }
         }
+
+        // 2. MOVIES SHELF
+        if (movies.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CommandGroupHeader(
+                        title = stringResource(R.string.nav_movies),
+                        count = movies.size,
+                        horizontalPadding = horizontalPadding,
+                        onViewAll = onViewAllMovies
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(movies.take(15), key = { "mv_${it.id}" }) { movie ->
+                            val rating = if (movie.rating > 0) String.format(java.util.Locale.US, "%.1f", movie.rating) else null
+                            MobilePosterCardWithTag(
+                                title = movie.name,
+                                posterUrl = movie.streamIcon ?: movie.backdropUrl,
+                                rating = rating,
+                                year = movie.releaseDate?.take(4),
+                                onClick = { onMovieClick(movie) },
+                                isFavorite = movie.isFavorite,
+                                onToggleFavorite = { onToggleMovieFavorite(movie) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. SERIES SHELF
+        if (series.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CommandGroupHeader(
+                        title = stringResource(R.string.nav_series),
+                        count = series.size,
+                        horizontalPadding = horizontalPadding,
+                        onViewAll = onViewAllSeries
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = horizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(series.take(15), key = { "sr_${it.id}" }) { s ->
+                            val rating = if (s.rating > 0) String.format(java.util.Locale.US, "%.1f", s.rating) else null
+                            MobilePosterCardWithTag(
+                                title = s.name,
+                                posterUrl = s.cover ?: s.backdropUrl,
+                                rating = rating,
+                                year = s.releaseDate?.take(4),
+                                onClick = { onSeriesClick(s) },
+                                isFavorite = s.isFavorite,
+                                onToggleFavorite = { onToggleSeriesFavorite(s) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
-// -------------------------------------------------------------
-// SECTION HEADER WITH "VIEW ALL"
-// -------------------------------------------------------------
 @Composable
-private fun SectionHeaderWithAction(
+private fun CommandGroupHeader(
     title: String,
     count: Int,
-    accentColor: Color,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     onViewAll: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = horizontalPadding, vertical = 4.dp),
+            .padding(horizontal = horizontalPadding),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -670,118 +812,122 @@ private fun SectionHeaderWithAction(
         ) {
             Text(
                 text = title,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
+                color = AppColors.TextPrimary,
+                fontWeight = FontWeight.ExtraBold,
                 fontSize = 15.sp
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White.copy(alpha = 0.1f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = AppColors.BrandMuted
             ) {
                 Text(
-                    text = count.toString(),
-                    color = accentColor,
+                    text = "$count",
+                    color = AppColors.Brand,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                 )
             }
         }
 
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { onViewAll() }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        Surface(
+            onClick = onViewAll,
+            shape = RoundedCornerShape(14.dp),
+            color = AppColors.Surface,
+            border = BorderStroke(1.dp, AppColors.Outline)
         ) {
-            Text(
-                text = stringResource(R.string.action_show_all),
-                color = accentColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(14.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.action_show_all),
+                    color = AppColors.Brand,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = AppColors.Brand,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
     }
 }
 
-// -------------------------------------------------------------
-// MOVIES GRID VIEW
-// -------------------------------------------------------------
 @Composable
-private fun MoviesGridView(
+private fun CommandMoviesGridView(
     movies: List<Movie>,
     isPortrait: Boolean,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     onMovieClick: (Movie) -> Unit,
     onToggleFavorite: (Movie) -> Unit
 ) {
     LazyVerticalGrid(
-        columns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(130.dp),
+        columns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(124.dp),
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(movies, key = { it.id }) { movie ->
-            VodPosterCard(
-                movie = movie,
+            val rating = if (movie.rating > 0) String.format(java.util.Locale.US, "%.1f", movie.rating) else null
+            MobilePosterCardWithTag(
+                title = movie.name,
+                posterUrl = movie.streamIcon ?: movie.backdropUrl,
+                rating = rating,
+                year = movie.releaseDate?.take(4),
                 onClick = { onMovieClick(movie) },
-                onToggleFavorite = onToggleFavorite
+                isFavorite = movie.isFavorite,
+                onToggleFavorite = { onToggleFavorite(movie) }
             )
         }
     }
 }
 
-// -------------------------------------------------------------
-// SERIES GRID VIEW
-// -------------------------------------------------------------
 @Composable
-private fun SeriesGridView(
+private fun CommandSeriesGridView(
     series: List<Series>,
     isPortrait: Boolean,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     onSeriesClick: (Series) -> Unit,
     onToggleFavorite: (Series) -> Unit
 ) {
     LazyVerticalGrid(
-        columns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(130.dp),
+        columns = if (isPortrait) GridCells.Fixed(3) else GridCells.Adaptive(124.dp),
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(series, key = { it.id }) { s ->
-            SeriesPosterCard(
-                series = s,
+            val rating = if (s.rating > 0) String.format(java.util.Locale.US, "%.1f", s.rating) else null
+            MobilePosterCardWithTag(
+                title = s.name,
+                posterUrl = s.cover ?: s.backdropUrl,
+                rating = rating,
+                year = s.releaseDate?.take(4),
                 onClick = { onSeriesClick(s) },
-                onToggleFavorite = onToggleFavorite
+                isFavorite = s.isFavorite,
+                onToggleFavorite = { onToggleFavorite(s) }
             )
         }
     }
 }
 
-// -------------------------------------------------------------
-// CHANNELS LIST VIEW
-// -------------------------------------------------------------
 @Composable
-private fun ChannelsListView(
+private fun CommandChannelsListView(
     channels: List<LiveStream>,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     onChannelClick: (LiveStream) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(channels, key = { it.id }) { channel ->
             ChannelRow(
@@ -793,273 +939,78 @@ private fun ChannelsListView(
     }
 }
 
-// -------------------------------------------------------------
-// IDLE STATE (Content Type Filters & Prompts)
-// -------------------------------------------------------------
 @Composable
-private fun ModernIdleState(
-    selectedFilter: SearchResultFilter,
-    onSelectFilter: (SearchResultFilter) -> Unit
-) {
-    val (titleText, descText) = when (selectedFilter) {
-        SearchResultFilter.ALL -> Pair(
-            stringResource(R.string.search_idle_all_title),
-            stringResource(R.string.search_idle_all_desc)
-        )
-        SearchResultFilter.MOVIES -> Pair(
-            stringResource(R.string.search_idle_movies_title),
-            stringResource(R.string.search_idle_movies_desc)
-        )
-        SearchResultFilter.SERIES -> Pair(
-            stringResource(R.string.search_idle_series_title),
-            stringResource(R.string.search_idle_series_desc)
-        )
-        SearchResultFilter.LIVE_TV -> Pair(
-            stringResource(R.string.search_idle_live_title),
-            stringResource(R.string.search_idle_live_desc)
-        )
-    }
-
+private fun CommandLoadingState() {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .background(Color(0xFF00E5FF).copy(alpha = 0.1f), CircleShape)
-                    .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.25f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = when (selectedFilter) {
-                        SearchResultFilter.ALL -> Icons.Default.Search
-                        SearchResultFilter.MOVIES -> Icons.Default.Movie
-                        SearchResultFilter.SERIES -> Icons.Default.VideoLibrary
-                        SearchResultFilter.LIVE_TV -> Icons.Default.Tv
-                    },
-                    contentDescription = null,
-                    tint = Color(0xFF00E5FF),
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = titleText,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = descText,
-                color = SearchTheme.TextMuted,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                text = stringResource(R.string.tv_search_pick_type_title),
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 2x2 Grid of Content Type Selection Cards for Mobile
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MobileSearchTypeCard(
-                        title = stringResource(R.string.live_scope_all),
-                        subtitle = stringResource(R.string.search_type_all_short),
-                        icon = Icons.Default.Apps,
-                        isSelected = selectedFilter == SearchResultFilter.ALL,
-                        onClick = { onSelectFilter(SearchResultFilter.ALL) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MobileSearchTypeCard(
-                        title = stringResource(R.string.nav_movies),
-                        subtitle = stringResource(R.string.search_type_movies_short),
-                        icon = Icons.Default.Movie,
-                        isSelected = selectedFilter == SearchResultFilter.MOVIES,
-                        onClick = { onSelectFilter(SearchResultFilter.MOVIES) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MobileSearchTypeCard(
-                        title = stringResource(R.string.nav_series),
-                        subtitle = stringResource(R.string.search_type_series_short),
-                        icon = Icons.Default.VideoLibrary,
-                        isSelected = selectedFilter == SearchResultFilter.SERIES,
-                        onClick = { onSelectFilter(SearchResultFilter.SERIES) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MobileSearchTypeCard(
-                        title = stringResource(R.string.nav_live_tv),
-                        subtitle = stringResource(R.string.search_type_live_short),
-                        icon = Icons.Default.LiveTv,
-                        isSelected = selectedFilter == SearchResultFilter.LIVE_TV,
-                        onClick = { onSelectFilter(SearchResultFilter.LIVE_TV) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MobileSearchTypeCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(68.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) Color(0xFF142E35) else Color.White.copy(alpha = 0.05f),
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.10f)
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(
-                        if (isSelected) Color(0xFF00E5FF).copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isSelected) Color(0xFF00E5FF) else Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.Center) {
-                Text(
-                    text = title,
-                    color = if (isSelected) Color(0xFF00E5FF) else Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    color = Color.White.copy(alpha = 0.5f),
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-// -------------------------------------------------------------
-// LOADING STATE
-// -------------------------------------------------------------
-@Composable
-private fun ModernLoadingState(accentColor: Color) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(
-                color = accentColor,
+                color = AppColors.Brand,
                 strokeWidth = 3.dp,
                 modifier = Modifier.size(38.dp)
             )
-            Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = stringResource(R.string.search_searching),
-                color = SearchTheme.TextMuted,
-                fontSize = 13.sp
+                text = stringResource(R.string.tv_search_searching),
+                color = AppColors.TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
 }
 
-// -------------------------------------------------------------
-// NO RESULTS STATE
-// -------------------------------------------------------------
 @Composable
-private fun ModernNoResultsState(query: String) {
+private fun CommandNoResultsState(
+    query: String,
+    onReset: () -> Unit
+) {
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .background(Color.White.copy(alpha = 0.05f), CircleShape),
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(AppColors.BrandMuted),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.SearchOff,
                     contentDescription = null,
-                    tint = SearchTheme.TextMuted,
-                    modifier = Modifier.size(32.dp)
+                    tint = AppColors.Brand,
+                    modifier = Modifier.size(28.dp)
                 )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
             Text(
-                text = stringResource(R.string.search_no_results),
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = stringResource(R.string.search_no_results_query, query),
-                color = SearchTheme.TextMuted,
-                fontSize = 12.sp,
+                text = stringResource(R.string.tv_search_no_match, query.trim()),
+                color = AppColors.TextPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
                 textAlign = TextAlign.Center
+            )
+            Text(
+                text = stringResource(R.string.tv_search_try_different_hint),
+                color = AppColors.TextSecondary,
+                fontSize = 12.5.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(4.dp))
+            MobileSecondaryButton(
+                text = stringResource(R.string.action_clear),
+                icon = Icons.Default.Close,
+                onClick = onReset
             )
         }
     }

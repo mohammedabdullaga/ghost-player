@@ -1,57 +1,65 @@
 package com.eliteprime.app.ui.tv.screens
 
+import android.content.res.Configuration
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.tv.material3.ClickableSurfaceDefaults
-import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
-import coil3.request.ImageRequest
-import coil3.size.Precision
-import coil3.size.Size
-import androidx.compose.foundation.Image
-import androidx.compose.ui.platform.LocalContext
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
-import android.content.res.Configuration
-import androidx.compose.ui.platform.LocalConfiguration
-import com.eliteprime.app.util.isTelevisionDevice
+import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.GhostEditorialSectionHeader
+import com.eliteprime.app.ui.components.InlineMetaPill
+import com.eliteprime.app.ui.components.MobilePortraitMovieDetailScreen
+import com.eliteprime.app.ui.components.resolveCardDisplayTitle
 import com.eliteprime.app.ui.screens.details.MovieDetailViewModel
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.*
-import com.eliteprime.app.util.DeviceRenderProfile
+import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
+import com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton
 import com.eliteprime.app.util.formatPositionMs
-import androidx.tv.material3.Border
-import androidx.compose.foundation.BorderStroke
-import com.eliteprime.app.ui.components.MobileDetailScreen
-import com.eliteprime.app.ui.components.StreamDetailItem
+import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
 @Composable
@@ -63,7 +71,10 @@ fun TvMovieDetailsScreen(
 ) {
     val movie by viewModel.movie.collectAsState()
     val relatedMovies by viewModel.relatedMovies.collectAsState()
+    val downloadItem by viewModel.downloadItem.collectAsState()
     val playFocusRequester = remember { FocusRequester() }
+    val scrollState = rememberLazyListState()
+    var heroHasFocus by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
 
@@ -72,299 +83,541 @@ fun TvMovieDetailsScreen(
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-    LaunchedEffect(movie) {
+    LaunchedEffect(Unit) {
+        viewModel.userMessage.collect { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(movie?.id) {
         if (movie != null) {
-            delay(300)
-            try { playFocusRequester.requestFocus() } catch (e: Exception) {}
+            scrollState.scrollToItem(0, 0)
+            delay(180)
+            runCatching { playFocusRequester.requestFocus() }
+        }
+    }
+
+    // Whenever D-pad focus returns from lower sections to the top Hero stage,
+    // scroll cleanly back to (0, 0) so the top Hero card is NEVER cut off.
+    LaunchedEffect(heroHasFocus) {
+        if (heroHasFocus) {
+            withFrameNanos { }
+            if (scrollState.firstVisibleItemIndex > 0 || scrollState.firstVisibleItemScrollOffset > 0) {
+                scrollState.animateScrollToItem(0, 0)
+            }
         }
     }
 
     if (!isTv && isPortrait && movie != null) {
-        val m = movie!!
-        val detailItem = StreamDetailItem(
-            id = m.id,
-            name = m.name,
-            plot = m.plot,
-            backdropUrl = m.backdropUrl,
-            posterUrl = m.streamIcon ?: m.backdropUrl,
-            genre = m.genre,
-            rating = if (m.rating > 0) "%.1f".format(m.rating) else null,
-            year = m.releaseDate?.take(4),
-            duration = m.duration,
-            quality = if (m.name.contains("4K", ignoreCase = true)) "4K" else "FHD",
-            director = m.director,
-            cast = m.cast,
-            isFavorite = m.isFavorite,
-            isSeries = false,
-            recommended = relatedMovies
-        )
-        MobileDetailScreen(
-            item = detailItem,
+        MobilePortraitMovieDetailScreen(
+            movie = movie!!,
+            relatedMovies = relatedMovies,
+            downloadItem = downloadItem,
             onBack = onBack,
-            onPlay = { onPlay(m) },
-            onEpisodes = {},
+            onPlay = onPlay,
+            onDownload = { viewModel.downloadMovie() },
+            onMovieClick = onMovieClick,
             onToggleFavorite = { viewModel.toggleFavorite() }
         )
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF0B0E14))
-        ) {
+        return
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AppColors.Canvas)
+    ) {
         if (movie == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = TvColors.Primary)
+                CircularProgressIndicator(color = AppColors.Brand, strokeWidth = 2.5.dp)
             }
         } else {
             val m = movie!!
+            val cleanTitle = remember(m.name) { resolveCardDisplayTitle(m.name) }
+            val qualityTag = remember(m.name) { extractQualityTag(m.name) ?: "HD" }
+            val languageTag = remember(m.name) { extractLanguageTag(m.name) }
+            val yearTag = remember(m.releaseDate) { m.releaseDate?.take(4)?.takeIf { it.length == 4 } }
+            val posterUrl = remember(m.streamIcon, m.backdropUrl) {
+                m.streamIcon?.takeIf { it.isNotBlank() } ?: m.backdropUrl?.takeIf { it.isNotBlank() }
+            }
+            val backdropUrl = remember(m.backdropUrl, m.streamIcon) {
+                m.backdropUrl?.takeIf { it.isNotBlank() } ?: m.streamIcon?.takeIf { it.isNotBlank() }
+            }
+            val creditItems = listOfNotNull(
+                m.director?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.metadata_director) to it },
+                m.cast?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.metadata_cast) to it },
+                m.genre?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.metadata_genre) to it },
+                m.duration?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.metadata_duration) to it }
+            )
 
-            // Full-bleed movie backdrop image as the ONLY background artwork
-            SubcomposeAsyncImage(
-                model = m.backdropUrl ?: m.streamIcon,
-                contentDescription = m.name,
+            LazyColumn(
+                state = scrollState,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                error = { ShimmerBox(Modifier.fillMaxSize()) }
-            )
+                contentPadding = PaddingValues(top = 24.dp, bottom = 44.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // ITEM 0: ASYMMETRIC SPLIT EDITORIAL MOVIE SHOWCASE STAGE
+                item(key = "movie_hero_${m.id}") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 36.dp)
+                            .onFocusChanged { heroHasFocus = it.hasFocus },
+                        shape = RoundedCornerShape(24.dp),
+                        color = AppColors.CanvasElevated,
+                        border = BorderStroke(1.dp, AppColors.Outline),
+                        shadowElevation = 12.dp
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            // Subtle atmospheric wash from movie artwork
+                            if (backdropUrl != null) {
+                                SubcomposeAsyncImage(
+                                    model = backdropUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .alpha(0.18f),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
 
-            // Gradient 1: Left-to-Right Horizontal Fade for Text Readability
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFF0B0E14),
-                                Color(0xDD0B0E14),
-                                Color(0x660B0E14),
-                                Color.Transparent
-                            ),
-                            startX = 0f
-                        )
-                    )
-            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(
+                                                AppColors.CanvasElevated.copy(alpha = 0.72f),
+                                                AppColors.CanvasElevated.copy(alpha = 0.90f),
+                                                AppColors.CanvasElevated.copy(alpha = 0.97f)
+                                            )
+                                        )
+                                    )
+                            )
 
-            // Gradient 2: Bottom Vertical Fade into Related Movies
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color(0x990B0E14),
-                                Color(0xFF0B0E14)
-                            ),
-                            startY = 300f
-                        )
-                    )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 28.dp, vertical = 24.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(32.dp)
+                            ) {
+                                // Start: Angled layered 2:3 framed poster showcase
+                                Box(
+                                    modifier = Modifier
+                                        .width(196.dp)
+                                        .height(276.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(176.dp, 260.dp)
+                                            .offset(x = (-7).dp, y = 5.dp)
+                                            .rotate(-4.2f)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(AppColors.SurfaceEmphasis)
+                                            .border(
+                                                1.dp,
+                                                AppColors.Brand.copy(alpha = 0.32f),
+                                                RoundedCornerShape(20.dp)
+                                            )
+                                    )
+
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(176.dp, 260.dp)
+                                            .offset(x = 5.dp),
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = AppColors.Surface,
+                                        border = BorderStroke(1.5.dp, AppColors.Outline),
+                                        shadowElevation = 14.dp
+                                    ) {
+                                        if (posterUrl != null) {
+                                            SubcomposeAsyncImage(
+                                                model = posterUrl,
+                                                contentDescription = cleanTitle,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                                loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                                                error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                            )
+                                        } else {
+                                            GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                        }
+                                    }
+                                }
+
+                                // End: Structured editorial metadata rail & pill actions
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    // Top metadata pill strip
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = AppColors.BrandMuted,
+                                            border = BorderStroke(1.dp, AppColors.Brand.copy(alpha = 0.5f))
+                                        ) {
+                                            Text(
+                                                text = (m.genre?.takeIf { it.isNotBlank() } ?: stringResource(R.string.nav_movies)).uppercase(),
+                                                color = AppColors.Brand,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.8.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+
+                                        if (m.rating > 0) {
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = AppColors.Surface,
+                                                border = BorderStroke(1.dp, AppColors.Outline)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Star,
+                                                        contentDescription = null,
+                                                        tint = AppColors.Gold,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                    Text(
+                                                        text = String.format(java.util.Locale.US, "%.1f", m.rating),
+                                                        color = AppColors.TextPrimary,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = AppColors.Surface,
+                                            border = BorderStroke(1.dp, AppColors.Outline)
+                                        ) {
+                                            Text(
+                                                text = qualityTag,
+                                                color = AppColors.TextPrimary,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                            )
+                                        }
+
+                                        if (languageTag != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = AppColors.BrandMuted,
+                                                border = BorderStroke(1.dp, AppColors.Brand.copy(alpha = 0.35f))
+                                            ) {
+                                                Text(
+                                                    text = languageTag,
+                                                    color = AppColors.Brand,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+
+                                        if (yearTag != null) {
+                                            Text(
+                                                text = yearTag,
+                                                color = AppColors.TextSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+
+                                        if (!m.duration.isNullOrBlank()) {
+                                            Text(
+                                                text = "• ${m.duration}",
+                                                color = AppColors.TextSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+
+                                    // Crisp Editorial Title
+                                    Text(
+                                        text = cleanTitle,
+                                        color = AppColors.TextPrimary,
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        lineHeight = 33.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+
+                                    // Synopsis
+                                    if (!m.plot.isNullOrBlank()) {
+                                        Text(
+                                            text = m.plot!!,
+                                            color = AppColors.TextSecondary,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 20.sp,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    // Resume Progress Indicator (when partially watched)
+                                    if (m.watchProgress > 10000L && m.totalDuration > 0L) {
+                                        val progress = (m.watchProgress.toFloat() / m.totalDuration.toFloat()).coerceIn(0f, 1f)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.fillMaxWidth(0.75f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(4.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(AppColors.SurfaceEmphasis)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth(progress)
+                                                        .fillMaxHeight()
+                                                        .background(AppColors.Brand)
+                                                )
+                                            }
+                                            Text(
+                                                text = formatPositionMs(m.watchProgress),
+                                                color = AppColors.Brand,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+
+                                    // Unified Pill CTA Bar
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        val playLabel = if (m.watchProgress > 10000L) {
+                                            stringResource(R.string.detail_continue_at, formatPositionMs(m.watchProgress))
+                                        } else {
+                                            stringResource(R.string.action_play_now)
+                                        }
+
+                                        NeonPrimaryTvButton(
+                                            text = playLabel,
+                                            icon = Icons.Default.PlayArrow,
+                                            focusRequester = playFocusRequester,
+                                            onClick = { onPlay(m) }
+                                        )
+
+                                        NeonSecondaryTvButton(
+                                            text = stringResource(if (m.isFavorite) R.string.fav_remove else R.string.fav_add),
+                                            icon = if (m.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                            onClick = { viewModel.toggleFavorite() }
+                                        )
+
+                                        NeonSecondaryTvButton(
+                                            text = stringResource(R.string.generic_back),
+                                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                            onClick = onBack
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ITEM 1: EDITORIAL CREDITS & PRODUCTION STRIP
+                if (creditItems.isNotEmpty()) {
+                    item(key = "movie_credits_${m.id}") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 36.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            color = AppColors.CanvasElevated,
+                            border = BorderStroke(1.dp, AppColors.Outline)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                creditItems.forEach { (label, value) ->
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = label.uppercase(),
+                                            color = AppColors.TextTertiary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.8.sp
+                                        )
+                                        Text(
+                                            text = value,
+                                            color = AppColors.TextPrimary,
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 17.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ITEM 2: MORE LIKE THIS SHELF
+                if (relatedMovies.isNotEmpty()) {
+                    item(key = "movie_related_${m.id}") {
+                        GhostEditorialSectionHeader(
+                            title = stringResource(R.string.detail_more_like_this),
+                            horizontalPadding = 36.dp,
+                            badge = "${relatedMovies.size}"
+                        ) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(horizontal = 36.dp, vertical = 8.dp)
+                            ) {
+                                items(relatedMovies, key = { "rel_movie_${it.id}" }) { related ->
+                                    TvRelatedMovieEditorialCard(
+                                        movie = related,
+                                        onClick = { onMovieClick(related) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvRelatedMovieEditorialCard(
+    movie: Movie,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val posterUrl = remember(movie.streamIcon, movie.backdropUrl) {
+        movie.streamIcon?.takeIf { it.isNotBlank() } ?: movie.backdropUrl?.takeIf { it.isNotBlank() }
+    }
+    val cleanTitle = remember(movie.name) { resolveCardDisplayTitle(movie.name) }
+    val qualityTag = remember(movie.name) { extractQualityTag(movie.name) }
+    val languageTag = remember(movie.name) { extractLanguageTag(movie.name) }
+    val yearTag = remember(movie.releaseDate) { movie.releaseDate?.take(4)?.takeIf { it.length == 4 } }
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.05f else 1.0f,
+        animationSpec = tween(200),
+        label = "relatedMovieScale"
+    )
+
+    Column(
+        modifier = Modifier
+            .width(140.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                        .border(2.dp, AppColors.Brand, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier.border(1.dp, AppColors.Outline, RoundedCornerShape(16.dp))
+                }
+            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.CanvasElevated)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .background(AppColors.Surface)
+        ) {
+            if (posterUrl != null) {
+                SubcomposeAsyncImage(
+                    model = posterUrl,
+                    contentDescription = cleanTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                )
+            } else {
+                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(if (isFocused) AppColors.Brand else AppColors.CanvasElevated)
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = cleanTitle,
+                color = if (isFocused) AppColors.Canvas else AppColors.TextPrimary,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (isFocused) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
             )
 
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 48.dp, vertical = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(48.dp)
+                    .fillMaxWidth()
+                    .height(22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // LEFT PANEL: POSTER + ACTIONS
-                Column(
-                    modifier = Modifier.weight(0.30f).fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    TvGlassPane(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        AsyncImage(
-                            model = m.streamIcon ?: m.backdropUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-
-                    Spacer(Modifier.height(24.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        var isPlayFocused by remember { mutableStateOf(false) }
-                        TvSurfaceCard(
-                            onClick = { onPlay(m) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .focusRequester(playFocusRequester)
-                                .onFocusChanged { isPlayFocused = it.isFocused },
-                            colors = ClickableSurfaceDefaults.colors(containerColor = AppColors.ArenaOrange.copy(alpha = 0.25f), focusedContainerColor = Color.White),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(24.dp)),
-                            border = ClickableSurfaceDefaults.border(
-                                focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                            )
-                        ) {
-                            // Explicit Centering
-                            Row(
-                                modifier = Modifier.align(Alignment.Center),
-                                verticalAlignment = Alignment.CenterVertically, 
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp), tint = if (isPlayFocused) Color.Black else Color.White)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (m.watchProgress > 10000) stringResource(R.string.generic_resume).uppercase() else stringResource(R.string.generic_watch_now).uppercase(),
-                                    color = if (isPlayFocused) Color.Black else Color.White,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-
-                        var isFavFocused by remember { mutableStateOf(false) }
-                        TvSurfaceCard(
-                            onClick = { viewModel.toggleFavorite() },
-                            modifier = Modifier.size(48.dp).onFocusChanged { isFavFocused = it.isFocused },
-                            shape = ClickableSurfaceDefaults.shape(CircleShape),
-                            colors = ClickableSurfaceDefaults.colors(containerColor = Color.White.copy(alpha = 0.1f), focusedContainerColor = Color.White)
-                        ) {
-                            // Explicit Centering
-                            Icon(
-                                imageVector = if (m.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp).align(Alignment.Center),
-                                tint = if (isFavFocused) Color.Black else if (m.isFavorite) Color.Red else Color.White
-                            )
-                        }
-                    }
+                if (movie.rating > 0) {
+                    InlineMetaPill(
+                        text = String.format(java.util.Locale.US, "★ %.1f", movie.rating),
+                        inverted = isFocused
+                    )
                 }
-
-                // RIGHT PANEL: INFO + RELATED
-                Column(
-                    modifier = Modifier.weight(0.70f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    TvGlassPane(
-                        modifier = Modifier.fillMaxWidth().wrapContentHeight(),
-                        backgroundColor = Color.Black.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(24.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Text(
-                                text = m.name,
-                                fontSize = 20.sp, // ~30% reduction from typical headline size
-                                color = Color.White,
-                                fontWeight = FontWeight.Black,
-                                lineHeight = 26.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            
-                            Spacer(Modifier.height(8.dp))
-                            
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                m.genre?.takeIf { it.isNotBlank() }?.let {
-                                    Text(text = it.uppercase(), color = TvColors.Primary, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.sp)
-                                }
-
-                                if (m.rating > 0) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Default.Star, null, tint = TvColors.StarGold, modifier = Modifier.size(14.dp))
-                                        Text(text = "%.1f".format(m.rating), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    }
-                                }
-                                Text(text = m.releaseDate?.take(4) ?: "N/A", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                if (!m.duration.isNullOrBlank()) {
-                                    Text(text = m.duration!!, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                }
-                                TvBadge(text = "4K HDR", containerColor = Color.White.copy(alpha = 0.1f), contentColor = Color.White)
-                            }
-                            
-                            Spacer(Modifier.height(12.dp))
-
-                            Text(
-                                text = m.plot ?: stringResource(R.string.detail_no_related_series),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.8f),
-                                lineHeight = 20.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Spacer(Modifier.height(16.dp))
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                            Spacer(Modifier.height(12.dp))
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TechnicalItemCompact(label = stringResource(R.string.metadata_director), value = m.director ?: stringResource(R.string.generic_unknown))
-                                if (!m.cast.isNullOrBlank()) {
-                                    TechnicalItemCompact(label = stringResource(R.string.metadata_cast), value = m.cast!!)
-                                }
-                            }
-                        }
-                    }
-
-                    if (relatedMovies.isNotEmpty()) {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.detail_more_like_this).uppercase(),
-                                color = Color.White.copy(alpha = 0.4f),
-                                fontWeight = FontWeight.Black,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.2.sp,
-                                modifier = Modifier.padding(start = 12.dp)
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                items(relatedMovies) { related ->
-                                    TvRelatedMovieCardCompact(related) { onMovieClick(related) }
-                                }
-                            }
-                        }
-                    }
+                if (yearTag != null) {
+                    InlineMetaPill(text = yearTag, inverted = isFocused)
+                } else if (qualityTag != null) {
+                    InlineMetaPill(text = qualityTag, inverted = isFocused)
+                }
+                if (languageTag != null) {
+                    InlineMetaPill(text = languageTag, inverted = isFocused, accent = true)
                 }
             }
         }
-    }
-}
-}
-
-@Composable
-private fun TechnicalItemCompact(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(text = label, modifier = Modifier.width(80.dp), color = TvColors.TextTertiary, fontWeight = FontWeight.Black, fontSize = 8.sp)
-        Text(text = value, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun TvRelatedMovieCardCompact(movie: Movie, onClick: () -> Unit) {
-    var isFocused by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.width(100.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TvSurfaceCard(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f/3f).onFocusChanged { isFocused = it.isFocused },
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp))
-        ) {
-            AsyncImage(
-                model = movie.streamIcon ?: movie.backdropUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().align(Alignment.Center)
-            )
-        }
-        Text(
-            text = movie.name,
-            color = if (isFocused) Color.White else Color.White.copy(alpha = 0.6f),
-            fontSize = 10.sp,
-            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

@@ -123,8 +123,12 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
         // Initialize network/proxy immediately so it can react to local state
         networkManager.init()
 
-        // Fetch config & schedule background syncs
+        // Fetch config, pre-warm Coil DiskLruCache off main thread, and schedule background syncs
         appScope.launch {
+            runCatching {
+                // Pre-open Coil DiskLruCache journal in background to avoid 1.8s lock contention on first draw
+                SingletonImageLoader.get(this@ElitePrimeApp).diskCache?.openSnapshot("__prewarm__")?.close()
+            }
             configRepository.fetchConfig()
             CatalogSyncWorker.schedulePeriodicSync(this@ElitePrimeApp)
             VodSyncWorker.scheduleSilentSync(this@ElitePrimeApp)

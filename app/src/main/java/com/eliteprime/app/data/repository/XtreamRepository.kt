@@ -3,21 +3,30 @@ package com.eliteprime.app.data.repository
 import android.util.Log
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.radar.SportsChannelMatcher
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.remote.XtreamApi
 import com.eliteprime.app.data.remote.XtreamSeasonResponse
 import com.eliteprime.app.data.remote.XtreamStreamParser
 import com.eliteprime.app.data.remote.XtreamUrlFactory
+import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import io.objectbox.BoxStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.perf.FirebasePerformance
 import kotlinx.coroutines.delay
@@ -31,9 +40,13 @@ class XtreamRepository @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val configRepository: ConfigRepository,
     private val parser: XtreamStreamParser,
-    private val tmdbApi: TmdbApiService
+    private val tmdbApi: TmdbApiService,
+    private val preferenceRepository: PreferenceRepository,
+    private val sportsChannelMatcher: SportsChannelMatcher,
+    private val sportsRadarRepository: SportsRadarRepository
 ) {
     private val TAG = "XtreamRepository"
+    private val livePruneMutex = Mutex()
     private val TMDB_API_KEY = "77db3c693088e47469e0df1feebb4a4c"
     private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
     private val categoryBox = boxStore.boxFor(Category::class.java)
@@ -41,6 +54,18 @@ class XtreamRepository @Inject constructor(
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val seriesBox = boxStore.boxFor(Series::class.java)
     private val epgBox = boxStore.boxFor(EPGProgram::class.java)
+    private val checkedArtworkMovieIds = ConcurrentHashMap.newKeySet<Long>()
+    private val checkedArtworkSeriesIds = ConcurrentHashMap.newKeySet<Long>()
+
+    private fun resolveTmdbApiKey(): String {
+        return configRepository.getTmdbApiKey()?.takeIf { it.isNotBlank() } ?: TMDB_API_KEY
+    }
+
+    private fun buildCleanTmdbQuery(rawTitle: String): Pair<String, Int?> {
+        val (cleaned, year) = TheIntroDbRepository.cleanTitleForTmdbSearch(rawTitle)
+        val stripped = cleanStreamName(cleaned).ifBlank { cleaned }
+        return stripped to year
+    }
 
     suspend fun login(user: String, pass: String): Boolean = withContext(Dispatchers.IO) {
         // ALWAYS fetch fresh config for login to ensure 100% reliance on latest remote config
@@ -60,6 +85,17 @@ class XtreamRepository @Inject constructor(
                 Log.d(TAG, "Response status: ${response.userInfo?.status}")
 
                 if (response.userInfo?.status == "Active") {
+                    val previousAccount = runCatching {
+                        accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() }
+                    }.getOrNull()
+                    val isAccountSwitch = previousAccount != null && (
+                        !previousAccount.serverUrl.trimEnd('/').equals(baseUrl.trimEnd('/'), ignoreCase = true) ||
+                            previousAccount.username != user
+                    )
+                    if (isAccountSwitch) {
+                        Log.i(TAG, "Account/server changed during login; clearing stale catalog rows")
+                        clearCatalogForAccountSwitch()
+                    }
                     boxStore.runInTx {
                         accountBox.removeAll()
                         accountBox.put(XtreamAccount(
@@ -137,16 +173,14 @@ class XtreamRepository @Inject constructor(
     }
 
     /**
-     * Strict host enforcement for app startup / reopen:
-     * 1. Forces a fresh remote config fetch from https://api.dropremax.site/api/config
-     * 2. Checks active hosts and verifies if current account.serverUrl is still valid and reachable.
-     * 3. If the host in remote config changed or current host is blocked/unreachable:
-     *    - Automatically updates account.serverUrl to the new working host in ObjectBox
-     *    - Triggers an instant silent VOD catalog refresh so the new host & playlist take effect immediately.
+     * Non-blocking startup host check:
+     * 1. Ensures active host config is loaded (reusing session cache when fresh).
+     * 2. Only updates `account.serverUrl` and triggers a background VOD refresh if the host
+     *    ACTUALLY changed to a different URL (never re-downloads 100k+ items when the host is unchanged!).
      */
     suspend fun enforceLatestConfigHostAndSync(): Boolean = withContext(Dispatchers.IO) {
         try {
-            Log.i(TAG, "[StartupGate] Fetching latest remote config for strict host enforcement...")
+            Log.i(TAG, "[StartupGate] Checking active host config...")
             configRepository.fetchConfig()
 
             val account = getAccount() ?: return@withContext false
@@ -158,10 +192,16 @@ class XtreamRepository @Inject constructor(
                 return@withContext false
             }
 
-            val currentHost = account.serverUrl
+            val currentHost = if (account.serverUrl.endsWith("/")) account.serverUrl else "${account.serverUrl}/"
             val primaryHost = activeHosts.first()
 
-            // Helper to probe host with account credentials (prevents HTTP 511/401 auth errors)
+            // Fast-path: if there is only one active host and account already points to it,
+            // nothing changed — skip redundant HEAD probes and 33s full VOD re-downloads on boot!
+            if (activeHosts.size == 1 && currentHost.equals(primaryHost, ignoreCase = true)) {
+                Log.i(TAG, "[StartupGate] Host already matches active primary ($currentHost)")
+                return@withContext false
+            }
+
             suspend fun probeHost(hostUrl: String): Boolean {
                 if (hostUrl.isBlank()) return false
                 val probeUrl = "${hostUrl}player_api.php?username=${account.username}&password=${account.password}&action=get_live_categories"
@@ -169,25 +209,24 @@ class XtreamRepository @Inject constructor(
             }
 
             val isCurrentWorking = currentHost.isNotBlank() &&
-                activeHosts.contains(currentHost) &&
+                activeHosts.any { it.equals(currentHost, ignoreCase = true) } &&
                 probeHost(currentHost)
 
-            val hostChanged = currentHost != primaryHost || !isCurrentWorking
+            val hostChanged = !currentHost.equals(primaryHost, ignoreCase = true) || !isCurrentWorking
 
             if (hostChanged) {
                 Log.i(TAG, "[StartupGate] Host update required. Current=$currentHost, PrimaryConfig=$primaryHost")
 
-                // Find top working host from remote config
                 val workingHost = activeHosts.firstOrNull { hostUrl ->
                     probeHost(hostUrl)
                 } ?: primaryHost
 
-                if (account.serverUrl != workingHost || !isCurrentWorking) {
+                if (!currentHost.equals(workingHost, ignoreCase = true)) {
                     Log.i(TAG, "[StartupGate] Updating account.serverUrl from ${account.serverUrl} to $workingHost")
                     account.serverUrl = workingHost
                     accountBox.put(account)
 
-                    Log.i(TAG, "[StartupGate] Host changed/recovered. Triggering instant playlist sync...")
+                    Log.i(TAG, "[StartupGate] Host switched. Triggering background VOD sync...")
                     runCatching {
                         syncVodOnly()
                     }.onFailure { e ->
@@ -247,23 +286,56 @@ class XtreamRepository @Inject constructor(
     }
 
     private suspend fun isUrlWorking(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
+        val trimmed = url?.trim()
+        if (trimmed.isNullOrBlank()) return false
+        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+            return false
+        }
+        if (trimmed.contains("image.tmdb.org", ignoreCase = true)) {
+            return true
+        }
         return withContext(Dispatchers.IO) {
             try {
-                val request = Request.Builder()
-                    .url(url)
-                    .get()
+                // Fast lightweight HEAD probe first to avoid downloading full poster bytes
+                val headReq = Request.Builder()
+                    .url(trimmed)
+                    .head()
                     .header("User-Agent", "ElitPrime")
-                    .header("Accept", "*/*")
+                    .header("Accept", "image/*,*/*;q=0.8")
                     .build()
-                val response = okHttpClient.newCall(request).execute()
-                val code = response.code
-                val result = response.isSuccessful || code in 200..399
-                Log.d(TAG, "isUrlWorking GET $url -> code $code ($result)")
-                response.close()
-                result
+                val headResp = okHttpClient.newCall(headReq).execute()
+                val headCode = headResp.code
+                val headContentType = headResp.header("Content-Type").orEmpty()
+                val headLength = headResp.header("Content-Length")?.toLongOrNull() ?: -1L
+                headResp.close()
+
+                if (headCode in 200..399) {
+                    val isHtmlError = headContentType.startsWith("text/html", ignoreCase = true)
+                    val isEmptyBody = headLength == 0L
+                    return@withContext !isHtmlError && !isEmptyBody
+                }
+
+                // Many IPTV proxies reject HEAD with 403/405/500/501/502 while GET succeeds — fall back to a lightweight GET
+                if (headCode == 403 || headCode == 405 || headCode == 500 || headCode == 501 || headCode == 502) {
+                    val getReq = Request.Builder()
+                        .url(trimmed)
+                        .get()
+                        .header("User-Agent", "ElitPrime")
+                        .header("Accept", "image/*,application/json,*/*;q=0.8")
+                        .header("Range", "bytes=0-0")
+                        .build()
+                    val getResp = okHttpClient.newCall(getReq).execute()
+                    val getCode = getResp.code
+                    val getContentType = getResp.header("Content-Type").orEmpty()
+                    getResp.close()
+                    return@withContext (getCode in 200..399) && !getContentType.startsWith("text/html", ignoreCase = true)
+                }
+
+                false
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.w(TAG, "isUrlWorking GET $url -> EXCEPTION: ${e.message}")
+                Log.w(TAG, "isUrlWorking probe $trimmed -> EXCEPTION: ${e.message}")
                 false
             }
         }
@@ -341,8 +413,13 @@ class XtreamRepository @Inject constructor(
             // Proactively clear stale proxy connections before starting a massive sync
             okHttpClient.connectionPool.evictAll()
             
-            syncStreamType(account, "get_live_streams") { inputStream -> 
+            val liveSynced = syncStreamType(account, "get_live_streams") { inputStream -> 
                 parser.parseLiveStreams(inputStream, null, onLiveProgress) 
+            }
+            if (liveSynced) {
+                preferenceRepository.setLiveCatalogPrunedV1(true)
+                sportsChannelMatcher.invalidateCache()
+                sportsRadarRepository.clearMatchedChannelGroupsMemoryCache()
             }
             Log.i(TAG, "Live streams sync complete. New Live count: ${liveBox.count()}")
             
@@ -361,6 +438,68 @@ class XtreamRepository @Inject constructor(
             Log.i(TAG, "Catalog sync finished. Final Live count: ${liveBox.count()}")
         } finally {
             syncTrace.stop()
+        }
+    }
+
+    /**
+     * Clears cached provider catalog entities when logging out or switching accounts/servers
+     * so stale numeric stream_ids from a previous provider cannot linger in ObjectBox.
+     */
+    fun clearCatalogForAccountSwitch() {
+        runCatching {
+            boxStore.runInTx {
+                categoryBox.removeAll()
+                liveBox.removeAll()
+                movieBox.removeAll()
+                seriesBox.removeAll()
+                epgBox.removeAll()
+                boxStore.boxFor(Season::class.java).removeAll()
+                boxStore.boxFor(Episode::class.java).removeAll()
+            }
+        }.onFailure { Log.e(TAG, "Failed clearing catalog on account switch: ${it.message}") }
+        preferenceRepository.setLiveCatalogPrunedV1(false)
+        sportsChannelMatcher.invalidateCache()
+        sportsRadarRepository.clearInMemoryCaches()
+    }
+
+    fun logout() {
+        runCatching { accountBox.removeAll() }
+        clearCatalogForAccountSwitch()
+    }
+
+    /**
+     * Fast live-only sync + stale-ID pruning (does not touch VOD/Series).
+     */
+    suspend fun syncLiveStreamsOnly(onProgress: (Int) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
+        val account = resolveWorkingAccount() ?: return@withContext false
+        val synced = syncStreamType(account, "get_live_streams") { inputStream ->
+            parser.parseLiveStreams(inputStream, null, onProgress)
+        }
+        if (synced) {
+            preferenceRepository.setLiveCatalogPrunedV1(true)
+            sportsChannelMatcher.invalidateCache()
+            sportsRadarRepository.clearMatchedChannelGroupsMemoryCache()
+            Log.i(TAG, "Live-only sync + prune complete. Active live count: ${liveBox.count()}")
+        }
+        synced
+    }
+
+    fun isLiveCatalogPruned(): Boolean = preferenceRepository.isLiveCatalogPrunedV1()
+
+    /**
+     * One-time migration for existing installs that accumulated stale/deleted LiveStream rows
+     * before parser pruning was added. Coalesced via [livePruneMutex] so concurrent callers
+     * share a single fast live-list refresh.
+     */
+    suspend fun ensureLiveCatalogPrunedOnce(): Boolean {
+        if (preferenceRepository.isLiveCatalogPrunedV1()) return false
+        return livePruneMutex.withLock {
+            if (preferenceRepository.isLiveCatalogPrunedV1()) return@withLock false
+            val account = getAccount() ?: return@withLock false
+            if (account.username.isBlank() || account.serverUrl.isBlank()) return@withLock false
+            Log.i(TAG, "Running one-time live catalog prune for existing install...")
+            syncCategories()
+            syncLiveStreamsOnly()
         }
     }
 
@@ -501,7 +640,7 @@ class XtreamRepository @Inject constructor(
         }
     }
 
-    private suspend fun syncStreamType(account: XtreamAccount, action: String, parseAction: suspend (InputStream) -> Unit) {
+    private suspend fun syncStreamType(account: XtreamAccount, action: String, parseAction: suspend (InputStream) -> Unit): Boolean {
         // Build an ordered list of host URLs: current account host first, then all other active hosts.
         val accountBase = account.serverUrl.trimEnd('/') + "/"
         val allHosts = configRepository.getActiveHosts()
@@ -525,19 +664,25 @@ class XtreamRepository @Inject constructor(
             var succeeded = false
             while (attempts < maxAttempts) {
                 try {
-                    withContext(Dispatchers.IO) {
+                    val parsedOk = withContext(Dispatchers.IO) {
                         okHttpClient.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
                                 Log.w(TAG, "syncStreamType ($action) returned HTTP ${response.code} from $host")
-                                return@use
+                                return@use false
                             }
                             val contentLength = response.header("Content-Length")
                             Log.i(TAG, "Syncing $action from $host: Content-Length=$contentLength")
-                            response.body?.byteStream()?.let { parseAction(it) }
+                            val stream = response.body?.byteStream() ?: return@use false
+                            parseAction(stream)
+                            true
                         }
                     }
-                    succeeded = true
-                    break
+                    if (parsedOk) {
+                        succeeded = true
+                        break
+                    }
+                    attempts++
+                    if (attempts < maxAttempts) delay(1000L * attempts)
                 } catch (e: Exception) {
                     lastError = e
                     attempts++
@@ -552,13 +697,14 @@ class XtreamRepository @Inject constructor(
                     account.serverUrl = host
                     accountBox.put(account)
                 }
-                return
+                return true
             }
             Log.w(TAG, "syncStreamType ($action) host $host exhausted. Trying next host...")
         }
 
         Log.e(TAG, "syncStreamType ($action) failed on all ${orderedHosts.size} hosts")
         lastError?.let { FirebaseCrashlytics.getInstance().recordException(it) }
+        return false
     }
 
     suspend fun fetchEpgForChannel(channel: LiveStream) = withContext(Dispatchers.IO) {
@@ -738,26 +884,46 @@ class XtreamRepository @Inject constructor(
                 }
                 
                 // --- SMART Poster Enrichment logic ---
-                val providerIcon = info.cover ?: info.movieImage ?: series.cover
+                val providerIcon = info.cover?.takeIf { it.isNotBlank() }
+                    ?: info.movieImage?.takeIf { it.isNotBlank() }
+                    ?: series.cover?.takeIf { it.isNotBlank() }
                 if (!isUrlWorking(providerIcon)) {
                     try {
-                        val search = tmdbApi.searchTv(TMDB_API_KEY, series.name)
-                        search.results.firstOrNull()?.let { result ->
-                            if (series.tmdbId == 0L && result.id > 0) {
-                                series.tmdbId = result.id.toLong()
+                        val apiKey = resolveTmdbApiKey()
+                        val (cleanQuery, year) = buildCleanTmdbQuery(series.name)
+                        val result = if (cleanQuery.length >= 2) {
+                            tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                                ?: tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                        } else null
+                        result?.let {
+                            if (series.tmdbId == 0L && it.id > 0) {
+                                series.tmdbId = it.id.toLong()
                             }
-                            series.cover = result.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" }
-                            series.backdropUrl = result.backdrop_path?.let { "https://image.tmdb.org/t/p/original$it" }
+                            it.poster_path?.let { path -> series.cover = "https://image.tmdb.org/t/p/w500$path" }
+                            it.backdrop_path?.let { path -> series.backdropUrl = "https://image.tmdb.org/t/p/w1280$path" }
+                            if (series.plot.isNullOrBlank() && !it.overview.isNullOrBlank()) {
+                                series.plot = it.overview
+                            }
+                            if (series.rating <= 0.0 && it.vote_average > 0.0) {
+                                series.rating = it.vote_average
+                            }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        Log.e(TAG, "TMDB search failed for series ${series.name}")
+                        Log.e(TAG, "TMDB search failed for series ${series.name}: ${e.message}")
                     }
-                } else if (series.cover == null) {
+                } else if (series.cover.isNullOrBlank() || series.cover != providerIcon) {
                     series.cover = providerIcon
                 }
 
                 info.rating?.toDoubleOrNull()?.let { if (it > 0) series.rating = it }
-                series.backdropUrl = info.backdropPath?.firstOrNull() ?: info.movieImage ?: info.cover
+                val providerBackdrop = info.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?: info.movieImage?.takeIf { it.isNotBlank() }
+                    ?: info.cover?.takeIf { it.isNotBlank() }
+                if (!providerBackdrop.isNullOrBlank() && series.backdropUrl.isNullOrBlank()) {
+                    series.backdropUrl = providerBackdrop
+                }
                 
                 // Re-read existing series from ObjectBox to preserve user flags (e.g. isFavorite)
                 seriesBox.get(series.id)?.let { existing ->
@@ -848,25 +1014,42 @@ class XtreamRepository @Inject constructor(
                 }
 
                 // --- Poster Enrichment logic ---
-                // Only fallback to TMDB if the provider icon is missing or returns 404
-                val providerIcon = info.movieImage ?: movie.streamIcon
+                // Prefer working provider movieImage, else fallback to TMDB when provider icon is missing or 404
+                val providerIcon = info.movieImage?.takeIf { it.isNotBlank() }
+                    ?: movie.streamIcon?.takeIf { it.isNotBlank() }
                 if (!isUrlWorking(providerIcon)) {
                     try {
-                        val search = tmdbApi.searchMovie(TMDB_API_KEY, movie.name)
-                        search.results.firstOrNull()?.let { result ->
-                            if (movie.tmdbId == 0L && result.id > 0) {
-                                movie.tmdbId = result.id.toLong()
+                        val apiKey = resolveTmdbApiKey()
+                        val (cleanQuery, year) = buildCleanTmdbQuery(movie.name)
+                        val result = if (cleanQuery.length >= 2) {
+                            tmdbApi.searchMovie(apiKey, cleanQuery, year = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                                ?: tmdbApi.searchMovie(apiKey, cleanQuery, year = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                        } else null
+                        result?.let {
+                            if (movie.tmdbId == 0L && it.id > 0) {
+                                movie.tmdbId = it.id.toLong()
                             }
-                            movie.streamIcon = result.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" }
+                            it.poster_path?.let { path -> movie.streamIcon = "https://image.tmdb.org/t/p/w500$path" }
                             if (movie.backdropUrl.isNullOrBlank() || !isUrlWorking(movie.backdropUrl)) {
-                                movie.backdropUrl = result.backdrop_path?.let { "https://image.tmdb.org/t/p/original$it" }
+                                it.backdrop_path?.let { path -> movie.backdropUrl = "https://image.tmdb.org/t/p/w1280$path" }
+                            }
+                            if (movie.plot.isNullOrBlank() && !it.overview.isNullOrBlank()) {
+                                movie.plot = it.overview
+                            }
+                            if (movie.rating <= 0.0 && it.vote_average > 0.0) {
+                                movie.rating = it.vote_average
+                            }
+                            if (movie.releaseDate.isNullOrBlank() && !it.release_date.isNullOrBlank()) {
+                                movie.releaseDate = it.release_date
                             }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        Log.e(TAG, "TMDB search failed for movie ${movie.name}")
+                        Log.e(TAG, "TMDB search failed for movie ${movie.name}: ${e.message}")
                     }
-                } else if (movie.streamIcon == null) {
-                    movie.streamIcon = info.movieImage
+                } else if (movie.streamIcon.isNullOrBlank() || movie.streamIcon != providerIcon) {
+                    movie.streamIcon = providerIcon
                 }
 
                 info.rating?.toDoubleOrNull()?.let { if (it > 0) movie.rating = it }
@@ -900,11 +1083,164 @@ class XtreamRepository @Inject constructor(
                 }
                 movieBox.put(movie)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "fetchMovieDetails failed: ${e.message}")
             FirebaseCrashlytics.getInstance().recordException(e)
         } finally {
             trace.stop()
+        }
+    }
+
+    /**
+     * Verifies poster artwork for Recently Added movies and repairs any missing or 404 provider icons
+     * via provider VOD info (`get_vod_info`) or TMDB poster fallback — persisting repairs to ObjectBox
+     * so cards show posters immediately without requiring the user to open Movie Details first.
+     */
+    suspend fun enrichRecentMoviesArtwork(
+        movies: List<Movie>,
+        onMovieUpdated: (Movie) -> Unit = {}
+    ) = withContext(Dispatchers.IO) {
+        if (movies.isEmpty()) return@withContext
+        val semaphore = Semaphore(4)
+        coroutineScope {
+            movies.take(25).map { original ->
+                async {
+                    semaphore.withPermit {
+                        val current = movieBox.get(original.id) ?: original
+                        val currentIcon = current.streamIcon?.takeIf { it.isNotBlank() }
+                        val alreadyChecked = checkedArtworkMovieIds.contains(current.id)
+                        if (alreadyChecked && currentIcon != null) {
+                            if (currentIcon != original.streamIcon || current.backdropUrl != original.backdropUrl) {
+                                onMovieUpdated(current.copy())
+                            }
+                            return@withPermit
+                        }
+
+                        if (currentIcon != null && isUrlWorking(currentIcon)) {
+                            checkedArtworkMovieIds.add(current.id)
+                            if (currentIcon != original.streamIcon || current.backdropUrl != original.backdropUrl) {
+                                onMovieUpdated(current.copy())
+                            }
+                            return@withPermit
+                        }
+
+                        // Poster is missing or broken (404/HTML): pull provider details + TMDB fallback
+                        fetchMovieDetails(current.copy())
+                        var refreshed = movieBox.get(current.id) ?: current
+
+                        // If provider get_vod_info failed or had no working image, try direct TMDB poster lookup
+                        if (!isUrlWorking(refreshed.streamIcon)) {
+                            try {
+                                val apiKey = resolveTmdbApiKey()
+                                val (cleanQuery, year) = buildCleanTmdbQuery(refreshed.name)
+                                val result = if (cleanQuery.length >= 2) {
+                                    tmdbApi.searchMovie(apiKey, cleanQuery, year = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                                        ?: tmdbApi.searchMovie(apiKey, cleanQuery, year = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                                } else null
+
+                                if (result != null) {
+                                    val updated = refreshed.copy(
+                                        tmdbId = if (refreshed.tmdbId > 0L) refreshed.tmdbId else result.id.toLong(),
+                                        streamIcon = result.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" } ?: refreshed.streamIcon,
+                                        backdropUrl = refreshed.backdropUrl?.takeIf { it.isNotBlank() }
+                                            ?: result.backdrop_path?.let { "https://image.tmdb.org/t/p/w1280$it" },
+                                        plot = refreshed.plot?.takeIf { it.isNotBlank() } ?: result.overview,
+                                        rating = if (refreshed.rating > 0.0) refreshed.rating else result.vote_average,
+                                        releaseDate = refreshed.releaseDate?.takeIf { it.isNotBlank() } ?: result.release_date
+                                    )
+                                    movieBox.put(updated)
+                                    refreshed = updated
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Direct TMDB artwork fallback failed for movie ${refreshed.name}: ${e.message}")
+                            }
+                        }
+
+                        checkedArtworkMovieIds.add(current.id)
+                        if (refreshed.streamIcon != original.streamIcon || refreshed.backdropUrl != original.backdropUrl) {
+                            onMovieUpdated(refreshed.copy())
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    /**
+     * Verifies cover artwork for Recently Added series and repairs any missing or 404 provider covers
+     * via provider series info (`get_series_info`) or TMDB poster fallback.
+     */
+    suspend fun enrichRecentSeriesArtwork(
+        seriesList: List<Series>,
+        onSeriesUpdated: (Series) -> Unit = {}
+    ) = withContext(Dispatchers.IO) {
+        if (seriesList.isEmpty()) return@withContext
+        val semaphore = Semaphore(4)
+        coroutineScope {
+            seriesList.take(25).map { original ->
+                async {
+                    semaphore.withPermit {
+                        val current = seriesBox.get(original.id) ?: original
+                        val currentCover = current.cover?.takeIf { it.isNotBlank() }
+                        val alreadyChecked = checkedArtworkSeriesIds.contains(current.id)
+                        if (alreadyChecked && currentCover != null) {
+                            if (currentCover != original.cover || current.backdropUrl != original.backdropUrl) {
+                                onSeriesUpdated(current.copy())
+                            }
+                            return@withPermit
+                        }
+
+                        if (currentCover != null && isUrlWorking(currentCover)) {
+                            checkedArtworkSeriesIds.add(current.id)
+                            if (currentCover != original.cover || current.backdropUrl != original.backdropUrl) {
+                                onSeriesUpdated(current.copy())
+                            }
+                            return@withPermit
+                        }
+
+                        // Cover is missing or broken: try provider series info + TMDB fallback
+                        fetchSeriesDetails(current.copy())
+                        var refreshed = seriesBox.get(current.id) ?: current
+
+                        if (!isUrlWorking(refreshed.cover)) {
+                            try {
+                                val apiKey = resolveTmdbApiKey()
+                                val (cleanQuery, year) = buildCleanTmdbQuery(refreshed.name)
+                                val result = if (cleanQuery.length >= 2) {
+                                    tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                                        ?: tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
+                                } else null
+
+                                if (result != null) {
+                                    val updated = refreshed.copy(
+                                        tmdbId = if (refreshed.tmdbId > 0L) refreshed.tmdbId else result.id.toLong(),
+                                        cover = result.poster_path?.let { "https://image.tmdb.org/t/p/w500$it" } ?: refreshed.cover,
+                                        backdropUrl = refreshed.backdropUrl?.takeIf { it.isNotBlank() }
+                                            ?: result.backdrop_path?.let { "https://image.tmdb.org/t/p/w1280$it" },
+                                        plot = refreshed.plot?.takeIf { it.isNotBlank() } ?: result.overview,
+                                        rating = if (refreshed.rating > 0.0) refreshed.rating else result.vote_average
+                                    )
+                                    seriesBox.put(updated)
+                                    refreshed = updated
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Direct TMDB artwork fallback failed for series ${refreshed.name}: ${e.message}")
+                            }
+                        }
+
+                        checkedArtworkSeriesIds.add(current.id)
+                        if (refreshed.cover != original.cover || refreshed.backdropUrl != original.backdropUrl) {
+                            onSeriesUpdated(refreshed.copy())
+                        }
+                    }
+                }
+            }.awaitAll()
         }
     }
 }

@@ -304,15 +304,12 @@ class LiveAudioInjectorManager @Inject constructor(
      */
     fun bindPreviewPlayerView(playerView: PlayerView) {
         val player = secondaryExoPlayer
+        boundPreviewView?.player = null
         if (silentCaptureView != null && silentCaptureView !== playerView) {
             silentCaptureView?.player = null
         }
-        if (boundPreviewView !== playerView) {
-            if (player != null) {
-                PlayerView.switchTargetView(player, boundPreviewView, playerView)
-            }
-            boundPreviewView = playerView
-        } else if (player != null && playerView.player !== player) {
+        boundPreviewView = playerView
+        if (player != null) {
             playerView.player = player
         }
     }

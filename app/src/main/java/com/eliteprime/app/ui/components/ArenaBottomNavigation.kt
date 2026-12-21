@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
@@ -42,6 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.annotation.StringRes
 import android.widget.Toast
+import androidx.compose.foundation.border
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewModelScope
@@ -49,6 +51,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.XtreamAccount
 import com.eliteprime.app.data.local.entity.XtreamAccount_
 import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
@@ -58,6 +61,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -91,9 +95,9 @@ fun ArenaBottomNavigation(
     NavigationBar(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .background(Color(0xDD0B0E14)),
+            .height(58.dp)
+            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .background(AppColors.CanvasElevated.copy(alpha = 0.96f)),
         containerColor = Color.Transparent,
         tonalElevation = 8.dp
     ) {
@@ -111,7 +115,7 @@ fun ArenaBottomNavigation(
                         Icon(
                             imageVector = screen.icon,
                             contentDescription = title,
-                            tint = if (isSelected) Color(0xFF00E5FF) else Color(0x8AFFFFFF),
+                            tint = if (isSelected) AppColors.Brand else AppColors.TextTertiary,
                             modifier = Modifier.size(20.dp)
                         )
                         if (isSelected) {
@@ -119,7 +123,7 @@ fun ArenaBottomNavigation(
                                 modifier = Modifier
                                     .size(3.5.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF00E5FF))
+                                    .background(AppColors.Brand)
                             )
                         }
                     }
@@ -127,7 +131,7 @@ fun ArenaBottomNavigation(
                 label = {
                     Text(
                         text = title,
-                        color = if (isSelected) Color.White else Color(0x8AFFFFFF),
+                        color = if (isSelected) AppColors.TextPrimary else AppColors.TextTertiary,
                         fontSize = 9.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
@@ -171,9 +175,13 @@ class BottomNavViewModel @Inject constructor(
                     onMovieProgress = {},
                     onSeriesProgress = {}
                 )
-                onComplete(true, null)
+                withContext(Dispatchers.Main) {
+                    onComplete(true, null)
+                }
             } catch (e: Exception) {
-                onComplete(false, e.localizedMessage)
+                withContext(Dispatchers.Main) {
+                    onComplete(false, e.localizedMessage)
+                }
             } finally {
                 _isSyncing.value = false
             }
@@ -181,6 +189,11 @@ class BottomNavViewModel @Inject constructor(
     }
 }
 
+/**
+ * Ghost Editorial floating glass pill dock for Mobile Portrait.
+ * Pairs visually with [ArenaCleanMobileTopBar] using elevated obsidian glass,
+ * crisp outline strokes, teal active pills, and safe navigation bar insets.
+ */
 @Composable
 fun ArenaBottomNavigationBar(
     currentRoute: String,
@@ -212,112 +225,122 @@ fun ArenaBottomNavigationBar(
                     if (success) {
                         Toast.makeText(context, syncSuccessMsg, Toast.LENGTH_LONG).show()
                     } else {
-                        Toast.makeText(context, resources.getString(R.string.sync_failed_reason_toast, error ?: unknownErrorMsg), Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            resources.getString(R.string.sync_failed_reason_toast, error ?: unknownErrorMsg),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
         )
     }
 
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(66.dp)
-            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
-        color = Color(0xF70E121A),
-        border = BorderStroke(1.dp, Color(0x1AFFFFFF)),
-        tonalElevation = 8.dp
+            .background(AppColors.Canvas)
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        Row(
+        Surface(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .height(62.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = AppColors.CanvasElevated.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, AppColors.Outline),
+            shadowElevation = 10.dp
         ) {
-            val tabs = listOf(
-                Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)),
-                Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)),
-                Triple("radar", Icons.Default.Radar, stringResource(R.string.nav_radar)),
-                Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)),
-                Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series))
-            )
-
-            tabs.forEach { (route, icon, label) ->
-                val isSelected = currentRoute == route
-                val activeTint = if (route == "radar") Color(0xFFA855F7) else Color(0xFF00E5FF)
-                val activeBg = if (route == "radar") Color(0x28A855F7) else Color(0x2600E5FF)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onNavigate(route) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) activeBg else Color.Transparent)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = if (isSelected) activeTint else Color(0xFF8E95A5),
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = label,
-                        fontSize = 9.5.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) activeTint else Color(0xFF8E95A5),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // 5th Tab: 3-dots "More" button opening side popup
-            val moreLabel = stringResource(R.string.nav_more)
-            Column(
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { showMoreDialog = true },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (showMoreDialog) Color(0x2600E5FF) else Color.Transparent)
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = moreLabel,
-                        tint = if (showMoreDialog) Color(0xFF00E5FF) else Color(0xFF8E95A5),
-                        modifier = Modifier.size(22.dp)
+                val tabs = listOf(
+                    Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)),
+                    Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)),
+                    Triple("radar", Icons.Default.Radar, stringResource(R.string.nav_radar)),
+                    Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)),
+                    Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series))
+                )
+
+                tabs.forEach { (route, icon, label) ->
+                    val isSelected = currentRoute == route
+                    GhostDockTabItem(
+                        icon = icon,
+                        label = label,
+                        selected = isSelected,
+                        onClick = { onNavigate(route) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = moreLabel,
-                    fontSize = 10.sp,
-                    fontWeight = if (showMoreDialog) FontWeight.Bold else FontWeight.Medium,
-                    color = if (showMoreDialog) Color(0xFF00E5FF) else Color(0xFF8E95A5),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+
+                // 6th Tab: Ghost More drawer trigger
+                GhostDockTabItem(
+                    icon = Icons.Default.MoreVert,
+                    label = stringResource(R.string.nav_more),
+                    selected = showMoreDialog,
+                    onClick = { showMoreDialog = true },
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun GhostDockTabItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(13.dp))
+                .background(if (selected) AppColors.BrandMuted else Color.Transparent)
+                .then(
+                    if (selected) {
+                        Modifier.border(
+                            width = 0.85.dp,
+                            color = AppColors.Brand.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(13.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) AppColors.Brand else AppColors.TextTertiary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 9.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) AppColors.TextPrimary else AppColors.TextTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -340,7 +363,7 @@ fun ArenaSideMenuDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f))
+                .background(AppColors.Canvas.copy(alpha = 0.72f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -350,58 +373,67 @@ fun ArenaSideMenuDialog(
             Surface(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(310.dp)
+                    .width(316.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { /* absorb clicks */ },
-                shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
-                color = Color(0xFF0F141E),
-                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
-                tonalElevation = 12.dp
+                shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+                color = AppColors.CanvasElevated,
+                border = BorderStroke(1.dp, AppColors.Outline),
+                shadowElevation = 16.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 18.dp, vertical = 24.dp)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 18.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    // Header: Title & Close Button
+                    // Header: Ghost Brand Wordmark & Close Pill
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = stringResource(R.string.nav_more),
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(R.string.generic_close),
-                                tint = Color(0xFFA0A5B5),
-                                modifier = Modifier.size(20.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ArenaLiveLogo(modifier = Modifier.height(22.dp))
+                            Text(
+                                text = stringResource(R.string.nav_more),
+                                color = AppColors.TextTertiary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
+                        }
+                        Surface(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(13.dp),
+                            color = AppColors.Surface,
+                            border = BorderStroke(1.dp, AppColors.Outline),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.generic_close),
+                                    tint = AppColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // 1. User Xtream Info Card
+                    // 1. User Xtream Account Card (Ghost Editorial Surface)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF141C29),
-                        border = BorderStroke(1.dp, Color(0x3300E5FF)),
+                        shape = RoundedCornerShape(18.dp),
+                        color = AppColors.Surface,
+                        border = BorderStroke(1.dp, AppColors.Brand.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            // User row & active badge
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -414,80 +446,85 @@ fun ArenaSideMenuDialog(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(34.dp)
-                                            .background(Color(0x2600E5FF), CircleShape),
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(AppColors.BrandMuted)
+                                            .border(1.dp, AppColors.Brand.copy(alpha = 0.40f), RoundedCornerShape(12.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Person,
                                             contentDescription = null,
-                                            tint = Color(0xFF00E5FF),
-                                            modifier = Modifier.size(18.dp)
+                                            tint = AppColors.Brand,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                     Column {
                                         Text(
-                                            text = account?.username?.ifBlank { account.name } ?: stringResource(R.string.nav_xtream_account),
-                                            color = Color.White,
+                                            text = account?.username?.ifBlank { account.name }
+                                                ?: stringResource(R.string.nav_xtream_account),
+                                            color = AppColors.TextPrimary,
                                             fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.ExtraBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = stringResource(R.string.nav_subscription_info),
-                                            color = Color(0xFFA0A5B5),
+                                            color = AppColors.TextTertiary,
                                             fontSize = 10.5.sp
                                         )
                                     }
                                 }
 
                                 val isActive = account?.status.equals("Active", ignoreCase = true)
-                                Box(
-                                    modifier = Modifier
-                                        .background(if (isActive) Color(0x2200E676) else Color(0x22FFA726), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                val statusColor = if (isActive) AppColors.Success else AppColors.Warning
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = statusColor.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.8.dp, statusColor.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = if (isActive) stringResource(R.string.generic_status_active) else (account?.status ?: stringResource(R.string.generic_status_active)),
-                                        color = if (isActive) Color(0xFF00E676) else Color(0xFFFFA726),
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = if (isActive) stringResource(R.string.generic_status_active)
+                                        else (account?.status ?: stringResource(R.string.generic_status_active)),
+                                        color = statusColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(color = Color(0x1AFFFFFF), thickness = 0.8.dp)
+                            HorizontalDivider(color = AppColors.Divider, thickness = 1.dp)
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Expiration date
                             val expiryText = account?.expiryDate?.let {
                                 SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(it))
                             } ?: stringResource(R.string.nav_not_specified)
                             SideInfoRow(label = stringResource(R.string.nav_expiry_date), value = expiryText)
 
-                            // Connections
                             val connectionsText = stringResource(R.string.nav_connections_format, account?.maxConnections ?: 1)
                             SideInfoRow(label = stringResource(R.string.nav_connections), value = connectionsText)
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
                     Text(
-                        text = stringResource(R.string.nav_quick_access),
-                        color = Color(0xFFA0A5B5),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
+                        text = stringResource(R.string.nav_quick_access).uppercase(),
+                        color = AppColors.TextTertiary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 2. Action Items
+                    // 2. Ghost Editorial Quick Access Items
                     SideMenuItem(
                         icon = Icons.Default.History,
-                        iconTint = Color(0xFFC084FC),
+                        iconTint = AppColors.Brand,
                         title = stringResource(R.string.nav_catch_up),
                         subtitle = stringResource(R.string.nav_catch_up_subtitle),
                         onClick = {
@@ -498,7 +535,7 @@ fun ArenaSideMenuDialog(
 
                     SideMenuItem(
                         icon = Icons.Default.Search,
-                        iconTint = Color(0xFF00E5FF),
+                        iconTint = AppColors.BrandStrong,
                         title = stringResource(R.string.nav_search),
                         subtitle = stringResource(R.string.nav_search_subtitle),
                         onClick = {
@@ -509,7 +546,7 @@ fun ArenaSideMenuDialog(
 
                     SideMenuItem(
                         icon = Icons.Rounded.Favorite,
-                        iconTint = Color(0xFF00E5FF),
+                        iconTint = AppColors.Live,
                         title = stringResource(R.string.nav_my_area),
                         subtitle = stringResource(R.string.nav_my_area_subtitle),
                         onClick = {
@@ -520,7 +557,7 @@ fun ArenaSideMenuDialog(
 
                     SideMenuItem(
                         icon = Icons.Default.Download,
-                        iconTint = Color(0xFF00E5FF),
+                        iconTint = AppColors.Info,
                         title = stringResource(R.string.nav_downloads),
                         subtitle = stringResource(R.string.nav_downloads_subtitle),
                         onClick = {
@@ -531,7 +568,7 @@ fun ArenaSideMenuDialog(
 
                     SideMenuItem(
                         icon = Icons.Default.Sync,
-                        iconTint = Color(0xFF00E5FF),
+                        iconTint = AppColors.Brand,
                         title = stringResource(if (isSyncing) R.string.nav_refreshing else R.string.nav_refresh_content),
                         subtitle = stringResource(if (isSyncing) R.string.nav_refreshing_subtitle else R.string.nav_refresh_subtitle),
                         isLoading = isSyncing,
@@ -544,7 +581,7 @@ fun ArenaSideMenuDialog(
 
                     SideMenuItem(
                         icon = Icons.Default.Settings,
-                        iconTint = Color(0xFF00E5FF),
+                        iconTint = AppColors.TextSecondary,
                         title = stringResource(R.string.nav_settings),
                         subtitle = stringResource(R.string.nav_settings_subtitle),
                         onClick = {
@@ -555,7 +592,7 @@ fun ArenaSideMenuDialog(
 
                     SideMenuItem(
                         icon = Icons.Default.ScreenRotation,
-                        iconTint = Color(0xFF00E5FF),
+                        iconTint = AppColors.Brand,
                         title = stringResource(R.string.nav_rotate_screen),
                         subtitle = stringResource(R.string.nav_rotate_screen_subtitle),
                         onClick = {
@@ -580,12 +617,12 @@ private fun SideInfoRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            color = Color(0xFFA0A5B5),
+            color = AppColors.TextTertiary,
             fontSize = 11.sp
         )
         Text(
             text = value,
-            color = Color.White,
+            color = AppColors.TextPrimary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -603,9 +640,9 @@ private fun SideMenuItem(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF141923),
-        border = BorderStroke(1.dp, Color(0x14FFFFFF)),
+        shape = RoundedCornerShape(15.dp),
+        color = AppColors.Surface,
+        border = BorderStroke(1.dp, AppColors.Outline),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
@@ -613,14 +650,16 @@ private fun SideMenuItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .background(iconTint.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(iconTint.copy(alpha = 0.14f))
+                    .border(0.8.dp, iconTint.copy(alpha = 0.28f), RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (isLoading) {
@@ -634,25 +673,31 @@ private fun SideMenuItem(
                         imageVector = icon,
                         contentDescription = null,
                         tint = iconTint,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = AppColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = subtitle,
-                    color = Color(0xFFA0A5B5),
+                    color = AppColors.TextTertiary,
                     fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = AppColors.TextTertiary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

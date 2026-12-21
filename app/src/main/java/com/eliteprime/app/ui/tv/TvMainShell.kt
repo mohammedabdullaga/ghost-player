@@ -247,40 +247,38 @@ private fun TvNavArrowAffordance(
     focusRequester: FocusRequester,
     onClick: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "arrow")
-    val bounce by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bounce"
-    )
-
     var isFocused by remember { mutableStateOf(false) }
 
     TvSurface(
         onClick = onClick,
         modifier = Modifier
-            .padding(top = 4.dp)
-            .size(48.dp, 28.dp)
+            .padding(top = 8.dp)
+            .height(30.dp)
             .focusRequester(focusRequester)
-            .onFocusChanged { isFocused = it.isFocused }
-            .graphicsLayer { translationY = bounce },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
+            .onFocusChanged { isFocused = it.isFocused },
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = TvColors.Primary,
-            focusedContainerColor = Color.White
+            containerColor = com.eliteprime.app.ui.theme.AppColors.CanvasElevated.copy(alpha = 0.92f),
+            focusedContainerColor = com.eliteprime.app.ui.theme.AppColors.Brand
         ),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp))
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
                 contentDescription = "Show Menu",
-                tint = if (isFocused) Color.Black else Color.White,
-                modifier = Modifier.size(20.dp)
+                tint = if (isFocused) com.eliteprime.app.ui.theme.AppColors.Canvas else com.eliteprime.app.ui.theme.AppColors.TextPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = stringResource(R.string.nav_home),
+                color = if (isFocused) com.eliteprime.app.ui.theme.AppColors.Canvas else com.eliteprime.app.ui.theme.AppColors.TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
@@ -294,64 +292,86 @@ private fun TvTopNavBar(
     modifier: Modifier = Modifier,
     onNavigate: (String) -> Unit
 ) {
-    val navBackground = remember {
-        Brush.verticalGradient(
-            colors = listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)
-        )
-    }
-
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(navBackground)
-            .padding(horizontal = 48.dp, vertical = 12.dp)
+            .padding(horizontal = 28.dp, vertical = 10.dp)
             .focusGroup()
     ) {
-        Box(modifier = Modifier.align(Alignment.CenterStart)) {
-            ArenaLiveLogo(textSize = 20.sp)
-        }
-        
-        Row(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = com.eliteprime.app.ui.theme.AppColors.CanvasElevated.copy(alpha = 0.92f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, com.eliteprime.app.ui.theme.AppColors.Outline),
+            shadowElevation = 10.dp
         ) {
-            val isLiteMode = DeviceRenderProfile.isLiteMode()
-            if (!isLiteMode) {
-                TvTopNavItem(stringResource(R.string.nav_home), Icons.Default.Home, currentRoute == "home", modifier = Modifier.focusRequester(navHomeFocusRequester)) { onNavigate("home") }
-            }
-            TvTopNavItem(
-                label = stringResource(R.string.nav_live_tv), 
-                icon = Icons.Default.LiveTv, 
-                isSelected = currentRoute == "live",
-                modifier = if (isLiteMode) Modifier.focusRequester(navHomeFocusRequester) else Modifier
-            ) { onNavigate("live") }
-            TvTopNavItem(
-                label = stringResource(R.string.nav_radar),
-                icon = Icons.Default.Radar,
-                isSelected = currentRoute == "radar"
-            ) { onNavigate("radar") }
-            TvTopNavItem(
-                label = stringResource(R.string.nav_catch_up),
-                icon = Icons.Default.History,
-                isSelected = currentRoute == "catchup"
-            ) { onNavigate("catchup") }
-            TvTopNavItem(
-                label = stringResource(R.string.nav_sports),
-                icon = Icons.Default.EmojiEvents,
-                isSelected = currentRoute == "sports"
-            ) { onNavigate("sports") }
-            TvTopNavItem(stringResource(R.string.nav_movies), Icons.Default.Movie, currentRoute == "movies") { onNavigate("movies") }
-            TvTopNavItem(stringResource(R.string.nav_series), Icons.Default.VideoLibrary, currentRoute == "series") { onNavigate("series") }
-        }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                ArenaLiveLogo(textSize = 18.sp)
 
-        Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TvTopNavIcon(Icons.Default.Search, currentRoute == "search") { onNavigate("search") }
-            TvTopNavIcon(Icons.Default.Settings, currentRoute == "settings", modifier = Modifier.focusRequester(navSettingsFocusRequester)) { onNavigate("settings") }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val isLiteMode = DeviceRenderProfile.isLiteMode()
+                    if (!isLiteMode) {
+                        TvTopNavItem(
+                            label = stringResource(R.string.nav_home),
+                            icon = Icons.Default.Home,
+                            isSelected = currentRoute == "home",
+                            modifier = Modifier.focusRequester(navHomeFocusRequester)
+                        ) { onNavigate("home") }
+                    }
+                    TvTopNavItem(
+                        label = stringResource(R.string.nav_live_tv),
+                        icon = Icons.Default.LiveTv,
+                        isSelected = currentRoute == "live",
+                        modifier = if (isLiteMode) Modifier.focusRequester(navHomeFocusRequester) else Modifier
+                    ) { onNavigate("live") }
+                    TvTopNavItem(
+                        label = stringResource(R.string.nav_radar),
+                        icon = Icons.Default.Radar,
+                        isSelected = currentRoute == "radar"
+                    ) { onNavigate("radar") }
+                    TvTopNavItem(
+                        label = stringResource(R.string.nav_catch_up),
+                        icon = Icons.Default.History,
+                        isSelected = currentRoute == "catchup"
+                    ) { onNavigate("catchup") }
+                    TvTopNavItem(
+                        label = stringResource(R.string.nav_sports),
+                        icon = Icons.Default.EmojiEvents,
+                        isSelected = currentRoute == "sports"
+                    ) { onNavigate("sports") }
+                    TvTopNavItem(
+                        label = stringResource(R.string.nav_movies),
+                        icon = Icons.Default.Movie,
+                        isSelected = currentRoute == "movies"
+                    ) { onNavigate("movies") }
+                    TvTopNavItem(
+                        label = stringResource(R.string.nav_series),
+                        icon = Icons.Default.VideoLibrary,
+                        isSelected = currentRoute == "series"
+                    ) { onNavigate("series") }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TvTopNavIcon(Icons.Default.Search, currentRoute == "search") { onNavigate("search") }
+                    TvTopNavIcon(
+                        icon = Icons.Default.Settings,
+                        isSelected = currentRoute == "settings",
+                        modifier = Modifier.focusRequester(navSettingsFocusRequester)
+                    ) { onNavigate("settings") }
+                }
+            }
         }
     }
 }
@@ -365,7 +385,7 @@ private fun TvTopNavItem(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    
+
     TvSurfaceCard(
         onClick = onClick,
         modifier = modifier
@@ -373,30 +393,37 @@ private fun TvTopNavItem(
             .height(36.dp)
             .wrapContentWidth(),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) TvColors.Primary.copy(alpha = 0.2f) else Color.Transparent,
-            focusedContainerColor = Color.White
+            containerColor = if (isSelected) com.eliteprime.app.ui.theme.AppColors.BrandMuted else Color.Transparent,
+            focusedContainerColor = com.eliteprime.app.ui.theme.AppColors.Brand
         ),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp))
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp))
     ) {
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isFocused) Color.Black else Color.White,
-                modifier = Modifier.size(18.dp)
+                tint = when {
+                    isFocused -> com.eliteprime.app.ui.theme.AppColors.Canvas
+                    isSelected -> com.eliteprime.app.ui.theme.AppColors.Brand
+                    else -> com.eliteprime.app.ui.theme.AppColors.TextSecondary
+                },
+                modifier = Modifier.size(16.dp)
             )
             Text(
-                text = label.uppercase(),
-                color = if (isFocused) Color.Black else Color.White,
-                fontWeight = if (isSelected || isFocused) FontWeight.Black else FontWeight.Medium,
-                fontSize = 14.sp,
-                letterSpacing = 1.sp
+                text = label,
+                color = when {
+                    isFocused -> com.eliteprime.app.ui.theme.AppColors.Canvas
+                    isSelected -> com.eliteprime.app.ui.theme.AppColors.TextPrimary
+                    else -> com.eliteprime.app.ui.theme.AppColors.TextSecondary
+                },
+                fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 12.5.sp
             )
         }
     }
@@ -410,22 +437,22 @@ private fun TvTopNavIcon(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    
+
     TvSurfaceCard(
         onClick = onClick,
         modifier = modifier
             .size(36.dp)
             .onFocusChanged { isFocused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (isSelected) TvColors.Primary.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f),
-            focusedContainerColor = Color.White
+            containerColor = if (isSelected) com.eliteprime.app.ui.theme.AppColors.BrandMuted else com.eliteprime.app.ui.theme.AppColors.Surface,
+            focusedContainerColor = com.eliteprime.app.ui.theme.AppColors.Brand
         )
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (isFocused) Color.Black else Color.White,
+            tint = if (isFocused) com.eliteprime.app.ui.theme.AppColors.Canvas else com.eliteprime.app.ui.theme.AppColors.TextPrimary,
             modifier = Modifier
                 .size(18.dp)
                 .align(Alignment.Center)

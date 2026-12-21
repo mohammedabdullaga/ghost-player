@@ -1,6 +1,7 @@
 package com.eliteprime.app.data.model
 
 import com.eliteprime.app.data.local.entity.LiveStream
+import com.google.gson.annotations.SerializedName
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -181,18 +182,18 @@ enum class MatchDayRelation {
 }
 
 data class MatchTvBroadcaster(
-    val channelName: String,
-    val country: String = "",
-    val logoUrl: String = ""
+    @SerializedName("channelName") val channelName: String,
+    @SerializedName("country") val country: String = "",
+    @SerializedName("logoUrl") val logoUrl: String = ""
 )
 
 data class MatchGoalEvent(
-    val playerName: String,
-    val assistName: String = "",
-    val minute: String = "",
-    val detail: String = "",
-    val isHome: Boolean = true,
-    val playerCutoutUrl: String = ""
+    @SerializedName("playerName") val playerName: String,
+    @SerializedName("assistName") val assistName: String = "",
+    @SerializedName("minute") val minute: String = "",
+    @SerializedName("detail") val detail: String = "",
+    @SerializedName("isHome") val isHome: Boolean = true,
+    @SerializedName("playerCutoutUrl") val playerCutoutUrl: String = ""
 ) {
     val isPenalty: Boolean
         get() = detail.contains("penalty", ignoreCase = true)
@@ -222,22 +223,22 @@ data class MatchGoalEvent(
 }
 
 data class RadarMatch(
-    val idEvent: String,
-    val idLeague: String,
-    val leagueName: String,
-    val leagueBadgeUrl: String = "",
-    val homeTeam: String,
-    val awayTeam: String,
-    val homeBadgeUrl: String = "",
-    val awayBadgeUrl: String = "",
-    val timestampUtc: String = "",
-    val dateEvent: String = "",
-    val timeUtc: String = "",
-    val rawStatus: String = "NS",
-    val homeScore: String = "",
-    val awayScore: String = "",
-    val venue: String = "",
-    val tvChannels: List<MatchTvBroadcaster> = emptyList()
+    @SerializedName("idEvent") val idEvent: String,
+    @SerializedName("idLeague") val idLeague: String,
+    @SerializedName("leagueName") val leagueName: String,
+    @SerializedName("leagueBadgeUrl") val leagueBadgeUrl: String = "",
+    @SerializedName("homeTeam") val homeTeam: String,
+    @SerializedName("awayTeam") val awayTeam: String,
+    @SerializedName("homeBadgeUrl") val homeBadgeUrl: String = "",
+    @SerializedName("awayBadgeUrl") val awayBadgeUrl: String = "",
+    @SerializedName("timestampUtc") val timestampUtc: String = "",
+    @SerializedName("dateEvent") val dateEvent: String = "",
+    @SerializedName("timeUtc") val timeUtc: String = "",
+    @SerializedName("rawStatus") val rawStatus: String = "NS",
+    @SerializedName("homeScore") val homeScore: String = "",
+    @SerializedName("awayScore") val awayScore: String = "",
+    @SerializedName("venue") val venue: String = "",
+    @SerializedName("tvChannels") val tvChannels: List<MatchTvBroadcaster> = emptyList()
 ) {
     val status: RadarMatchStatus
         get() = RadarMatchStatus.fromRaw(rawStatus)
@@ -338,17 +339,17 @@ enum class ChannelMatchTier {
 }
 
 data class MatchedRadarChannel(
-    val stream: LiveStream,
-    val tier: ChannelMatchTier,
-    val matchedLabel: String,
-    val isArabicChannel: Boolean,
-    val score: Int,
-    val qualityRank: Int = 2,
-    val qualityLabel: String = "",
-    val broadcasterLogoUrl: String = "",
-    val countryCode: String = "",
-    val displayName: String = "",
-    val variants: List<MatchedRadarChannel> = emptyList()
+    @SerializedName("stream") val stream: LiveStream,
+    @SerializedName("tier") val tier: ChannelMatchTier,
+    @SerializedName("matchedLabel") val matchedLabel: String,
+    @SerializedName("isArabicChannel") val isArabicChannel: Boolean,
+    @SerializedName("score") val score: Int,
+    @SerializedName("qualityRank") val qualityRank: Int = 2,
+    @SerializedName("qualityLabel") val qualityLabel: String = "",
+    @SerializedName("broadcasterLogoUrl") val broadcasterLogoUrl: String = "",
+    @SerializedName("countryCode") val countryCode: String = "",
+    @SerializedName("displayName") val displayName: String = "",
+    @SerializedName("variants") val variants: List<MatchedRadarChannel> = emptyList()
 ) {
     val hasMultipleVariants: Boolean
         get() = variants.size > 1
@@ -360,14 +361,14 @@ data class MatchedRadarChannel(
  * matched channels in <100ms via primary-key ObjectBox lookup instead of scanning the full playlist.
  */
 data class CachedMatchedChannelGroup(
-    val primaryStreamId: Long,
-    val variantStreamIds: List<Long>,
-    val matchedLabel: String,
-    val displayName: String,
-    val isArabicChannel: Boolean,
-    val score: Int,
-    val broadcasterLogoUrl: String = "",
-    val countryCode: String = ""
+    @SerializedName("primaryStreamId") val primaryStreamId: Long,
+    @SerializedName("variantStreamIds") val variantStreamIds: List<Long>,
+    @SerializedName("matchedLabel") val matchedLabel: String,
+    @SerializedName("displayName") val displayName: String,
+    @SerializedName("isArabicChannel") val isArabicChannel: Boolean,
+    @SerializedName("score") val score: Int,
+    @SerializedName("broadcasterLogoUrl") val broadcasterLogoUrl: String = "",
+    @SerializedName("countryCode") val countryCode: String = ""
 )
 
 /**

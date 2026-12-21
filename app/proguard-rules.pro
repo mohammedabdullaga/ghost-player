@@ -155,3 +155,24 @@
 -keepclassmembers class androidx.compose.ui.graphics.layer.** { *; }
 -keepclassmembers class androidx.compose.ui.viewinterop.** { *; }
 
+# -------------------------------------------------------------------------
+# 9. Google ML Kit, Play Services Tasks & Match Clock Auto-Sync
+# -------------------------------------------------------------------------
+-keep class com.google.mlkit.** { *; }
+-keep interface com.google.mlkit.** { *; }
+-keepclassmembers class com.google.mlkit.** { *; }
+
+-keep class com.google.android.gms.tasks.** { *; }
+-keep interface com.google.android.gms.tasks.** { *; }
+-keepclassmembers class com.google.android.gms.tasks.** { *; }
+
+-keep class com.google.android.gms.common.** { *; }
+-keep interface com.google.android.gms.common.** { *; }
+-keepclassmembers class com.google.android.gms.common.** { *; }
+
+-keep class com.eliteprime.app.player.sync.** { *; }
+-keepclassmembers class com.eliteprime.app.player.sync.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.tasks.**
+-dontwarn com.google.android.gms.common.**
+
