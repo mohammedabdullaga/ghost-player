@@ -1,7 +1,6 @@
 package com.eliteprime.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
-import com.eliteprime.app.ui.design.AppColors
 
 val Primary = AppColors.Brand
 val PrimaryLight = AppColors.BrandStrong

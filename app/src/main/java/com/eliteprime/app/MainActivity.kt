@@ -39,7 +39,6 @@ import com.eliteprime.app.ui.tv.TvMainShell
 import com.eliteprime.app.ui.theme.ArenaLiveTheme
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.util.LocalRenderTier
-import com.eliteprime.app.util.RenderTier
 import com.eliteprime.app.util.isTelevisionDevice
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.AndroidEntryPoint
@@ -105,9 +104,7 @@ class MainActivity : AppCompatActivity() {
 
         preferenceRepository.applySavedLocale()
         
-        // Initialize render profile taking saved Lite Mode into account
-        val isLite = preferenceRepository.isLiteModeEnabled.value
-        DeviceRenderProfile.initialize(this, liteMode = isLite)
+        DeviceRenderProfile.initialize(this)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applyImmersiveMode()
@@ -118,7 +115,6 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             val isTv = isTelevisionDevice()
-            val currentLiteMode by preferenceRepository.isLiteModeEnabled.collectAsState()
 
             // Run host enforcement strictly in the background after the first frame settles
             // so cold boot enters Home immediately instead of blocking behind a splash spinner.
@@ -133,8 +129,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Resolved tier: LITE only on TV; mobile always uses device tier.
-            val renderTier = if (isTv && currentLiteMode) RenderTier.LITE else DeviceRenderProfile.getTier()
+            val renderTier = DeviceRenderProfile.getTier()
             
             CompositionLocalProvider(LocalRenderTier provides renderTier) {
                 ArenaLiveTheme {

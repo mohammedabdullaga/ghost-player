@@ -57,7 +57,6 @@ data class SettingsUiState(
     val autoAssignArabicSubtitle: Boolean = false,
     val zapAutoRevert: Boolean = false,
     val preventStandby: Boolean = true,
-    val isLiteModeEnabled: Boolean = false,
     val hideNonArContent: Boolean = true,
     val liveBufferSize: Int = 0,
     val decoderMode: String = "AUTO",
@@ -133,7 +132,6 @@ class SettingsViewModel @Inject constructor(
         preferenceRepository.autoPlayNextEpisode,
         preferenceRepository.zapAutoRevert,
         preferenceRepository.preventStandby,
-        preferenceRepository.isLiteModeEnabled,
         preferenceRepository.liveBufferSize,
         preferenceRepository.decoderMode,
         preferenceRepository.playerEngineMode,
@@ -163,17 +161,16 @@ class SettingsViewModel @Inject constructor(
             autoPlayNextEpisode = params[14] as Boolean,
             zapAutoRevert = params[15] as Boolean,
             preventStandby = params[16] as Boolean,
-            isLiteModeEnabled = params[17] as Boolean,
-            liveBufferSize = params[18] as Int,
-            decoderMode = params[19] as String,
-            playerEngineMode = params[20] as String,
-            isCheckingForUpdates = params[21] as Boolean,
-            latestVersion = params[22] as? String,
-            updateStatus = params[23] as String,
-            lastUpdateCheckTimestamp = params[24] as Long,
-            hideNonArContent = params[25] as Boolean,
-            autoSkipIntroAndNext = params[26] as Boolean,
-            autoAssignArabicSubtitle = params[27] as Boolean
+            liveBufferSize = params[17] as Int,
+            decoderMode = params[18] as String,
+            playerEngineMode = params[19] as String,
+            isCheckingForUpdates = params[20] as Boolean,
+            latestVersion = params[21] as? String,
+            updateStatus = params[22] as String,
+            lastUpdateCheckTimestamp = params[23] as Long,
+            hideNonArContent = params[24] as Boolean,
+            autoSkipIntroAndNext = params[25] as Boolean,
+            autoAssignArabicSubtitle = params[26] as Boolean
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -247,10 +244,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setPreventStandby(enabled: Boolean) {
         preferenceRepository.setPreventStandby(enabled)
-    }
-
-    fun setLiteModeEnabled(enabled: Boolean) {
-        preferenceRepository.setLiteModeEnabled(enabled)
     }
 
     fun setLiveBufferSize(sizeMs: Int) {

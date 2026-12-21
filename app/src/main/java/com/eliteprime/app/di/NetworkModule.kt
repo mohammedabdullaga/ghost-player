@@ -1,7 +1,7 @@
 package com.eliteprime.app.di
 
+import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.data.remote.EspnScoreboardApiService
-import com.eliteprime.app.data.remote.SportsApiService
 import com.eliteprime.app.data.remote.TheIntroDbApiService
 import com.eliteprime.app.data.remote.TheSportsDbApiService
 import com.eliteprime.app.data.remote.TmdbApiService
@@ -170,7 +170,7 @@ object NetworkModule {
                 chain.proceed(builder.build())
             }
             .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
             })
             .addInterceptor(RateLimitInterceptor(60))
             .build()
@@ -196,17 +196,6 @@ object NetworkModule {
             .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(XtreamApi::class.java)
-    }
-
-    @Provides
-    @Singleton
-    fun provideSportsApiService(client: OkHttpClient, gson: Gson): SportsApiService {
-        return Retrofit.Builder()
-            .baseUrl("https://cms.ghosttvs.com/")
-            .client(client)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(SportsApiService::class.java)
     }
 
     @Provides

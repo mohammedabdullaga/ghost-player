@@ -40,6 +40,7 @@ class SeriesDetailsViewModel @Inject constructor(
     private val episodeBox = boxStore.boxFor(Episode::class.java)
     private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val series = seriesBox.query().equal(Series_.id, seriesId).build().flow().map { it.firstOrNull() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 

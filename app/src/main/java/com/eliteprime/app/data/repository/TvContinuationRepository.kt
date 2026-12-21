@@ -21,6 +21,7 @@ class TvContinuationRepository @Inject constructor(
 
     suspend fun pushToLauncher(historyItems: List<PlaybackHistory>) {
         try {
+            @Suppress("DEPRECATION")
             val isAvailable = client.isServiceAvailable.await()
             if (!isAvailable) {
                 Log.w("TvContinuation", "Engage service not available")

@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -105,7 +106,9 @@ import com.eliteprime.app.ui.util.FocusRestoration
 import com.eliteprime.app.util.DeviceRenderProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.*
 import kotlin.math.roundToInt
 
@@ -205,7 +208,6 @@ fun TvLiveTvScreen(
 
     val isAnyFullscreenDialogOpen = showAudioSyncDialog || showTimeshiftWelcomeStudio || showFullscreenAudioDialog || showFullscreenSubtitleDialog
     val isAnyPopupOpen = showAddGroupDialog || selectedChannelForOptions != null || selectedCategoryForOptions != null || isAnyFullscreenDialogOpen || showCategoryManagementDialog
-    val isLiteMode = DeviceRenderProfile.isLiteMode()
     var showExitDialog by remember { mutableStateOf(false) }
 
     val focusCategory: (Long?) -> Unit = { preferredCatId ->
@@ -396,6 +398,10 @@ fun TvLiveTvScreen(
             showTimeshiftWelcomeStudio -> showTimeshiftWelcomeStudio = false
             showFullscreenAudioDialog -> showFullscreenAudioDialog = false
             showFullscreenSubtitleDialog -> showFullscreenSubtitleDialog = false
+            showCategoryManagementDialog -> {
+                showCategoryManagementDialog = false
+                viewModel.exitCategoryReorderMode()
+            }
             isFullScreen -> {
                 if (showFullscreenControls) {
                     showFullscreenControls = false
@@ -441,9 +447,13 @@ fun TvLiveTvScreen(
         TvGlassPane(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = if (isLiteMode) 0.dp else 60.dp)
                 .graphicsLayer { alpha = if (isFullScreen) 0f else 1f }
-                .focusProperties { canFocus = !isFullScreen && !isAnyPopupOpen },
+                .focusProperties {
+                    if (isFullScreen || isAnyPopupOpen) {
+                        onEnter = { cancelFocusChange() }
+                    }
+                }
+                .focusGroup(),
             backgroundColor = Color(0xFF0B0E14),
             borderColor = TvColors.GlassBorder,
             shape = RoundedCornerShape(LiveRadius.pane)
@@ -1608,7 +1618,7 @@ private fun TvCategoryItem(
     onLongClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
     val isFavorites = category.id == -1L || category.categoryName.contains("مفضل", ignoreCase = true)
 
     val containerBg = when {
@@ -1627,7 +1637,7 @@ private fun TvCategoryItem(
             .fillMaxWidth()
             .height(50.dp)
             .onFocusChanged { isFocused = it.isFocused },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.02f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.02f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = containerBg,
@@ -1749,7 +1759,7 @@ private fun TvChannelItem(
     onLongClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
 
     val containerBg = when {
         isFocused -> Color(0x2E00E5FF)
@@ -1763,7 +1773,7 @@ private fun TvChannelItem(
         modifier = modifier
             .height(58.dp)
             .onFocusChanged { isFocused = it.isFocused },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.02f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.02f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(13.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = containerBg,
@@ -2113,11 +2123,15 @@ private fun TvDialogActionItem(
     }
 }
 
+private val TvEpgTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
 @Composable
 private fun TvEpgItem(program: EPGProgram) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val time = remember(program.startTimestamp) {
-            SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(Date(program.startTimestamp))
+            Instant.ofEpochMilli(program.startTimestamp)
+                .atZone(ZoneId.systemDefault())
+                .format(TvEpgTimeFormatter)
         }
         Text(text = time, color = TvColors.Primary, fontSize = 12.sp, fontWeight = FontWeight.Black)
         Text(text = program.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

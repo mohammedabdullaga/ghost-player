@@ -791,7 +791,7 @@ private fun TvMyAreaSidebarItem(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
 
     val containerBg = when {
         isFocused -> MyAreaTvTheme.PrimaryTeal
@@ -811,7 +811,7 @@ private fun TvMyAreaSidebarItem(
             .fillMaxWidth()
             .height(50.dp)
             .onFocusChanged { isFocused = it.isFocused },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.02f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.02f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(13.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = containerBg,

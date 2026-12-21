@@ -34,7 +34,7 @@ fun TvSurfaceCard(
     onLongClick: (() -> Unit)? = null,
     shape: ClickableSurfaceShape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
     scale: ClickableSurfaceScale = ClickableSurfaceDefaults.scale(
-        focusedScale = if (DeviceRenderProfile.isLiteMode()) 1.0f else 1.02f
+        focusedScale = if (DeviceRenderProfile.isReducedTier()) 1.0f else 1.02f
     ),
     colors: ClickableSurfaceColors = ClickableSurfaceDefaults.colors(
         containerColor = Color.White.copy(alpha = 0.05f),

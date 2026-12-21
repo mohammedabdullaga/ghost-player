@@ -5,10 +5,26 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.SystemClock
 import java.net.NetworkInterface
 import java.util.Collections
 
 object VpnSecurityGuard {
+
+    // Short TTL caches prevent Binder IPC storms (11+ PackageManager calls per poster image)
+    // while keeping VPN and packet-sniffer enforcement continuously active.
+    private const val VPN_CACHE_TTL_MS = 2_000L
+    private const val SNIFFER_CACHE_TTL_MS = 15_000L
+
+    @Volatile
+    private var cachedVpnActive: Boolean = false
+    @Volatile
+    private var lastVpnCheckMs: Long = 0L
+
+    @Volatile
+    private var cachedSnifferInstalled: Boolean = false
+    @Volatile
+    private var lastSnifferCheckMs: Long = 0L
 
     // Comprehensive list of known packet sniffers and MITM inspection apps
     private val KNOWN_SNIFFER_PACKAGES = listOf(
@@ -32,6 +48,18 @@ object VpnSecurityGuard {
      * Avoids false positives from Wi-Fi Direct (p2p0), VoWiFi, or ISP WAN adapters.
      */
     fun isVpnActive(context: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (lastVpnCheckMs != 0L && (now - lastVpnCheckMs) < VPN_CACHE_TTL_MS) {
+            return cachedVpnActive
+        }
+
+        val detected = evaluateVpnActive(context)
+        cachedVpnActive = detected
+        lastVpnCheckMs = now
+        return detected
+    }
+
+    private fun evaluateVpnActive(context: Context): Boolean {
         try {
             val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             if (connectivityManager != null) {
@@ -73,6 +101,18 @@ object VpnSecurityGuard {
      * Checks if any known sniffing or traffic capture apps are installed on the device.
      */
     fun areSnifferToolsInstalled(context: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (lastSnifferCheckMs != 0L && (now - lastSnifferCheckMs) < SNIFFER_CACHE_TTL_MS) {
+            return cachedSnifferInstalled
+        }
+
+        val detected = evaluateSnifferToolsInstalled(context)
+        cachedSnifferInstalled = detected
+        lastSnifferCheckMs = now
+        return detected
+    }
+
+    private fun evaluateSnifferToolsInstalled(context: Context): Boolean {
         val pm = context.packageManager
         for (packageName in KNOWN_SNIFFER_PACKAGES) {
             try {

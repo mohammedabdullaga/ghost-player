@@ -17,21 +17,16 @@ data class PlaybackBufferPolicy(
 
 object PlaybackBufferPolicies {
     private const val DEFAULT_TARGET_BUFFER_BYTES = -1
-    private const val MPEG_TS_LIVE_TARGET_BUFFER_BYTES = 16 * 1024 * 1024 // 16MB for TS to prevent RAM pressure
     private const val LARGE_LIVE_TARGET_BUFFER_BYTES = 32 * 1024 * 1024
 
-    private const val LIVE_MIN_BUFFER_MS = 4_000 // Faster zapping for Pro mode
+    private const val LIVE_MIN_BUFFER_MS = 4_000
     private const val LIVE_MAX_BUFFER_MS = 30_000
-    private const val LITE_LIVE_MIN_BUFFER_MS = 3_000 // Ultra-fast for Lite/TV Sticks
-    private const val LITE_LIVE_MAX_BUFFER_MS = 15_000
+    private const val LIVE_PLAYBACK_BUFFER_MS = 1_000
+    private const val LIVE_REBUFFER_MS = 2_000
 
-    private const val VOD_MIN_BUFFER_MS = 15_000 // Fast startup on VOD
+    private const val VOD_MIN_BUFFER_MS = 15_000
     private const val VOD_MAX_BUFFER_MS = 45_000
-    private const val PLAYBACK_BUFFER_MS = 1_000 // Start rendering quickly
-    private const val LITE_PLAYBACK_BUFFER_MS = 700 // Even faster for Lite mode
-    private const val REBUFFER_MS = 2_500
-    private const val LITE_REBUFFER_MS = 1_500 // Lower rebuffer threshold for Lite mode
-    private const val VOD_PLAYBACK_BUFFER_MS = 2_000 // Start VOD within 2s instead of 5s
+    private const val VOD_PLAYBACK_BUFFER_MS = 2_000
     private const val VOD_REBUFFER_MS = 5_000
 
     private const val LARGE_LIVE_MIN_BUFFER_MS = 15_000
@@ -41,44 +36,33 @@ object PlaybackBufferPolicies {
 
     private const val UHD_MIN_WIDTH = 3800
     private const val UHD_MIN_HEIGHT = 2100
-    private const val HIGH_BITRATE_THRESHOLD_BPS = 12_000_000 
+    private const val HIGH_BITRATE_THRESHOLD_BPS = 12_000_000
 
     fun forPlayback(
         resolvedStreamType: ResolvedStreamType,
         observedVideoFormat: VideoFormat? = null,
-        streamInfo: StreamInfo? = null,
-        isLiteMode: Boolean = false
+        streamInfo: StreamInfo? = null
     ): PlaybackBufferPolicy {
         val qualityReason = highQualityReason(streamInfo, observedVideoFormat)
-        
+
         return when {
             resolvedStreamType.isLive && qualityReason != null -> largeLivePolicy("auto-uhd-live", qualityReason)
-            resolvedStreamType.isLive -> baselineLivePolicy(resolvedStreamType, isLiteMode)
+            resolvedStreamType.isLive -> baselineLivePolicy(resolvedStreamType)
             else -> baselineVodPolicy()
         }
     }
 
-    private fun baselineLivePolicy(resolvedStreamType: ResolvedStreamType, isLiteMode: Boolean): PlaybackBufferPolicy {
+    private fun baselineLivePolicy(resolvedStreamType: ResolvedStreamType): PlaybackBufferPolicy {
         val isMpegTs = resolvedStreamType == ResolvedStreamType.MPEG_TS_LIVE
-        
-        // Lite mode uses smaller buffers for faster channel switching on TV sticks
-        val minBuffer = when {
-            isLiteMode -> LITE_LIVE_MIN_BUFFER_MS
-            isMpegTs -> 5_000 // Fast and smooth startup for MPEG-TS live
-            else -> LIVE_MIN_BUFFER_MS
-        }
-        
-        val maxBuffer = if (isLiteMode) LITE_LIVE_MAX_BUFFER_MS else if (isMpegTs) 30_000 else LIVE_MAX_BUFFER_MS
-        val playbackBuffer = if (isLiteMode) LITE_PLAYBACK_BUFFER_MS else 1_000
-        val rebuffer = if (isLiteMode) LITE_REBUFFER_MS else 2_000
+        val minBuffer = if (isMpegTs) 5_000 else LIVE_MIN_BUFFER_MS
 
         return PlaybackBufferPolicy(
-            label = if (isLiteMode) "lite-live" else if (isMpegTs) "mpeg-ts-live" else "stable-live",
+            label = if (isMpegTs) "mpeg-ts-live" else "stable-live",
             minBufferMs = minBuffer,
-            maxBufferMs = maxBuffer,
-            playbackBufferMs = playbackBuffer,
-            rebufferMs = rebuffer,
-            targetBufferBytes = -1, // STABILITY FIX: Use C.LENGTH_UNSET (-1) to prevent size-based buffering stalls on MPEG-TS live streams
+            maxBufferMs = LIVE_MAX_BUFFER_MS,
+            playbackBufferMs = LIVE_PLAYBACK_BUFFER_MS,
+            rebufferMs = LIVE_REBUFFER_MS,
+            targetBufferBytes = DEFAULT_TARGET_BUFFER_BYTES, // C.LENGTH_UNSET (-1) prevents size-based buffering stalls on MPEG-TS live streams
             prioritizeTimeOverSizeThresholds = true
         )
     }
@@ -113,7 +97,7 @@ object PlaybackBufferPolicies {
             streamInfo?.name,
             streamInfo?.url
         ).joinToString(" ").lowercase(Locale.ROOT)
-        
+
         return when {
             "2160p" in searchable -> "metadata-2160p"
             "uhd" in searchable -> "metadata-uhd"

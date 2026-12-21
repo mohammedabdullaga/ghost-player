@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import com.eliteprime.app.player.PlayerSubtitleStyle
-import com.eliteprime.app.util.DeviceRenderProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,12 +43,6 @@ class PreferenceRepository @Inject constructor(
 
     private val _liveBufferSize = MutableStateFlow(prefs.getInt("live_buffer_size", 0)) // 0 = Auto/Default
     val liveBufferSize: StateFlow<Int> = _liveBufferSize
-
-    private val _isLiteModeEnabled = MutableStateFlow(prefs.getBoolean("lite_mode_enabled", true))
-    val isLiteModeEnabled: StateFlow<Boolean> = _isLiteModeEnabled
-
-    val isAppModeConfigured: Boolean
-        get() = prefs.contains("lite_mode_enabled")
 
     private val _decoderMode = MutableStateFlow(prefs.getString("decoder_mode", "AUTO") ?: "AUTO")
     val decoderMode: StateFlow<String> = _decoderMode
@@ -103,13 +96,6 @@ class PreferenceRepository @Inject constructor(
 
     fun setLiveCatalogPrunedV1(pruned: Boolean) {
         prefs.edit().putBoolean("live_catalog_pruned_v1", pruned).apply()
-    }
-
-    init {
-        // Force Lite Mode as default for fresh installs
-        if (!prefs.contains("lite_mode_enabled")) {
-            prefs.edit().putBoolean("lite_mode_enabled", true).apply()
-        }
     }
 
     private fun getCurrentLanguage(): String {
@@ -167,14 +153,8 @@ class PreferenceRepository @Inject constructor(
     }
 
     fun setPreventStandby(enabled: Boolean) {
-        prefs.edit().putBoolean("prevent_standby", enabled).commit()
+        prefs.edit().putBoolean("prevent_standby", enabled).apply()
         _preventStandby.value = enabled
-    }
-
-    fun setLiteModeEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("lite_mode_enabled", enabled).commit()
-        _isLiteModeEnabled.value = enabled
-        DeviceRenderProfile.setLiteMode(enabled)
     }
 
     fun setLiveBufferSize(sizeMs: Int) {
@@ -198,10 +178,10 @@ class PreferenceRepository @Inject constructor(
         prefs.edit().putLong("last_update_check_timestamp", timestamp).apply()
     }
 
-    fun getCachedGenres(type: String): String? = prefs.getString("cached_genres_\$type", null)
+    fun getCachedGenres(type: String): String? = prefs.getString("cached_genres_$type", null)
 
     fun setCachedGenres(type: String, json: String) {
-        prefs.edit().putString("cached_genres_\$type", json).apply()
+        prefs.edit().putString("cached_genres_$type", json).apply()
     }
 
     fun applySavedLocale() {

@@ -140,7 +140,6 @@ fun TvSeriesScreen(
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onSeriesBrandClick: (brandId: String) -> Unit = {},
-    onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
     onNavigateToRadar: () -> Unit = {},

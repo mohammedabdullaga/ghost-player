@@ -1,16 +1,17 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android) // ADDED: Core Kotlin plugin
+    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.objectbox)
     alias(libs.plugins.google.services)
     alias(libs.plugins.firebase.crashlytics)
     alias(libs.plugins.firebase.perf)
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.2.0"
 }
 
 val localProps = Properties().apply {
@@ -66,10 +67,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -86,6 +83,13 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.add("-Xannotation-default-target=param-property")
     }
 }
 
@@ -120,7 +124,6 @@ dependencies {
     implementation(libs.compose.tv.foundation)
     implementation(libs.compose.tv.material)
     implementation(libs.engage.tv)
-    implementation(libs.androidx.tvprovider)
     implementation(libs.androidx.documentfile)
 
     // REMOVED: ObjectBox manual dependencies. The plugin handles this for you!
@@ -149,10 +152,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.gson)
-
-    // Paging
-    implementation(libs.paging.runtime)
-    implementation(libs.paging.compose)
 
     // Image Loading
     implementation(libs.coil.compose)

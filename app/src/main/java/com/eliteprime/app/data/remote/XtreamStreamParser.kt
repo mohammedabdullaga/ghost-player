@@ -10,6 +10,7 @@ import com.eliteprime.app.data.local.entity.Series_
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
+import com.google.gson.Strictness
 import com.google.gson.TypeAdapter
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
@@ -42,7 +43,7 @@ class XtreamStreamParser @Inject constructor(
         val trace = FirebasePerformance.getInstance().newTrace("parse_live_streams")
         trace.start()
         val reader = JsonReader(InputStreamReader(BufferedInputStream(inputStream, 1024 * 256), "UTF-8"))
-        reader.setLenient(true)
+        reader.strictness = Strictness.LENIENT
         val liveBox: Box<LiveStream> = boxStore.boxFor(LiveStream::class.java)
         var count = 0
         val writeChannel = Channel<List<LiveStream>>(capacity = 50) // More headroom for writes
@@ -151,7 +152,7 @@ class XtreamStreamParser @Inject constructor(
         val trace = FirebasePerformance.getInstance().newTrace("parse_movies")
         trace.start()
         val reader = JsonReader(InputStreamReader(BufferedInputStream(inputStream, 1024 * 128), "UTF-8"))
-        reader.setLenient(true)
+        reader.strictness = Strictness.LENIENT
         val movieBox: Box<Movie> = boxStore.boxFor(Movie::class.java)
         var count = 0
         val writeChannel = Channel<List<Movie>>(capacity = 50)
@@ -292,7 +293,7 @@ class XtreamStreamParser @Inject constructor(
         val trace = FirebasePerformance.getInstance().newTrace("parse_series")
         trace.start()
         val reader = JsonReader(InputStreamReader(BufferedInputStream(inputStream, 1024 * 128), "UTF-8"))
-        reader.setLenient(true)
+        reader.strictness = Strictness.LENIENT
         val seriesBox: Box<Series> = boxStore.boxFor(Series::class.java)
         var count = 0
         val writeChannel = Channel<List<Series>>(capacity = 50)

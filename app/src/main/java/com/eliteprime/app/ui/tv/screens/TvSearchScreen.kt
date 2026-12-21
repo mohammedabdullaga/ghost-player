@@ -815,14 +815,14 @@ private fun TvSearchCharKey(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
 
     TvSurfaceCard(
         onClick = onClick,
         modifier = modifier
             .height(31.dp)
             .onFocusChanged { isFocused = it.isFocused },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.08f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.08f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = AppColors.Surface,
@@ -857,14 +857,14 @@ private fun TvSearchKeyActionBtn(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
 
     TvSurfaceCard(
         onClick = onClick,
         modifier = modifier
             .height(34.dp)
             .onFocusChanged { isFocused = it.isFocused },
-        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.05f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.05f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (isAccent) AppColors.BrandMuted else AppColors.Surface,

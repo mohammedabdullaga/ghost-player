@@ -30,6 +30,7 @@ class MovieDetailViewModel @Inject constructor(
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val movie = movieBox.query().equal(Movie_.id, movieId).build().flow().map { it.firstOrNull() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 

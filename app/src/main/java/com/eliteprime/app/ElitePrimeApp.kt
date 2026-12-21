@@ -91,12 +91,10 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
             Log.e("ElitePrimeApp", "Firebase initialization failed: ${e.message}")
         }
 
-        val isLite = preferenceRepository.isLiteModeEnabled.value
         try {
-            DeviceRenderProfile.initialize(this, liteMode = isLite)
+            DeviceRenderProfile.initialize(this)
             val crashlytics = FirebaseCrashlytics.getInstance()
             crashlytics.setCustomKey("render_tier", DeviceRenderProfile.getTier().name)
-            crashlytics.setCustomKey("lite_mode", isLite)
         } catch (e: Exception) {
             Log.e("ElitePrimeApp", "DeviceRenderProfile initialization failed", e)
             FirebaseCrashlytics.getInstance().recordException(e)

@@ -156,7 +156,6 @@ fun TvMovieScreen(
     onMovieClick: (Movie) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onVodBrandClick: (String) -> Unit = {},
-    onShowAllCategoriesClick: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
     onNavigateToRadar: () -> Unit = {},

@@ -1,14 +1,9 @@
 package com.eliteprime.app.pairing
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.wifi.WifiManager
-import android.text.format.Formatter
 import android.util.Log
 import androidx.appcompat.app.AppCompatDelegate
 import com.google.zxing.BarcodeFormat
@@ -243,17 +238,16 @@ class ProviderQrPairingManager @Inject constructor(
     private fun resolveLanIpv4Address(): String? {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val activeNetwork = connectivity?.activeNetwork
-        val capabilities = activeNetwork?.let(connectivity::getNetworkCapabilities)
-        val isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        if (isWifi) {
-            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            // Check for permission before calling getConnectionInfo to avoid SecurityException
-            if (context.checkSelfPermission(Manifest.permission.ACCESS_WIFI_STATE) == PackageManager.PERMISSION_GRANTED) {
-                val ip = wifi?.connectionInfo?.ipAddress?.takeIf { it != 0 }
-                if (ip != null) return Formatter.formatIpAddress(ip)
-            }
-        }
-        return NetworkInterface.getNetworkInterfaces().toList()
+        val activeIp = activeNetwork
+            ?.let(connectivity::getLinkProperties)
+            ?.linkAddresses
+            ?.map { it.address }
+            ?.filterIsInstance<Inet4Address>()
+            ?.firstOrNull { !it.isLoopbackAddress }
+            ?.hostAddress
+        if (!activeIp.isNullOrBlank()) return activeIp
+
+        return NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
             .asSequence()
             .filter { it.isUp && !it.isLoopback }
             .flatMap { it.inetAddresses.toList().asSequence() }

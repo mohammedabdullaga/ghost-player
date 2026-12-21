@@ -33,6 +33,7 @@ class MasterPlayerEngine @Inject constructor(
     // We use a StateFlow to track which engine is currently active (Default: ExoPlayer / Media3)
     private val _activePlayer = MutableStateFlow<PlayerEngine>(media3Engine)
     
+    @OptIn(ExperimentalCoroutinesApi::class)
     override val engineType: StateFlow<PlayerType> = _activePlayer.flatMapLatest { it.engineType }
         .stateIn(scope, SharingStarted.Eagerly, PlayerType.EXO)
 

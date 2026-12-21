@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -821,7 +822,7 @@ private fun TvPlaybackSettingsContent(
                 TvSettingToggleItem(
                     title = stringResource(R.string.settings_zap_auto_revert),
                     subtitle = stringResource(R.string.settings_zap_auto_revert_subtitle),
-                    icon = Icons.Default.Undo,
+                    icon = Icons.AutoMirrored.Filled.Undo,
                     checked = uiState.zapAutoRevert,
                     onCheckedChange = { viewModel.setZapAutoRevert(it) }
                 )
@@ -1444,9 +1445,12 @@ private fun TvAccountSettingsCard(
                         )
                     }
 
-                    val expirationDate = account.expiryDate?.let {
-                        SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(it))
-                    } ?: stringResource(R.string.generic_unknown)
+                    val unknownLabel = stringResource(R.string.generic_unknown)
+                    val expirationDate = remember(account.expiryDate, unknownLabel) {
+                        account.expiryDate?.let {
+                            SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(it))
+                        } ?: unknownLabel
+                    }
 
                     Surface(
                         color = Color.White.copy(alpha = 0.08f),

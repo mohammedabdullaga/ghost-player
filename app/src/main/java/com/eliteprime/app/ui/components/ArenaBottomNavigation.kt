@@ -499,9 +499,12 @@ fun ArenaSideMenuDialog(
                             HorizontalDivider(color = AppColors.Divider, thickness = 1.dp)
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            val expiryText = account?.expiryDate?.let {
-                                SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(it))
-                            } ?: stringResource(R.string.nav_not_specified)
+                            val notSpecifiedLabel = stringResource(R.string.nav_not_specified)
+                            val expiryText = remember(account?.expiryDate, notSpecifiedLabel) {
+                                account?.expiryDate?.let {
+                                    SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(it))
+                                } ?: notSpecifiedLabel
+                            }
                             SideInfoRow(label = stringResource(R.string.nav_expiry_date), value = expiryText)
 
                             val connectionsText = stringResource(R.string.nav_connections_format, account?.maxConnections ?: 1)

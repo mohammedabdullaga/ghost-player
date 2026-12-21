@@ -30,8 +30,6 @@ import com.eliteprime.app.ui.screens.player.PlayerScreen
 import com.eliteprime.app.ui.screens.player.PlayerViewModel
 import com.eliteprime.app.ui.screens.search.SearchResultFilter
 import com.eliteprime.app.ui.tv.screens.*
-import com.eliteprime.app.ui.tv.screens.sports.SportsScreen
-import com.eliteprime.app.util.DeviceRenderProfile
 import androidx.compose.ui.platform.LocalContext
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -61,16 +59,6 @@ fun TvAppNavigation(
     startDestination: String = "login"
 ) {
     val defaultLanding = "home"
-
-    val navigateFromHubToLeaf = { leafRoute: String ->
-        globalPlayerState.hide()
-        playerEngine.stop()
-        navController.navigate(leafRoute) {
-            popUpTo("hub") { inclusive = false; saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
 
     val stopPlayerAndNavigate = { route: String ->
         globalPlayerState.hide()
@@ -140,26 +128,6 @@ fun TvAppNavigation(
                     popUpTo("login") { inclusive = true }
                 }
             })
-        }
-
-        composable("hub") {
-            TvLiteHubScreen(
-                onNavigateToLive = { navigateFromHubToLeaf("live") },
-                onNavigateToMovies = { navigateFromHubToLeaf("movies") },
-                onNavigateToSeries = { navigateFromHubToLeaf("series") },
-                onNavigateToSports = { navigateFromHubToLeaf("sports") },
-                onNavigateToSearch = { navigateFromHubToLeaf("search") },
-                onNavigateToSettings = { navigateFromHubToLeaf("settings") }
-            )
-        }
-
-        composable("sports") {
-            SportsScreen(
-                onBack = { navController.popBackStack() },
-                onPlayChannel = { channel ->
-                    navController.navigate("player/${channel.id}/live/${Uri.encode(channel.name)}?from=sports")
-                }
-            )
         }
 
         composable("home") {
@@ -299,9 +267,6 @@ fun TvAppNavigation(
                 onVodBrandClick = { brandId ->
                     navController.navigate("brand_movies/${Uri.encode(brandId)}")
                 },
-                onShowAllCategoriesClick = {
-                    navController.navigate("all_movie_categories")
-                },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
                 onNavigateToRadar = { stopPlayerAndNavigate("radar") },
@@ -327,15 +292,6 @@ fun TvAppNavigation(
                 onPlayMovie = { movie ->
                     val safeTitle = movie.name.ifBlank { "Movie" }
                     navController.navigate("player/${movie.id}/movie/${Uri.encode(safeTitle)}")
-                }
-            )
-        }
-
-        composable("all_movie_categories") {
-            AllMovieCategoriesScreen(
-                onBack = { navController.popBackStack() },
-                onCategoryClick = { catId, catName ->
-                    navController.navigate("movie_category_detail/$catId/${Uri.encode(catName)}")
                 }
             )
         }
@@ -371,9 +327,6 @@ fun TvAppNavigation(
                 onSeriesBrandClick = { brandId ->
                     navController.navigate("brand_series/${Uri.encode(brandId)}")
                 },
-                onShowAllCategoriesClick = {
-                    navController.navigate("all_series_categories")
-                },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
                 onNavigateToRadar = { stopPlayerAndNavigate("radar") },
@@ -395,15 +348,6 @@ fun TvAppNavigation(
                 onBack = { navController.popBackStack() },
                 onSeriesClick = { series ->
                     navController.navigate("series_details/${series.id}")
-                }
-            )
-        }
-
-        composable("all_series_categories") {
-            AllSeriesCategoriesScreen(
-                onBack = { navController.popBackStack() },
-                onCategoryClick = { catId, catName ->
-                    navController.navigate("series_category_detail/$catId/${Uri.encode(catName)}")
                 }
             )
         }

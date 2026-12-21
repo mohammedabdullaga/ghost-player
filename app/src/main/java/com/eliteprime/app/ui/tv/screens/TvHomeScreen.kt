@@ -333,6 +333,7 @@ private fun Any.toHeroDetails(): TvHeroDetails? {
             )
         }
         is TrendingItem<*> -> {
+            val matched = localMatch ?: return null
             val cleaned = cleanStreamName(title)
             TvHeroDetails(
                 id = tmdbId.toLong(),
@@ -346,8 +347,8 @@ private fun Any.toHeroDetails(): TvHeroDetails? {
                 genre = genres.firstOrNull(),
                 qualityTag = "4K",
                 ratingTag = "+16",
-                type = if (localMatch is Series) "series" else "movie",
-                originalItem = localMatch ?: this
+                type = if (matched is Series) "series" else "movie",
+                originalItem = matched
             )
         }
         else -> null

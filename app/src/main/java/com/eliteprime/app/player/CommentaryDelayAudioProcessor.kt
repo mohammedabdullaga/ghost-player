@@ -205,7 +205,7 @@ class CommentaryDelayAudioProcessor(
         }
     }
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         synchronized(this) {
             if (targetDelayMs <= 0L) {
                 head = 0

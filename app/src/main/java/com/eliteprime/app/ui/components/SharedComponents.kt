@@ -60,6 +60,7 @@ import com.eliteprime.app.ui.tv.screens.extractQualityTag
 import com.eliteprime.app.ui.tv.screens.QualityBadge
 import coil3.size.Precision
 import coil3.size.Size
+import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import androidx.compose.ui.res.painterResource
@@ -379,7 +380,7 @@ fun VodPosterCard(
     onToggleFavorite: ((Movie) -> Unit)? = null
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
     var isFocused by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val favAddedMsg = stringResource(R.string.fav_added)
@@ -401,7 +402,7 @@ fun VodPosterCard(
             modifier = modifier
                 .fillMaxWidth()
                 .onFocusChanged { isFocused = it.isFocused },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.04f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.04f),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = Color.Transparent,
@@ -482,7 +483,7 @@ fun SeriesPosterCard(
     onToggleFavorite: ((Series) -> Unit)? = null
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
     var isFocused by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val favAddedMsg = stringResource(R.string.fav_added)
@@ -504,7 +505,7 @@ fun SeriesPosterCard(
             modifier = modifier
                 .fillMaxWidth()
                 .onFocusChanged { isFocused = it.isFocused },
-            scale = ClickableSurfaceDefaults.scale(focusedScale = if (isLite) 1.0f else 1.04f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.04f),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = Color.Transparent,
@@ -587,7 +588,7 @@ private fun VodPosterCardContent(
     isFocused: Boolean
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
-    val isLite = DeviceRenderProfile.isLiteMode()
+    val isReduced = DeviceRenderProfile.isReducedTier()
 
     val cleanTitle = remember(name) { resolveCardDisplayTitle(name) }
     val languageTag = remember(name) { extractLanguageTag(name) }
@@ -611,18 +612,26 @@ private fun VodPosterCardContent(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
         ) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
+            val context = LocalContext.current
+            var imageLoaded by remember(posterUrl) { mutableStateOf(false) }
+            val imageRequest = remember(posterUrl, isTv, isReduced) {
+                ImageRequest.Builder(context)
                     .data(posterUrl)
-                    .crossfade(!isLite)
+                    .crossfade(!isReduced)
                     .size(if (isTv) Size(300, 450) else Size(150, 225))
                     .precision(Precision.INEXACT)
-                    .build(),
+                    .build()
+            }
+            if (!imageLoaded) {
+                ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize())
+            }
+            AsyncImage(
+                model = imageRequest,
                 contentDescription = cleanTitle,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                onSuccess = { imageLoaded = true },
+                onError = { imageLoaded = false }
             )
 
             // 4K Ultra HD Badge / Quality Tag on top-start

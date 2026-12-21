@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.PlayerView
@@ -109,7 +110,10 @@ fun PlayerRenderView(
                     Log.e("PlayerBinding", "Error in AndroidView.onRelease", e)
                 }
             },
-            modifier = modifier.then(aspectModifier).focusable(false)
+            modifier = modifier
+                .then(aspectModifier)
+                .focusProperties { canFocus = false }
+                .focusable(false)
         )
     }
 }

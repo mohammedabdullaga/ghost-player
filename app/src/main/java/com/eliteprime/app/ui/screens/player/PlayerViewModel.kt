@@ -853,7 +853,7 @@ class PlayerViewModel @Inject constructor(
             currentState != PlaybackState.IDLE &&
             currentState != PlaybackState.ERROR
 
-        if (isAlreadyActiveLiveStream && currentStream != null) {
+        if (isAlreadyActiveLiveStream) {
             Log.i("PlayerVM", "Instant handoff: Already streaming live channel $targetStreamId, skipping re-prepare!")
             if (liveAudioInjectorManager.availableSources.value.isEmpty() && currentStream.url.isNotEmpty()) {
                 liveAudioInjectorManager.initSources(currentStream.url)

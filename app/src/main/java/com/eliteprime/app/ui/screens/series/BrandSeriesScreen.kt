@@ -57,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,7 +86,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
 import coil3.size.Size
@@ -1174,17 +1174,20 @@ private fun BrandSeriesPosterCard(
                 .border(borderWidth, borderColor, shape)
         ) {
             if (imageRequest != null) {
-                SubcomposeAsyncImage(
+                var imageLoaded by remember(item.series.cover) { mutableStateOf(false) }
+                if (!imageLoaded) {
+                    GhostAppLogoPlaceholder(
+                        modifier = Modifier.fillMaxSize(),
+                        logoScale = 0.42f
+                    )
+                }
+                AsyncImage(
                     model = imageRequest,
                     contentDescription = item.cleanTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    error = {
-                        GhostAppLogoPlaceholder(
-                            modifier = Modifier.fillMaxSize(),
-                            logoScale = 0.42f
-                        )
-                    }
+                    onSuccess = { imageLoaded = true },
+                    onError = { imageLoaded = false }
                 )
             } else {
                 GhostAppLogoPlaceholder(

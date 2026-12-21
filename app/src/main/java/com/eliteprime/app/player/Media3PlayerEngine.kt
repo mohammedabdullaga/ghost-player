@@ -296,8 +296,13 @@ class Media3PlayerEngine @Inject constructor(
                 out: ArrayList<Renderer>
             ) {
                 out.add(object : MediaCodecVideoRenderer(
-                    context, mediaCodecSelector, allowedVideoJoiningTimeMs,
-                    enableDecoderFallback, eventHandler, eventListener, 50
+                    Builder(context)
+                        .setMediaCodecSelector(mediaCodecSelector)
+                        .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                        .setEnableDecoderFallback(enableDecoderFallback)
+                        .setEventHandler(eventHandler)
+                        .setEventListener(eventListener)
+                        .setMaxDroppedFramesToNotify(50)
                 ) {
                     override fun canReuseCodec(
                         codecInfo: MediaCodecInfo, oldFormat: Format, newFormat: Format, isTunnelingEnabled: Boolean
@@ -375,7 +380,7 @@ class Media3PlayerEngine @Inject constructor(
              DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER 
              else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
-        renderersFactory.setEnableAudioTrackPlaybackParams(true)
+        renderersFactory.setEnableAudioOutputPlaybackParameters(true)
 
         val playerToRelease = exoPlayer
         exoPlayer = null
@@ -517,8 +522,7 @@ class Media3PlayerEngine @Inject constructor(
         val plan = buildPlaybackPreparationPlan(streamInfo) { _playbackState.value == PlaybackState.READY }
         activeStreamType = plan.resolvedStreamType
         
-        val isLite = preferenceRepository.isLiteModeEnabled.value
-        val bufferPolicy = PlaybackBufferPolicies.forPlayback(activeStreamType, _videoFormat.value, streamInfo, isLite)
+        val bufferPolicy = PlaybackBufferPolicies.forPlayback(activeStreamType, _videoFormat.value, streamInfo)
         val initialPosMs = if (!activeStreamType.isLive && streamInfo.startPositionMs > 1000L) streamInfo.startPositionMs else 0L
         // STABILITY FIX: Never destroy & recreate ExoPlayer when switching between Live and VOD buffer policies!
         // Tearing down ExoPlayer while PlayerView's SurfaceView is already mounted causes hardware MediaCodec
@@ -708,6 +712,10 @@ class Media3PlayerEngine @Inject constructor(
             setShutterBackgroundColor(Color.TRANSPARENT)
             setKeepContentOnPlayerReset(true)
             isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             this.resizeMode = when (resizeMode) {
                 PlayerSurfaceResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                 PlayerSurfaceResizeMode.FILL, PlayerSurfaceResizeMode.MATCH_PARENT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -1289,7 +1297,7 @@ class Media3PlayerEngine @Inject constructor(
             isRecoveringFromStall = true
             try {
                 if (exoPlayer == null) {
-                    initializePlayer(currentBufferPolicy ?: PlaybackBufferPolicies.forPlayback(activeStreamType, _videoFormat.value, info, preferenceRepository.isLiteModeEnabled.value))
+                    initializePlayer(currentBufferPolicy ?: PlaybackBufferPolicies.forPlayback(activeStreamType, _videoFormat.value, info))
                 } else {
                     exoPlayer?.stop()
                     view?.let {
@@ -1310,8 +1318,7 @@ class Media3PlayerEngine @Inject constructor(
         // STABILITY FIX: Never recreate or tear down the player mid-stream during playback.
         // Doing so drops surface buffers and causes endless black screen and buffering loops.
         val info = activeStreamInfo ?: return
-        val isLite = preferenceRepository.isLiteModeEnabled.value
-        val next = PlaybackBufferPolicies.forPlayback(activeStreamType, observed, info, isLite)
+        val next = PlaybackBufferPolicies.forPlayback(activeStreamType, observed, info)
         if (currentBufferPolicy?.label != next.label) {
             Log.i(TAG, "Buffer policy updated silently: ${currentBufferPolicy?.label} -> ${next.label}")
             currentBufferPolicy = next

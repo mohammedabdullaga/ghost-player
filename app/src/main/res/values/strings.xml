@@ -45,10 +45,6 @@
     <string name="settings_edit_account">Edit Account</string>
     <string name="settings_logout_confirm_title">Log Out</string>
     <string name="settings_logout_confirm_msg">Are you sure you want to log out and clear all local data?</string>
-    <string name="settings_lite_mode">⚡ Lite Mode (Ultra Fast)</string>
-    <string name="settings_lite_mode_desc">Optimized for low-end devices and TV sticks. Direct Live TV and VOD only, zero animations, no glass effects.</string>
-    <string name="settings_lite_mode_restart_title">Restart App?</string>
-    <string name="settings_lite_mode_restart_msg">Changing the app display mode requires restarting the app to apply the new interface. Restart now?</string>
 
     <!-- Mode Selection Prompt -->
     <string name="mode_select_title">Choose Your Experience</string>

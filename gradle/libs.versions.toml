@@ -14,7 +14,6 @@ compose-tv-foundation = "1.0.0-beta01"
 compose-tv-material = "1.0.1"
 engage = "1.6.0"
 engage-tv = "1.1.0"
-tvprovider = "1.1.0"
 documentfile = "1.0.1"
 media3 = "1.11.0"
 desugar-jdk-libs = "2.1.5"
@@ -22,7 +21,6 @@ hilt = "2.60.1"
 hilt-work = "1.2.0"
 retrofit = "2.12.0"
 okhttp = "4.12.0"
-paging = "3.5.0"
 coil = "3.4.0"
 lifecycle = "2.10.0"
 navigation = "2.9.7"
@@ -63,7 +61,6 @@ compose-tv-foundation = { group = "androidx.tv", name = "tv-foundation", version
 compose-tv-material = { group = "androidx.tv", name = "tv-material", version.ref = "compose-tv-material" }
 engage-core = { group = "com.google.android.engage", name = "engage-core", version.ref = "engage" }
 engage-tv = { group = "com.google.android.engage", name = "engage-tv", version.ref = "engage-tv" }
-androidx-tvprovider = { group = "androidx.tvprovider", name = "tvprovider", version.ref = "tvprovider" }
 
 # ObjectBox
 objectbox-android = { group = "io.objectbox", name = "objectbox-android", version.ref = "objectbox" }
@@ -93,10 +90,6 @@ retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", ver
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
-
-# Paging
-paging-runtime = { group = "androidx.paging", name = "paging-runtime", version.ref = "paging" }
-paging-compose = { group = "androidx.paging", name = "paging-compose", version.ref = "paging" }
 
 # Coil
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
@@ -135,6 +128,7 @@ ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 objectbox = { id = "io.objectbox", version.ref = "objectbox" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 google-services = { id = "com.google.gms.google-services", version.ref = "google-services" }
 firebase-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "firebase-crashlytics-plugin" }
 firebase-perf = { id = "com.google.firebase.firebase-perf", version.ref = "firebase-perf-plugin" }

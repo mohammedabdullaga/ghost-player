@@ -9,27 +9,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-fun Context.isTelevisionDevice(): Boolean {
-    val packageManager = packageManager
-    if (packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
-        return true
-    }
-    if (packageManager.hasSystemFeature("android.software.leanback_only")) {
-        return true
-    }
-    if (packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)) {
-        return true
-    }
-    if (packageManager.hasSystemFeature("amazon.hardware.fire_tv")) {
-        return true
-    }
-    val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-    if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
-        return true
-    }
+@Volatile
+private var cachedIsTelevisionDevice: Boolean? = null
 
+@Volatile
+private var cachedIsLowEndDevice: Boolean? = null
+
+fun Context.isTelevisionDevice(): Boolean {
+    cachedIsTelevisionDevice?.let { return it }
+
+    val appContext = applicationContext ?: this
+    val pm = appContext.packageManager
+    @Suppress("DEPRECATION")
+    val hasLegacyTvFeature = pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+    val uiModeManager = appContext.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    val configUiMode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
     val screenWidthDp = resources.configuration.screenWidthDp
-    return !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) && screenWidthDp >= 900
+        .takeIf { it > 0 }
+        ?: appContext.resources.configuration.screenWidthDp
+
+    val resolved = when {
+        pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) -> true
+        pm.hasSystemFeature("android.software.leanback_only") -> true
+        hasLegacyTvFeature -> true
+        pm.hasSystemFeature("amazon.hardware.fire_tv") -> true
+        uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION -> true
+        configUiMode == Configuration.UI_MODE_TYPE_TELEVISION -> true
+        else -> !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) && screenWidthDp >= 900
+    }
+    if (resolved || screenWidthDp > 0) {
+        cachedIsTelevisionDevice = resolved
+    }
+    return resolved
 }
 
 @Composable
@@ -39,15 +50,20 @@ fun rememberIsTelevisionDevice(): Boolean {
 }
 
 fun Context.isLowEndDevice(): Boolean {
-    val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    if (activityManager?.isLowRamDevice == true) return true
-    val memInfo = ActivityManager.MemoryInfo()
-    activityManager?.getMemoryInfo(memInfo)
-    val totalRamGb = memInfo.totalMem.toDouble() / (1024 * 1024 * 1024)
-    if (totalRamGb < 2.5) return true
-    val cores = Runtime.getRuntime().availableProcessors()
-    if (cores <= 4) return true
-    return false
+    cachedIsLowEndDevice?.let { return it }
+
+    val appContext = applicationContext ?: this
+    val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val resolved = if (activityManager?.isLowRamDevice == true) {
+        true
+    } else {
+        val memInfo = ActivityManager.MemoryInfo()
+        activityManager?.getMemoryInfo(memInfo)
+        val totalRamGb = memInfo.totalMem.toDouble() / (1024 * 1024 * 1024)
+        totalRamGb < 2.5 || Runtime.getRuntime().availableProcessors() <= 4
+    }
+    cachedIsLowEndDevice = resolved
+    return resolved
 }
 
 @Composable

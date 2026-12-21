@@ -54,8 +54,8 @@ fun GlobalPlayerHost(
     val targetTranslationY = if (isFullScreen || isHidden || previewBounds == null) 0f 
                             else previewBounds!!.top
 
-    val isLite = LocalRenderTier.current == RenderTier.LITE
-    val animationSpec = if (isLite) snap<Float>() else tween(250)
+    val isReduced = LocalRenderTier.current == RenderTier.REDUCED
+    val animationSpec = if (isReduced) snap<Float>() else tween(250)
 
     val animScaleX by animateFloatAsState(targetScaleX, animationSpec, label = "playerScaleX")
     val animScaleY by animateFloatAsState(targetScaleY, animationSpec, label = "playerScaleY")

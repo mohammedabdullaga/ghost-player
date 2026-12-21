@@ -59,7 +59,6 @@ import com.eliteprime.app.ui.screens.details.MovieDetailViewModel
 import com.eliteprime.app.ui.screens.details.SeriesDetailsScreen
 import com.eliteprime.app.ui.screens.details.SeriesDetailsViewModel
 import com.eliteprime.app.ui.screens.downloads.DownloadsScreen
-import com.eliteprime.app.ui.screens.favorites.FavoritesScreen
 import com.eliteprime.app.ui.screens.myarea.MyAreaScreen
 import com.eliteprime.app.ui.screens.myarea.MyAreaTab
 import com.eliteprime.app.ui.screens.radar.RadarScreen
@@ -68,9 +67,7 @@ import com.eliteprime.app.ui.screens.downloads.DownloadViewModel
 import com.eliteprime.app.domain.model.DownloadContentType
 import com.eliteprime.app.ui.screens.dashboard.ContinueWatchingGridScreen
 import com.eliteprime.app.ui.screens.trending.TrendingScreen
-import com.eliteprime.app.ui.tv.screens.TvLiteHubScreen
 import com.eliteprime.app.data.repository.PreferenceRepository
-import com.eliteprime.app.util.DeviceRenderProfile
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -96,19 +93,8 @@ fun AppNavigation(
     modifier: Modifier = Modifier,
     startDestination: String = "login"
 ) {
-    val isLite = DeviceRenderProfile.isLiteMode()
     val isTv = LocalContext.current.isTelevisionDevice()
-    val defaultLanding = if (isLite && isTv) "hub" else "home"
-
-    val navigateFromHubToLeaf = { leafRoute: String ->
-        FirebaseCrashlytics.getInstance().log("Nav: Hub -> $leafRoute")
-        globalPlayerState.hide()
-        playerEngine.stop()
-        navController.navigate(leafRoute) {
-            popUpTo("hub") { inclusive = false }
-            launchSingleTop = true
-        }
-    }
+    val defaultLanding = "home"
 
     val stopPlayerAndNavigate = { route: String ->
         FirebaseCrashlytics.getInstance().log("Nav: StopPlayer -> $route")
@@ -178,7 +164,7 @@ fun AppNavigation(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val isPlayerRoute = currentRoute?.startsWith("player/") == true
-    val showMobileShell = isPortrait && currentRoute != null && currentRoute != "login" && currentRoute != "hub" && !isPlayerRoute
+    val showMobileShell = isPortrait && currentRoute != null && currentRoute != "login" && !isPlayerRoute
 
     // The video is drawn by GlobalPlayerHost which sits BEHIND this navigation layer (see MainShell).
     // The Scaffold must be transparent whenever the global player is visible, otherwise its
@@ -193,15 +179,6 @@ fun AppNavigation(
                     popUpTo("login") { inclusive = true }
                 }
             })
-        }
-        composable("hub") {
-            TvLiteHubScreen(
-                onNavigateToLive = { navigateFromHubToLeaf("live") },
-                onNavigateToMovies = { navigateFromHubToLeaf("movies") },
-                onNavigateToSeries = { navigateFromHubToLeaf("series") },
-                onNavigateToSearch = { navigateFromHubToLeaf("search") },
-                onNavigateToSettings = { navigateFromHubToLeaf("settings") }
-            )
         }
         composable("home") {
             HomeScreen(
