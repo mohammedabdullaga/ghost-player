@@ -102,7 +102,7 @@ private val MobilePrimaryDestinations = listOf(
  * Moves utility actions (Search, Sync, Orientation, Settings) into a clean rail footer.
  */
 @Composable
-fun GhostMobileRailScaffold(
+fun MeemMobileRailScaffold(
     activeTab: MobileNavTab?,
     onTabSelected: (MobileNavTab) -> Unit,
     onNavigateToSearch: () -> Unit,
@@ -214,7 +214,7 @@ fun GhostMobileRailScaffold(
                     horizontalArrangement = if (isExpanded) Arrangement.SpaceBetween else Arrangement.Center
                 ) {
                     if (isExpanded) {
-                        ArenaLiveLogo(modifier = Modifier.height(22.dp))
+                        MeemLogo(modifier = Modifier.height(22.dp))
                     }
                     Surface(
                         onClick = { isExpanded = !isExpanded },
@@ -411,7 +411,7 @@ fun MobileTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            ArenaLiveLogo(modifier = Modifier.height(24.dp))
+            MeemLogo(modifier = Modifier.height(24.dp))
 
             val configuration = LocalConfiguration.current
             val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT

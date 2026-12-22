@@ -1109,8 +1109,8 @@ private fun MyAreaFavoriteMediaCard(
                     contentDescription = title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                    error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                    loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                    error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
                 // Gradient Scrim
@@ -1252,11 +1252,11 @@ private fun MyAreaFavoriteChannelCard(
                             contentDescription = channel.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().padding(4.dp),
-                            loading = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) },
-                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) }
+                            loading = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) },
+                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) }
                         )
                     } else {
-                        GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f)
+                        MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f)
                     }
                 }
 
@@ -1437,8 +1437,8 @@ private fun MyAreaContinueWatchingCard(
                         .fillMaxSize()
                         .alpha(0.88f),
                     contentScale = ContentScale.Crop,
-                    loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                    error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                    loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                    error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
                 // Scrim overlay

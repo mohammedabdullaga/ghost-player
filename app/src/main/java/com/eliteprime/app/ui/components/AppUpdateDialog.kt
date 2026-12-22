@@ -86,7 +86,7 @@ fun AppUpdateDialog(
                 .wrapContentHeight(),
             shape = RoundedCornerShape(28.dp),
             color = Color(0xFF141720),
-            border = BorderStroke(1.2.dp, AppColors.ArenaOrange.copy(alpha = 0.3f)),
+            border = BorderStroke(1.2.dp, AppColors.MeemAccent.copy(alpha = 0.3f)),
             tonalElevation = 24.dp
         ) {
             Column(
@@ -102,14 +102,14 @@ fun AppUpdateDialog(
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .background(AppColors.ArenaOrange.copy(alpha = 0.15f), CircleShape)
-                            .border(1.dp, AppColors.ArenaOrange.copy(alpha = 0.35f), CircleShape),
+                            .background(AppColors.MeemAccent.copy(alpha = 0.15f), CircleShape)
+                            .border(1.dp, AppColors.MeemAccent.copy(alpha = 0.35f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.SystemUpdate,
                             contentDescription = null,
-                            tint = AppColors.ArenaOrange,
+                            tint = AppColors.MeemAccent,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -148,7 +148,7 @@ fun AppUpdateDialog(
                             ) {
                                 Text(
                                     text = stringResource(R.string.update_whats_new),
-                                    color = AppColors.ArenaOrange,
+                                    color = AppColors.MeemAccent,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -190,7 +190,7 @@ fun AppUpdateDialog(
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.ArenaOrange,
+                                    containerColor = AppColors.MeemAccent,
                                     contentColor = Color.Black
                                 ),
                                 modifier = Modifier
@@ -221,7 +221,7 @@ fun AppUpdateDialog(
                             LinearProgressIndicator(
                                 progress = { state.progress },
                                 modifier = Modifier.fillMaxWidth().height(8.dp),
-                                color = AppColors.ArenaOrange,
+                                color = AppColors.MeemAccent,
                                 trackColor = Color.White.copy(alpha = 0.1f)
                             )
 
@@ -241,7 +241,7 @@ fun AppUpdateDialog(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CircularProgressIndicator(color = AppColors.ArenaOrange, modifier = Modifier.size(34.dp))
+                            CircularProgressIndicator(color = AppColors.MeemAccent, modifier = Modifier.size(34.dp))
                             Text(
                                 text = stringResource(R.string.update_verifying_pkg),
                                 color = Color.White.copy(alpha = 0.8f),
@@ -262,10 +262,10 @@ fun AppUpdateDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Default.Security, contentDescription = null, tint = AppColors.ArenaOrange, modifier = Modifier.size(24.dp))
+                                Icon(Icons.Default.Security, contentDescription = null, tint = AppColors.MeemAccent, modifier = Modifier.size(24.dp))
                                 Text(
                                     text = stringResource(R.string.update_install_perm_title),
-                                    color = AppColors.ArenaOrange,
+                                    color = AppColors.MeemAccent,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -283,7 +283,7 @@ fun AppUpdateDialog(
                                 onClick = { appUpdateManager.requestInstallPermission() },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.ArenaOrange,
+                                    containerColor = AppColors.MeemAccent,
                                     contentColor = Color.Black
                                 ),
                                 modifier = Modifier
@@ -313,7 +313,7 @@ fun AppUpdateDialog(
                                 onClick = { appUpdateManager.proceedToInstall(state.apkFile) },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.ArenaOrange,
+                                    containerColor = AppColors.MeemAccent,
                                     contentColor = Color.Black
                                 ),
                                 modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -358,7 +358,7 @@ fun AppUpdateDialog(
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.ArenaOrange,
+                                    containerColor = AppColors.MeemAccent,
                                     contentColor = Color.Black
                                 ),
                                 modifier = Modifier.fillMaxWidth().height(46.dp)

@@ -32,7 +32,7 @@ import okhttp3.OkHttpClient
 import javax.inject.Inject
 
 @HiltAndroidApp
-class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
+class MeemApp : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var preferenceRepository: PreferenceRepository
     @Inject lateinit var networkManager: NetworkManager
     @Inject lateinit var configRepository: ConfigRepository
@@ -74,21 +74,21 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
             crashlytics.setCrashlyticsCollectionEnabled(true)
             val isTv = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
             crashlytics.setCustomKey("is_tv", isTv)
-            Log.i("ElitePrimeApp", "Firebase initialized successfully")
+            Log.i("MeemApp", "Firebase initialized successfully")
 
             // Silent Anonymous Auth for Firestore trending_media increment rules
             val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
             if (auth.currentUser == null) {
                 auth.signInAnonymously()
                     .addOnSuccessListener {
-                        Log.i("ElitePrimeApp", "Firebase Anonymous Auth signed in: ${it.user?.uid}")
+                        Log.i("MeemApp", "Firebase Anonymous Auth signed in: ${it.user?.uid}")
                     }
                     .addOnFailureListener { e ->
-                        Log.w("ElitePrimeApp", "Firebase Anonymous Auth failed: ${e.message}")
+                        Log.w("MeemApp", "Firebase Anonymous Auth failed: ${e.message}")
                     }
             }
         } catch (e: Exception) {
-            Log.e("ElitePrimeApp", "Firebase initialization failed: ${e.message}")
+            Log.e("MeemApp", "Firebase initialization failed: ${e.message}")
         }
 
         try {
@@ -96,18 +96,18 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
             val crashlytics = FirebaseCrashlytics.getInstance()
             crashlytics.setCustomKey("render_tier", DeviceRenderProfile.getTier().name)
         } catch (e: Exception) {
-            Log.e("ElitePrimeApp", "DeviceRenderProfile initialization failed", e)
+            Log.e("MeemApp", "DeviceRenderProfile initialization failed", e)
             FirebaseCrashlytics.getInstance().recordException(e)
         }
         preferenceRepository.applySavedLocale()
 
-        Log.i("ElitePrimeApp", "Initializing Network and Config...")
+        Log.i("MeemApp", "Initializing Network and Config...")
         // Explicitly trigger remote config refresh on app start
         configRepository.refreshRemoteConfig()
         
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
-                Log.d("ElitePrimeApp", "Activity Resumed: ${activity.localClassName}, refreshing remote config")
+                Log.d("MeemApp", "Activity Resumed: ${activity.localClassName}, refreshing remote config")
                 configRepository.refreshRemoteConfig()
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
@@ -125,11 +125,11 @@ class ElitePrimeApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             runCatching {
                 // Pre-open Coil DiskLruCache journal in background to avoid 1.8s lock contention on first draw
-                SingletonImageLoader.get(this@ElitePrimeApp).diskCache?.openSnapshot("__prewarm__")?.close()
+                SingletonImageLoader.get(this@MeemApp).diskCache?.openSnapshot("__prewarm__")?.close()
             }
             configRepository.fetchConfig()
-            CatalogSyncWorker.schedulePeriodicSync(this@ElitePrimeApp)
-            VodSyncWorker.scheduleSilentSync(this@ElitePrimeApp)
+            CatalogSyncWorker.schedulePeriodicSync(this@MeemApp)
+            VodSyncWorker.scheduleSilentSync(this@MeemApp)
         }
     }
 }

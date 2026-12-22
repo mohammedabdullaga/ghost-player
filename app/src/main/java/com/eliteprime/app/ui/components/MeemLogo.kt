@@ -22,7 +22,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.ui.theme.AppColors
 
 @Composable
-fun ArenaLiveLogo(
+fun MeemLogo(
     modifier: Modifier = Modifier,
     textSize: TextUnit = 20.sp,
     useImage: Boolean = true
@@ -33,7 +33,7 @@ fun ArenaLiveLogo(
             val imageHeight = (textSize.value * 1.5).dp
             Image(
                 painter = painterResource(id = R.drawable.app_logo),
-                contentDescription = "GHOST TV",
+                contentDescription = "MeeM IPTV",
                 modifier = modifier.height(imageHeight),
                 contentScale = ContentScale.Fit
             )
@@ -43,15 +43,15 @@ fun ArenaLiveLogo(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "GHOST",
+                    text = "MeeM",
                     fontSize = textSize,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = " TV",
+                    text = " IPTV",
                     fontSize = textSize,
-                    color = AppColors.ArenaOrange,
+                    color = AppColors.MeemAccent,
                     fontWeight = FontWeight.Bold
                 )
             }

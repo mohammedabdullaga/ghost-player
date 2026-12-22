@@ -19,7 +19,7 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 @Composable
-fun ArenaLiveTheme(
+fun MeemTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {

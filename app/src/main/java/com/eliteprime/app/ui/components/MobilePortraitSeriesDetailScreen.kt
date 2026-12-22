@@ -239,10 +239,10 @@ fun MobilePortraitSeriesDetailScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
                                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                                         )
                                     } else {
-                                        GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                        MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                                     }
                                 }
                             }
@@ -454,7 +454,7 @@ fun MobilePortraitSeriesDetailScreen(
         // 4. SEASON SELECTOR & EPISODES SECTION
         if (seasons.isNotEmpty()) {
             item {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.detail_seasons_episodes),
                     horizontalPadding = 16.dp,
                     badge = selectedSeason?.let { stringResource(R.string.detail_episodes_count, it.episodes.size) }
@@ -513,7 +513,7 @@ fun MobilePortraitSeriesDetailScreen(
                     val localPath = downloadItem?.outputUri ?: downloadItem?.outputDisplayPath
 
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        GhostMobileEpisodeRowCard(
+                        MeemMobileEpisodeRowCard(
                             episode = episode,
                             fallbackImage = posterUrl,
                             isResumeEpisode = resumeEpisode?.id == episode.id,
@@ -540,7 +540,7 @@ fun MobilePortraitSeriesDetailScreen(
         // 5. SIMILAR CONTENT SHELF (More Like This)
         if (relatedSeries.isNotEmpty()) {
             item {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.detail_more_like_this),
                     horizontalPadding = 16.dp,
                     badge = "${relatedSeries.size}"
@@ -566,7 +566,7 @@ fun MobilePortraitSeriesDetailScreen(
 }
 
 @Composable
-internal fun GhostMobileEpisodeRowCard(
+internal fun MeemMobileEpisodeRowCard(
     episode: Episode,
     fallbackImage: String?,
     isResumeEpisode: Boolean,
@@ -617,10 +617,10 @@ internal fun GhostMobileEpisodeRowCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                         loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
                 }
 
                 Box(

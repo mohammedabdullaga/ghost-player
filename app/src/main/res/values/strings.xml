@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">GHOST TV</string>
+    <string name="app_name">MeeM IPTV</string>
     <string name="startup_updating_title">Updating the app...</string>
     <string name="startup_updating_subtitle">Connecting to secure servers and preparing streams</string>
 

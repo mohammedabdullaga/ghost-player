@@ -57,7 +57,7 @@ import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import com.eliteprime.app.R
-import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.MeemLogo
 import com.eliteprime.app.ui.theme.AppColors
 
 enum class TvNavTab {
@@ -94,7 +94,7 @@ private val PrimaryRailDestinations = listOf(
  * - Uses LazyColumn so all 9 navigation & utility entries scroll smoothly on any TV screen height.
  */
 @Composable
-fun GhostTvRailScaffold(
+fun MeemTvRailScaffold(
     activeTab: TvNavTab,
     onTabSelected: (TvNavTab) -> Unit,
     onNavigateToSettings: () -> Unit,
@@ -194,7 +194,7 @@ fun GhostTvRailScaffold(
                     contentAlignment = if (railHasFocus) Alignment.CenterStart else Alignment.Center
                 ) {
                     if (railHasFocus) {
-                        ArenaLiveLogo(modifier = Modifier.height(22.dp))
+                        MeemLogo(modifier = Modifier.height(22.dp))
                     } else {
                         Box(
                             modifier = Modifier
@@ -204,7 +204,7 @@ fun GhostTvRailScaffold(
                                 .border(1.dp, AppColors.Brand.copy(alpha = 0.45f), RoundedCornerShape(11.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            ArenaLiveLogo(modifier = Modifier.height(17.dp))
+                            MeemLogo(modifier = Modifier.height(17.dp))
                         }
                     }
                 }
@@ -226,7 +226,7 @@ fun GhostTvRailScaffold(
                         key = { it.tab.name }
                     ) { dest ->
                         val isSelected = activeTab == dest.tab
-                        GhostTvRailItem(
+                        MeemTvRailItem(
                             label = stringResource(dest.labelRes),
                             icon = dest.icon,
                             isSelected = isSelected,
@@ -247,7 +247,7 @@ fun GhostTvRailScaffold(
                     }
 
                     item(key = "rail_search") {
-                        GhostTvRailItem(
+                        MeemTvRailItem(
                             label = stringResource(R.string.nav_search),
                             icon = Icons.Default.Search,
                             isSelected = activeTab == TvNavTab.SEARCH,
@@ -259,7 +259,7 @@ fun GhostTvRailScaffold(
                     }
 
                     item(key = "rail_settings") {
-                        GhostTvRailItem(
+                        MeemTvRailItem(
                             label = stringResource(R.string.nav_settings),
                             icon = Icons.Default.Settings,
                             isSelected = false,
@@ -275,7 +275,7 @@ fun GhostTvRailScaffold(
 }
 
 @Composable
-private fun GhostTvRailItem(
+private fun MeemTvRailItem(
     label: String,
     icon: ImageVector,
     isSelected: Boolean,
@@ -382,7 +382,7 @@ private fun GhostTvRailItem(
  * Refactored to unified rounded glass pills without neon underlines.
  */
 @Composable
-fun ArenaTopBar(
+fun MeemTopBar(
     activeTab: TvNavTab,
     isScrolled: Boolean,
     onTabSelected: (TvNavTab) -> Unit,
@@ -406,7 +406,7 @@ fun ArenaTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            ArenaLiveLogo(modifier = Modifier.height(28.dp))
+            MeemLogo(modifier = Modifier.height(28.dp))
 
             Row(
                 modifier = Modifier.focusGroup(),
@@ -427,12 +427,12 @@ fun ArenaTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ArenaTopBarIconButton(
+                MeemTopBarIconButton(
                     icon = Icons.Default.Search,
                     contentDescription = stringResource(R.string.nav_search),
                     onClick = { onTabSelected(TvNavTab.SEARCH) }
                 )
-                ArenaTopBarIconButton(
+                MeemTopBarIconButton(
                     icon = Icons.Default.Settings,
                     contentDescription = stringResource(R.string.nav_settings),
                     onClick = onNavigateToSettings
@@ -492,7 +492,7 @@ fun TvNavTabItem(
 }
 
 @Composable
-fun ArenaTopBarIconButton(
+fun MeemTopBarIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit

@@ -343,7 +343,7 @@ private fun MobileHomeScreenContent(
 
     val isSyncing by viewModel.isSyncing.collectAsState()
 
-    GhostMobileRailScaffold(
+    MeemMobileRailScaffold(
         activeTab = MobileNavTab.HOME,
         onTabSelected = { tab ->
             when (tab) {
@@ -381,12 +381,12 @@ private fun MobileHomeScreenContent(
         // 1. SCROLLABLE ASYMMETRIC SPLIT EDITORIAL HERO CAROUSEL
         if (eligibleHeroItems.isNotEmpty()) {
             item(key = "home_hero_carousel") {
-                GhostPortraitHeroCarousel(
+                MeemPortraitHeroCarousel(
                     items = eligibleHeroItems,
                     horizontalPadding = 16.dp,
                     key = { "${it.type}_${it.id}_${it.cleanTitle}" }
                 ) { hero ->
-                    GhostEditorialHeroStage(
+                    MeemEditorialHeroStage(
                         title = hero.cleanTitle,
                         overview = hero.overview,
                         posterUrl = hero.posterUrl,
@@ -500,7 +500,7 @@ private fun MobileHomeScreenContent(
                                 else -> false
                             }
 
-                            GhostMobileEditorialLandscapeCard(
+                            MeemMobileEditorialLandscapeCard(
                                 rawTitle = title,
                                 artworkUrl = artworkUrl,
                                 rating = rating,
@@ -765,10 +765,10 @@ fun MobilePosterCardWithTag(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                         loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                 }
             }
 
@@ -970,10 +970,10 @@ private fun MobileContinueWatchingCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
             }
 
             LinearProgressIndicator(

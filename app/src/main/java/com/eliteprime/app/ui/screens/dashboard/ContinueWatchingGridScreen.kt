@@ -684,8 +684,8 @@ private fun ContinueWatchingCardContent(
                 .fillMaxSize()
                 .alpha(0.85f),
             contentScale = ContentScale.Crop,
-            loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-            error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+            loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+            error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
         )
 
         // Scrim overlay

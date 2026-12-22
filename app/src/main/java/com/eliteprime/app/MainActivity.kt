@@ -36,7 +36,7 @@ import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.MainShell
 import com.eliteprime.app.ui.tv.TvMainShell
-import com.eliteprime.app.ui.theme.ArenaLiveTheme
+import com.eliteprime.app.ui.theme.MeemTheme
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.util.LocalRenderTier
 import com.eliteprime.app.util.isTelevisionDevice
@@ -132,7 +132,7 @@ class MainActivity : AppCompatActivity() {
             val renderTier = DeviceRenderProfile.getTier()
             
             CompositionLocalProvider(LocalRenderTier provides renderTier) {
-                ArenaLiveTheme {
+                MeemTheme {
                     if (isTv) {
                         TvMainShell(
                             playerEngine = playerEngine,

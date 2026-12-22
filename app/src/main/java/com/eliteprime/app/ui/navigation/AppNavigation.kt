@@ -30,8 +30,8 @@ import androidx.navigation.navArgument
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
-import com.eliteprime.app.ui.components.ArenaCleanMobileTopBar
-import com.eliteprime.app.ui.components.ArenaMobileBottomBar
+import com.eliteprime.app.ui.components.MeemCleanMobileTopBar
+import com.eliteprime.app.ui.components.MeemMobileBottomBar
 import com.eliteprime.app.ui.components.edgeSwipeToBack
 import com.eliteprime.app.ui.screens.brands.BrandCatalogScreen
 import com.eliteprime.app.ui.screens.home.HomeScreen
@@ -669,7 +669,7 @@ fun AppNavigation(
         containerColor = if (isGlobalPlayerVisible) Color.Transparent else Color(0xFF0B0E14),
         topBar = {
             if (showMobileShell && !hideTopBar) {
-                ArenaCleanMobileTopBar(
+                MeemCleanMobileTopBar(
                     onBack = if (!isHomeRoute) {
                         {
                             if (!navController.popBackStack()) {
@@ -683,7 +683,7 @@ fun AppNavigation(
         },
         bottomBar = {
             if (showMobileShell) {
-                ArenaMobileBottomBar(
+                MeemMobileBottomBar(
                     currentTab = currentRoute ?: "home",
                     onTabSelected = { route ->
                         if (currentRoute != route) {

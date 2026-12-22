@@ -59,8 +59,8 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.Series
-import com.eliteprime.app.ui.components.ArenaLiveThumbnailPlaceholder
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemThumbnailPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
 import com.eliteprime.app.ui.screens.search.SearchResultFilter
@@ -490,25 +490,25 @@ fun TvSearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = if (query.isNotBlank()) "${stringResource(R.string.live_scope_all)} ($totalResultsCount)" else stringResource(R.string.live_scope_all),
                                 selected = selectedFilter == SearchResultFilter.ALL,
                                 icon = Icons.Default.Apps,
                                 onClick = { viewModel.setFilter(SearchResultFilter.ALL) }
                             )
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = if (query.isNotBlank()) "${stringResource(R.string.nav_movies)} (${uiState.movies.size})" else stringResource(R.string.nav_movies),
                                 selected = selectedFilter == SearchResultFilter.MOVIES,
                                 icon = Icons.Default.Movie,
                                 onClick = { viewModel.setFilter(SearchResultFilter.MOVIES) }
                             )
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = if (query.isNotBlank()) "${stringResource(R.string.nav_series)} (${uiState.series.size})" else stringResource(R.string.nav_series),
                                 selected = selectedFilter == SearchResultFilter.SERIES,
                                 icon = Icons.Default.VideoLibrary,
                                 onClick = { viewModel.setFilter(SearchResultFilter.SERIES) }
                             )
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = if (query.isNotBlank()) "${stringResource(R.string.nav_live_short)} (${uiState.channels.size})" else stringResource(R.string.nav_live_short),
                                 selected = selectedFilter == SearchResultFilter.LIVE_TV,
                                 icon = Icons.Default.LiveTv,
@@ -561,7 +561,7 @@ fun TvSearchScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             items(recentQueries, key = { "tv_rec_$it" }) { term ->
-                                                GhostTvPillChip(
+                                                MeemTvPillChip(
                                                     label = term,
                                                     selected = false,
                                                     icon = Icons.Default.History,
@@ -1094,11 +1094,11 @@ private fun TvSearchVodPosterCard(
                         contentDescription = displayTitle,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize()) }
+                        loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize()) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize())
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize())
                 }
             }
 
@@ -1208,10 +1208,10 @@ private fun TvSearchLiveChannelCard(
                                 .fillMaxSize()
                                 .padding(4.dp),
                             contentScale = ContentScale.Fit,
-                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.72f) }
+                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.72f) }
                         )
                     } else {
-                        GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.72f)
+                        MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.72f)
                     }
                 }
 

@@ -67,13 +67,13 @@ import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.data.model.VodBrandRegistry
-import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.MeemLogo
 import com.eliteprime.app.ui.components.BrowseMoviesByBrandShelf
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
-import com.eliteprime.app.ui.components.GhostCategoryBrowserTriggerBar
-import com.eliteprime.app.ui.components.GhostEditorialHeroStage
-import com.eliteprime.app.ui.components.GhostTvCategoryBrowserDialog
-import com.eliteprime.app.ui.components.GhostTvEditorialLandscapeCard
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemCategoryBrowserTriggerBar
+import com.eliteprime.app.ui.components.MeemEditorialHeroStage
+import com.eliteprime.app.ui.components.MeemTvCategoryBrowserDialog
+import com.eliteprime.app.ui.components.MeemTvEditorialLandscapeCard
 import com.eliteprime.app.util.HeroLanguagePrioritizer
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
@@ -85,8 +85,8 @@ import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.screens.movies.MovieCategoryRow
 import com.eliteprime.app.ui.screens.movies.MovieViewModel
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.ArenaTopBar
-import com.eliteprime.app.ui.tv.core.GhostTvRailScaffold
+import com.eliteprime.app.ui.tv.core.MeemTopBar
+import com.eliteprime.app.ui.tv.core.MeemTvRailScaffold
 import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
 import com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton
 import com.eliteprime.app.ui.tv.core.TvNavTab
@@ -341,7 +341,7 @@ fun TvMovieScreen(
 
     val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
 
-    GhostTvRailScaffold(
+    MeemTvRailScaffold(
         activeTab = TvNavTab.MOVIES,
         topBarFocusRequester = topBarFocusRequester,
         onTabSelected = { tab ->
@@ -367,7 +367,7 @@ fun TvMovieScreen(
             // ITEM 1: ASYMMETRIC SPLIT EDITORIAL HERO STAGE
             item {
                 currentFeaturedItem?.let { hero ->
-                    GhostEditorialHeroStage(
+                    MeemEditorialHeroStage(
                         title = hero.cleanTitle,
                         overview = hero.overview,
                         posterUrl = hero.posterUrl,
@@ -402,7 +402,7 @@ fun TvMovieScreen(
             // ITEM 2: MODAL CATEGORY BROWSER TRIGGER (Replaces flat horizontal category strip)
             if (movieCategories.isNotEmpty()) {
                 item {
-                    GhostCategoryBrowserTriggerBar(
+                    MeemCategoryBrowserTriggerBar(
                         title = stringResource(R.string.home_movie_categories),
                         categoriesCount = movieCategories.size,
                         onOpenBrowser = { showCategoriesPopup = true },
@@ -439,7 +439,7 @@ fun TvMovieScreen(
                         ) {
                             itemsIndexed(trendingMovies, key = { _, entry -> "tv_trend_movie_${entry.media.id}" }) { _, entry ->
                                 val movie = entry.media
-                                GhostTvEditorialLandscapeCard(
+                                MeemTvEditorialLandscapeCard(
                                     rawTitle = movie.name,
                                     artworkUrl = movie.streamIcon?.takeIf { it.isNotBlank() } ?: movie.backdropUrl,
                                     rating = movie.rating,
@@ -547,7 +547,7 @@ fun TvMovieScreen(
 
         // 2-COLUMN GLASS MODAL CATEGORY BROWSER DIALOG
         if (showCategoriesPopup) {
-            GhostTvCategoryBrowserDialog(
+            MeemTvCategoryBrowserDialog(
                 title = stringResource(R.string.home_all_movie_categories),
                 categories = movieCategories,
                 countProvider = { catId ->
@@ -1205,10 +1205,10 @@ private fun MoviePosterCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
             }
         }
 
@@ -1502,10 +1502,10 @@ private fun MovieContinueWatchingCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
             }
 
             LinearProgressIndicator(

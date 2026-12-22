@@ -1432,7 +1432,7 @@ private fun TvAccountSettingsCard(
                 Column(verticalArrangement = Arrangement.spacedBy(STSpacing.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
                         Text(
-                            text = account.name.ifBlank { "GHOST TV" },
+                            text = account.name.ifBlank { "MeeM IPTV" },
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black
@@ -1659,8 +1659,8 @@ private fun TvAboutSettingsContent(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
                 ) {
                     Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TvAboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "GHOST TV")
-                        TvAboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "GHOST TV Dev Team")
+                        TvAboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "MeeM IPTV")
+                        TvAboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "MeeM IPTV Dev Team")
                         TvAboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     }
                 }

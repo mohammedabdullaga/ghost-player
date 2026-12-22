@@ -158,7 +158,7 @@ fun NeonSecondaryTvButton(
  * Unified TV filter / action pill chip with 16dp corner radius and crisp focus ring.
  */
 @Composable
-fun GhostTvPillChip(
+fun MeemTvPillChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

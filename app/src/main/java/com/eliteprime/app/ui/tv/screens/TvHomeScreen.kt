@@ -63,11 +63,11 @@ import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.data.model.BrandCatalogRegistry
 import com.eliteprime.app.data.model.MatchedRadarChannel
-import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.MeemLogo
 import com.eliteprime.app.ui.components.ExploreByBrandShelf
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
-import com.eliteprime.app.ui.components.GhostEditorialHeroStage
-import com.eliteprime.app.ui.components.GhostTvEditorialLandscapeCard
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemEditorialHeroStage
+import com.eliteprime.app.ui.components.MeemTvEditorialLandscapeCard
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
 import com.eliteprime.app.ui.components.TvConfirmDialog
@@ -76,7 +76,7 @@ import com.eliteprime.app.ui.screens.radar.MatchChannelsDialog
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.GhostTvRailScaffold
+import com.eliteprime.app.ui.tv.core.MeemTvRailScaffold
 import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
 import com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton
 import com.eliteprime.app.ui.tv.core.TvNavTab
@@ -90,7 +90,7 @@ import kotlinx.coroutines.launch
 // ============================================================================
 // CINEMATIC THEME & COLOR SPECIFICATIONS
 // ============================================================================
-private object ArenaTheme {
+private object MeemHomeTheme {
     val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark (#0B0E14)
     val PrimaryTeal = Color(0xFF00D2C4)         // Primary Button Teal (#00D2C4)
     val FocusBrightTeal = Color(0xFF00F0E0)     // Focused Button Bright Teal (#00F0E0)
@@ -529,7 +529,7 @@ fun TvHomeScreen(
     }
 
     // COLLAPSIBLE FLOATING LEFT RAIL + ASYMMETRIC EDITORIAL STAGE
-    GhostTvRailScaffold(
+    MeemTvRailScaffold(
         activeTab = TvNavTab.HOME,
         topBarFocusRequester = topBarFocusRequester,
         onTabSelected = { tab ->
@@ -555,7 +555,7 @@ fun TvHomeScreen(
             // ITEM 1: ASYMMETRIC SPLIT EDITORIAL HERO STAGE
             item {
                 currentFeaturedItem?.let { hero ->
-                    GhostEditorialHeroStage(
+                    MeemEditorialHeroStage(
                         title = hero.cleanTitle,
                         overview = hero.overview,
                         posterUrl = hero.posterUrl,
@@ -683,7 +683,7 @@ fun TvHomeScreen(
                                     is Series -> item.rating
                                     else -> 0.0
                                 }
-                                GhostTvEditorialLandscapeCard(
+                                MeemTvEditorialLandscapeCard(
                                     rawTitle = rawTitle,
                                     artworkUrl = artwork,
                                     rating = rating,
@@ -776,7 +776,7 @@ private fun HeroMetadataBadges(hero: TvHeroDetails) {
         hero.year?.let { yr ->
             Text(
                 text = yr,
-                color = ArenaTheme.TextMuted,
+                color = MeemHomeTheme.TextMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -786,7 +786,7 @@ private fun HeroMetadataBadges(hero: TvHeroDetails) {
         hero.genre?.let { g ->
             Text(
                 text = "•  $g",
-                color = ArenaTheme.TextMuted,
+                color = MeemHomeTheme.TextMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -816,9 +816,9 @@ private fun CompactTagBadge(text: String) {
 @Composable
 private fun RatingBadge(rating: String) {
     Surface(
-        color = ArenaTheme.PrimaryTeal.copy(alpha = 0.2f),
+        color = MeemHomeTheme.PrimaryTeal.copy(alpha = 0.2f),
         shape = RoundedCornerShape(5.dp),
-        border = BorderStroke(1.dp, ArenaTheme.PrimaryTeal),
+        border = BorderStroke(1.dp, MeemHomeTheme.PrimaryTeal),
         modifier = Modifier.height(20.dp)
     ) {
         Row(
@@ -829,12 +829,12 @@ private fun RatingBadge(rating: String) {
             Icon(
                 imageVector = Icons.Default.Star,
                 contentDescription = "Rating",
-                tint = ArenaTheme.PrimaryTeal,
+                tint = MeemHomeTheme.PrimaryTeal,
                 modifier = Modifier.size(11.dp)
             )
             Text(
                 text = rating,
-                color = ArenaTheme.PrimaryTeal,
+                color = MeemHomeTheme.PrimaryTeal,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -859,15 +859,15 @@ private fun TvCompactButton(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (isPrimary) {
-                if (isFocused) ArenaTheme.FocusBrightTeal else ArenaTheme.PrimaryTeal
+                if (isFocused) MeemHomeTheme.FocusBrightTeal else MeemHomeTheme.PrimaryTeal
             } else {
                 if (isFocused) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.15f)
             },
-            focusedContainerColor = if (isPrimary) ArenaTheme.FocusBrightTeal else Color.White.copy(alpha = 0.35f)
+            focusedContainerColor = if (isPrimary) MeemHomeTheme.FocusBrightTeal else Color.White.copy(alpha = 0.35f)
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
         border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(1.5.dp, if (isPrimary) Color.White else ArenaTheme.PrimaryTeal)),
+            focusedBorder = Border(BorderStroke(1.5.dp, if (isPrimary) Color.White else MeemHomeTheme.PrimaryTeal)),
             border = Border(BorderStroke(1.dp, if (isPrimary) Color.Transparent else Color.White.copy(alpha = 0.2f)))
         )
     ) {
@@ -879,12 +879,12 @@ private fun TvCompactButton(
             Icon(
                 imageVector = icon,
                 contentDescription = text,
-                tint = if (isPrimary) Color.Black else ArenaTheme.TextWhite,
+                tint = if (isPrimary) Color.Black else MeemHomeTheme.TextWhite,
                 modifier = Modifier.size(16.dp)
             )
             Text(
                 text = text,
-                color = if (isPrimary) Color.Black else ArenaTheme.TextWhite,
+                color = if (isPrimary) Color.Black else MeemHomeTheme.TextWhite,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1004,10 +1004,10 @@ private fun MoviePosterCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
             }
         }
 
@@ -1098,12 +1098,12 @@ private fun ContinueWatchingCard(
                         .shadow(
                             elevation = 16.dp,
                             shape = RoundedCornerShape(12.dp),
-                            ambientColor = ArenaTheme.PrimaryTeal,
-                            spotColor = ArenaTheme.PrimaryTeal
+                            ambientColor = MeemHomeTheme.PrimaryTeal,
+                            spotColor = MeemHomeTheme.PrimaryTeal
                         )
                         .border(
                             width = 2.5.dp,
-                            color = ArenaTheme.PrimaryTeal,
+                            color = MeemHomeTheme.PrimaryTeal,
                             shape = RoundedCornerShape(12.dp)
                         )
                 } else {
@@ -1184,10 +1184,10 @@ private fun ContinueWatchingCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
             }
 
             // Progress bar cleanly docked at the bottom edge of thumbnail

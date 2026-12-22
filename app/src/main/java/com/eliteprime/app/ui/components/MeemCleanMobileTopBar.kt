@@ -21,7 +21,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.ui.theme.AppColors
 
 @Composable
-fun ArenaCleanMobileTopBar(
+fun MeemCleanMobileTopBar(
     onBack: (() -> Unit)? = null,
     onSearchClick: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -69,7 +69,7 @@ fun ArenaCleanMobileTopBar(
                         }
                     }
 
-                    ArenaLiveLogo(modifier = Modifier.height(24.dp))
+                    MeemLogo(modifier = Modifier.height(24.dp))
                 }
 
                 // Compact command search pill

@@ -230,10 +230,10 @@ fun MobilePortraitMovieDetailScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
                                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                                         )
                                     } else {
-                                        GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                        MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                                     }
                                 }
                             }
@@ -549,7 +549,7 @@ fun MobilePortraitMovieDetailScreen(
         // 4. SIMILAR CONTENT SHELF (More Like This)
         if (relatedMovies.isNotEmpty()) {
             item {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.detail_more_like_this),
                     horizontalPadding = 16.dp,
                     badge = "${relatedMovies.size}"

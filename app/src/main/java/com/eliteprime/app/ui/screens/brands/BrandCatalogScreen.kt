@@ -135,7 +135,7 @@ import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.BrandArtworkCard
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.ui.screens.player.AspectRatio
 import com.eliteprime.app.ui.screens.player.DiagnosticsOverlay
@@ -143,7 +143,7 @@ import com.eliteprime.app.ui.screens.player.MobilePlayerControls
 import com.eliteprime.app.ui.screens.player.PlayerContentType
 import com.eliteprime.app.ui.screens.player.PlayerTrackSelectionDialog
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.GhostTvPillChip
+import com.eliteprime.app.ui.tv.core.MeemTvPillChip
 import com.eliteprime.app.ui.tv.core.LocalTvFocusManager
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
@@ -1536,14 +1536,14 @@ private fun BrandChannelLogoThumb(
                     .fillMaxSize()
                     .padding(2.dp),
                 error = {
-                    GhostAppLogoPlaceholder(
+                    MeemAppLogoPlaceholder(
                         modifier = Modifier.fillMaxSize(),
                         logoScale = 0.70f
                     )
                 }
             )
         } else {
-            GhostAppLogoPlaceholder(
+            MeemAppLogoPlaceholder(
                 modifier = Modifier.fillMaxSize(),
                 logoScale = 0.70f
             )
@@ -1725,7 +1725,7 @@ private fun SideChannelPreviewPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item(key = "preview_action_fs") {
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = stringResource(R.string.brand_watch_fullscreen),
                                 selected = true,
                                 onClick = { onOpenFullscreen(previewChannel) },
@@ -1742,7 +1742,7 @@ private fun SideChannelPreviewPane(
                         }
 
                         item(key = "preview_action_mute") {
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = if (isMuted) "Unmute" else "Mute",
                                 selected = false,
                                 onClick = onToggleMute,
@@ -1751,7 +1751,7 @@ private fun SideChannelPreviewPane(
                         }
 
                         item(key = "preview_action_fav") {
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = if (previewChannel.isFavorite) "Saved" else "Favorite",
                                 selected = previewChannel.isFavorite,
                                 onClick = { onToggleFavorite(previewChannel) },
@@ -2011,7 +2011,7 @@ private fun BrandCatalogTopBar(
         }
 
         if (!uiState.isDirectoryMode) {
-            GhostTvPillChip(
+            MeemTvPillChip(
                 label = stringResource(R.string.brand_explore_all_title),
                 selected = false,
                 onClick = onOpenAllBrands,
@@ -2268,7 +2268,7 @@ private fun BrandQualityFilterBar(
                         BeinShelfTab.ALL -> stringResource(R.string.brand_filter_all)
                     }
                     val badge = count?.let { NumberFormat.getIntegerInstance(Locale.getDefault()).format(it) }
-                    GhostTvPillChip(
+                    MeemTvPillChip(
                         label = label,
                         selected = selectedBeinTab == tab,
                         onClick = { onSelectBeinTab(tab) },
@@ -2302,7 +2302,7 @@ private fun BrandQualityFilterBar(
                         filter.label
                     }
                     val badge = count?.let { NumberFormat.getIntegerInstance(Locale.getDefault()).format(it) }
-                    GhostTvPillChip(
+                    MeemTvPillChip(
                         label = label,
                         selected = selectedQuality == filter,
                         onClick = { onSelectQuality(filter) },
@@ -2315,7 +2315,7 @@ private fun BrandQualityFilterBar(
                     if (showSecondaryQualityFilters || selectedQuality == BrandQualityFilter.SD) {
                         item(key = BrandQualityFilter.SD.name) {
                             val badge = NumberFormat.getIntegerInstance(Locale.getDefault()).format(sdCount)
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = BrandQualityFilter.SD.label,
                                 selected = selectedQuality == BrandQualityFilter.SD,
                                 onClick = { onSelectQuality(BrandQualityFilter.SD) },
@@ -2324,7 +2324,7 @@ private fun BrandQualityFilterBar(
                         }
                     } else {
                         item(key = "expand_sd_secondary") {
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = stringResource(R.string.brand_filter_more_sd),
                                 selected = false,
                                 onClick = {
@@ -2344,7 +2344,7 @@ private fun BrandQualityFilterBar(
                         } else {
                             stringResource(R.string.brand_sort_uhd_first)
                         }
-                        GhostTvPillChip(
+                        MeemTvPillChip(
                             label = priorityLabel,
                             selected = false,
                             onClick = onToggleQualityPriority

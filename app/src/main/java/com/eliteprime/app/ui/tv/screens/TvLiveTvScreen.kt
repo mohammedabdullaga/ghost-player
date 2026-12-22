@@ -92,7 +92,7 @@ import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.AppBackground
-import com.eliteprime.app.ui.components.ArenaLiveThumbnailPlaceholder
+import com.eliteprime.app.ui.components.MeemThumbnailPlaceholder
 import com.eliteprime.app.ui.components.TvExitDialog
 import com.eliteprime.app.ui.screens.live.LiveViewModel
 import com.eliteprime.app.ui.screens.player.AspectRatio

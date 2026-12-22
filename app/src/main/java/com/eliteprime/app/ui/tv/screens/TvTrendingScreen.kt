@@ -52,7 +52,7 @@ import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
-import com.eliteprime.app.ui.components.ArenaLiveThumbnailPlaceholder
+import com.eliteprime.app.ui.components.MeemThumbnailPlaceholder
 import com.eliteprime.app.ui.components.TvConfirmDialog
 import com.eliteprime.app.ui.screens.myarea.FavoriteSubFilter
 import com.eliteprime.app.ui.screens.myarea.HistorySubFilter
@@ -144,7 +144,7 @@ fun TvTrendingScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 1. Unified Modern Top Navigation Bar
-            ArenaTopBar(
+            MeemTopBar(
                 activeTab = TvNavTab.FAVORITES,
                 isScrolled = true,
                 topBarFocusRequester = topBarFocusRequester,
@@ -984,8 +984,8 @@ private fun TvMyAreaVodCard(
                     contentDescription = title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                    error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                    loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                    error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
                 // Type badge & 4K Ultra HD Badge / Quality Tag top-start
@@ -1145,8 +1145,8 @@ private fun TvMyAreaContinueWatchingCard(
                     contentDescription = title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                    error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                    loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                    error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
                 )
 
                 // Type badge & 4K Ultra HD Badge / Quality Tag top-start

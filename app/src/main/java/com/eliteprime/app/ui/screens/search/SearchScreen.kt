@@ -557,7 +557,7 @@ private fun CommandDiscoveryIdleView(
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(recentQueries, key = { "rec_$it" }) { term ->
-                            GhostMobilePillChip(
+                            MeemMobilePillChip(
                                 label = term,
                                 selected = false,
                                 icon = Icons.Default.History,

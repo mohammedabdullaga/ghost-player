@@ -260,7 +260,7 @@ private fun MobileSeriesScreenContent(
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-    GhostMobileRailScaffold(
+    MeemMobileRailScaffold(
         activeTab = MobileNavTab.SERIES,
         onTabSelected = { tab ->
             when (tab) {
@@ -302,11 +302,11 @@ private fun MobileSeriesScreenContent(
             // 1. ASYMMETRIC EDITORIAL HERO STAGE
             item(key = "mobile_series_hero_stage") {
                 if (isPortrait && eligibleBannerItems.isNotEmpty()) {
-                    GhostPortraitHeroCarousel(
+                    MeemPortraitHeroCarousel(
                         items = eligibleBannerItems,
                         key = { "series_hero_${it.series.id}" }
                     ) { hero ->
-                        GhostPortraitEditorialHeroStage(
+                        MeemPortraitEditorialHeroStage(
                             title = hero.cleanTitle,
                             overview = hero.overview,
                             posterUrl = hero.posterUrl,
@@ -332,7 +332,7 @@ private fun MobileSeriesScreenContent(
                     }
                 } else {
                     currentHero?.let { hero ->
-                        GhostEditorialHeroStage(
+                        MeemEditorialHeroStage(
                             title = hero.cleanTitle,
                             overview = hero.overview,
                             posterUrl = hero.posterUrl,
@@ -365,7 +365,7 @@ private fun MobileSeriesScreenContent(
             // 2. CATEGORY BROWSER TRIGGER BAR
             if (seriesCategories.isNotEmpty()) {
                 item(key = "mobile_series_category_browser_trigger") {
-                    GhostCategoryBrowserTriggerBar(
+                    MeemCategoryBrowserTriggerBar(
                         title = stringResource(R.string.home_series_categories),
                         categoriesCount = seriesCategories.size,
                         onOpenBrowser = { showCategoriesPopup = true },
@@ -395,7 +395,7 @@ private fun MobileSeriesScreenContent(
                             itemsIndexed(trendingSeries, key = { _, entry -> "trend_series_${entry.media.id}" }) { _, entry ->
                                 val series = entry.media
                                 val rating = if (series.rating > 0) String.format(java.util.Locale.US, "%.1f", series.rating) else null
-                                GhostMobileEditorialLandscapeCard(
+                                MeemMobileEditorialLandscapeCard(
                                     rawTitle = series.name,
                                     artworkUrl = series.cover?.takeIf { it.isNotBlank() } ?: series.backdropUrl,
                                     rating = rating,
@@ -522,7 +522,7 @@ private fun MobileSeriesScreenContent(
 
     // MODAL CATEGORY BROWSER BOTTOM SHEET
     if (showCategoriesPopup) {
-        GhostMobileCategoryBottomSheet(
+        MeemMobileCategoryBottomSheet(
             title = stringResource(R.string.home_all_series_categories),
             categories = seriesCategories,
             countProvider = { catId -> viewModel.getCategoryCount(catId) },
@@ -783,10 +783,10 @@ private fun MobileSeriesContinueCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
             }
 
             LinearProgressIndicator(

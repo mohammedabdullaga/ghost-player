@@ -64,7 +64,7 @@ import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerViewMode
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.util.isTelevisionDevice
@@ -1019,14 +1019,14 @@ fun ChannelAccordionRow(
                             .fillMaxSize()
                             .padding(4.dp),
                         loading = {
-                            GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.68f)
+                            MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.68f)
                         },
                         error = {
-                            GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.68f)
+                            MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.68f)
                         }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.68f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.68f)
                 }
             }
 

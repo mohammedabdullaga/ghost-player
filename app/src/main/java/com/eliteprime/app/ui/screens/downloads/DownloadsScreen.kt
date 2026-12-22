@@ -219,7 +219,7 @@ fun DownloadsScreen(
                     }
                 } else if (uiState.isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = if (isTv) AppColors.ArenaOrange else cyanAccent)
+                        CircularProgressIndicator(color = if (isTv) AppColors.MeemAccent else cyanAccent)
                     }
                 } else {
                     val gridColumns = when {
@@ -266,12 +266,12 @@ private fun DownloadTabButton(
             modifier = Modifier.onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Transparent,
+                containerColor = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Transparent,
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
             border = ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent)),
+                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent)),
                 focusedBorder = Border(BorderStroke(2.dp, Color.White))
             )
         ) {
@@ -289,13 +289,13 @@ private fun DownloadTabButton(
                 )
                 if (count > 0) {
                     Surface(
-                        color = if (isFocused) Color.Black.copy(alpha = 0.1f) else AppColors.ArenaOrange.copy(alpha = 0.25f),
+                        color = if (isFocused) Color.Black.copy(alpha = 0.1f) else AppColors.MeemAccent.copy(alpha = 0.25f),
                         shape = CircleShape
                     ) {
                         Text(
                             text = count.toString(),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            color = if (isFocused) Color.Black else AppColors.ArenaOrange,
+                            color = if (isFocused) Color.Black else AppColors.MeemAccent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -577,7 +577,7 @@ private fun TvDownloadCard(
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth().height(4.dp),
-                    color = AppColors.ArenaOrange,
+                    color = AppColors.MeemAccent,
                     trackColor = Color.White.copy(alpha = 0.1f)
                 )
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -657,7 +657,7 @@ private fun formatDownloadStatus(status: DownloadStatus): String = when (status)
 
 private fun statusColor(status: DownloadStatus, isTv: Boolean): Color = when (status) {
     DownloadStatus.COMPLETED -> if (isTv) Color(0xFF4CAF50) else Color(0xFF00E5FF)
-    DownloadStatus.DOWNLOADING -> if (isTv) AppColors.ArenaOrange else Color(0xFF00E5FF)
+    DownloadStatus.DOWNLOADING -> if (isTv) AppColors.MeemAccent else Color(0xFF00E5FF)
     DownloadStatus.FAILED -> Color(0xFFEF5350)
     DownloadStatus.PENDING -> Color.White.copy(alpha = 0.5f)
     DownloadStatus.PAUSED -> Color(0xFFFFC107)

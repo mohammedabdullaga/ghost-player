@@ -42,9 +42,9 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.domain.model.DownloadStatus
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
-import com.eliteprime.app.ui.components.GhostEditorialSectionHeader
-import com.eliteprime.app.ui.components.GhostMobileEpisodeRowCard
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
+import com.eliteprime.app.ui.components.MeemMobileEpisodeRowCard
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobilePortraitSeriesDetailScreen
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
@@ -314,10 +314,10 @@ fun SeriesDetailsScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
                                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                                         )
                                     } else {
-                                        GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                        MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                                     }
                                 }
                             }
@@ -497,7 +497,7 @@ fun SeriesDetailsScreen(
         // ITEM 2: SEASONS PILL SELECTOR + EPISODES
         if (seasons.isNotEmpty()) {
             item(key = "mobile_land_series_seasons_${series.id}") {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.detail_seasons_episodes),
                     horizontalPadding = 24.dp,
                     badge = selectedSeason?.let { stringResource(R.string.detail_episodes_count, it.episodes.size) }
@@ -556,7 +556,7 @@ fun SeriesDetailsScreen(
                     val localPath = dl?.outputUri ?: dl?.outputDisplayPath
 
                     Box(modifier = Modifier.padding(horizontal = 24.dp)) {
-                        GhostMobileEpisodeRowCard(
+                        MeemMobileEpisodeRowCard(
                             episode = episode,
                             fallbackImage = posterUrl,
                             isResumeEpisode = resumeEpisode?.id == episode.id,
@@ -583,7 +583,7 @@ fun SeriesDetailsScreen(
         // ITEM 3: MORE LIKE THIS SHELF
         if (relatedSeries.isNotEmpty()) {
             item(key = "mobile_land_series_related_${series.id}") {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.detail_more_like_this),
                     horizontalPadding = 24.dp,
                     badge = "${relatedSeries.size}"

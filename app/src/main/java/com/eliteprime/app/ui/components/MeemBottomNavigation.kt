@@ -78,7 +78,7 @@ sealed class BottomNavScreen(val route: String, @param:StringRes val titleRes: I
 }
 
 @Composable
-fun ArenaBottomNavigation(
+fun MeemBottomNavigation(
     currentRoute: String,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -191,11 +191,11 @@ class BottomNavViewModel @Inject constructor(
 
 /**
  * Ghost Editorial floating glass pill dock for Mobile Portrait.
- * Pairs visually with [ArenaCleanMobileTopBar] using elevated obsidian glass,
+ * Pairs visually with [MeemCleanMobileTopBar] using elevated obsidian glass,
  * crisp outline strokes, teal active pills, and safe navigation bar insets.
  */
 @Composable
-fun ArenaBottomNavigationBar(
+fun MeemBottomNavigationBar(
     currentRoute: String,
     onNavigate: (String) -> Unit,
     onToggleOrientation: () -> Unit,
@@ -213,7 +213,7 @@ fun ArenaBottomNavigationBar(
     val resources = context.resources
 
     if (showMoreDialog) {
-        ArenaSideMenuDialog(
+        MeemSideMenuDialog(
             account = activeAccount,
             isSyncing = isSyncing,
             onDismiss = { showMoreDialog = false },
@@ -269,7 +269,7 @@ fun ArenaBottomNavigationBar(
 
                 tabs.forEach { (route, icon, label) ->
                     val isSelected = currentRoute == route
-                    GhostDockTabItem(
+                    MeemDockTabItem(
                         icon = icon,
                         label = label,
                         selected = isSelected,
@@ -279,7 +279,7 @@ fun ArenaBottomNavigationBar(
                 }
 
                 // 6th Tab: Ghost More drawer trigger
-                GhostDockTabItem(
+                MeemDockTabItem(
                     icon = Icons.Default.MoreVert,
                     label = stringResource(R.string.nav_more),
                     selected = showMoreDialog,
@@ -292,7 +292,7 @@ fun ArenaBottomNavigationBar(
 }
 
 @Composable
-private fun GhostDockTabItem(
+private fun MeemDockTabItem(
     icon: ImageVector,
     label: String,
     selected: Boolean,
@@ -345,7 +345,7 @@ private fun GhostDockTabItem(
 }
 
 @Composable
-fun ArenaSideMenuDialog(
+fun MeemSideMenuDialog(
     account: XtreamAccount?,
     onDismiss: () -> Unit,
     onNavigate: (String) -> Unit,
@@ -398,7 +398,7 @@ fun ArenaSideMenuDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            ArenaLiveLogo(modifier = Modifier.height(22.dp))
+                            MeemLogo(modifier = Modifier.height(22.dp))
                             Text(
                                 text = stringResource(R.string.nav_more),
                                 color = AppColors.TextTertiary,
@@ -706,14 +706,14 @@ private fun SideMenuItem(
 }
 
 @Composable
-fun ArenaMobileBottomBar(
+fun MeemMobileBottomBar(
     currentTab: String,
     onTabSelected: (String) -> Unit,
     onToggleOrientation: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {}
 ) {
-    ArenaBottomNavigationBar(
+    MeemBottomNavigationBar(
         currentRoute = currentTab,
         onNavigate = onTabSelected,
         onToggleOrientation = onToggleOrientation

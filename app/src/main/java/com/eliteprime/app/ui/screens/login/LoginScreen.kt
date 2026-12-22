@@ -49,11 +49,11 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import com.eliteprime.app.ui.components.AppBackground
-import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.MeemLogo
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
-private val ArenaOrange = Color(0xFF00D2C4)
+private val MeemAccent = Color(0xFF00D2C4)
 
 @Composable
 fun LoginScreen(
@@ -184,11 +184,11 @@ private fun TvLoginLayout(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                ArenaLiveLogo(textSize = 24.sp)
+                                MeemLogo(textSize = 24.sp)
                                 
                                 Text(
                                     text = stringResource(R.string.login_title),
-                                    color = ArenaOrange,
+                                    color = MeemAccent,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 18.sp,
                                     textAlign = TextAlign.Center
@@ -218,7 +218,7 @@ private fun TvLoginLayout(
                             onClick = onSubmit,
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ArenaOrange)
+                            colors = ButtonDefaults.buttonColors(containerColor = MeemAccent)
                         ) {
                             Text(stringResource(R.string.login_btn), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         }
@@ -226,9 +226,9 @@ private fun TvLoginLayout(
                         // Subscription info banner
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            color = ArenaOrange.copy(alpha = 0.08f),
+                            color = MeemAccent.copy(alpha = 0.08f),
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, ArenaOrange.copy(alpha = 0.28f))
+                            border = BorderStroke(1.dp, MeemAccent.copy(alpha = 0.28f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -238,13 +238,13 @@ private fun TvLoginLayout(
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
-                                        .background(ArenaOrange.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
+                                        .background(MeemAccent.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ShoppingCart,
                                         contentDescription = null,
-                                        tint = ArenaOrange,
+                                        tint = MeemAccent,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -320,11 +320,11 @@ private fun TvLoginLayout(
                     Text(
                         text = stringResource(R.string.login_qr_footer),
                         style = MaterialTheme.typography.labelSmall,
-                        color = ArenaOrange.copy(alpha = 0.8f),
+                        color = MeemAccent.copy(alpha = 0.8f),
                         fontWeight = FontWeight.Bold
                     )
                 } ?: run {
-                    CircularProgressIndicator(color = ArenaOrange)
+                    CircularProgressIndicator(color = MeemAccent)
                     Text(stringResource(R.string.login_qr_generating), color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(top = 16.dp))
                 }
             }
@@ -369,7 +369,7 @@ private fun MobileLoginLayout(
             ) {
                 Spacer(modifier = Modifier.height(12.dp))
 
-                ArenaLiveLogo(textSize = 28.sp)
+                MeemLogo(textSize = 28.sp)
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -394,7 +394,7 @@ private fun MobileLoginLayout(
                             ) {
                                 Text(
                                     text = stringResource(R.string.login_title),
-                                    color = ArenaOrange,
+                                    color = MeemAccent,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 19.sp,
                                     letterSpacing = 0.5.sp,
@@ -422,7 +422,7 @@ private fun MobileLoginLayout(
                                         Icon(
                                             imageVector = Icons.Default.Person,
                                             contentDescription = null,
-                                            tint = ArenaOrange.copy(alpha = 0.8f),
+                                            tint = MeemAccent.copy(alpha = 0.8f),
                                             modifier = Modifier.size(20.dp)
                                         )
                                     },
@@ -444,7 +444,7 @@ private fun MobileLoginLayout(
                                         Icon(
                                             imageVector = Icons.Default.Lock,
                                             contentDescription = null,
-                                            tint = ArenaOrange.copy(alpha = 0.8f),
+                                            tint = MeemAccent.copy(alpha = 0.8f),
                                             modifier = Modifier.size(20.dp)
                                         )
                                     },
@@ -475,7 +475,7 @@ private fun MobileLoginLayout(
                                     .fillMaxWidth()
                                     .height(50.dp),
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ArenaOrange)
+                                colors = ButtonDefaults.buttonColors(containerColor = MeemAccent)
                             ) {
                                 Text(
                                     text = stringResource(R.string.login_btn),
@@ -489,13 +489,13 @@ private fun MobileLoginLayout(
                             // 4. Dedicated Redesigned VPN Toggle Card
                             Surface(
                                 onClick = { if (isByeDpiAvailable) onSecureToggle(!isSecureEnabled) },
-                                color = if (isSecureEnabled && isByeDpiAvailable) ArenaOrange.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
+                                color = if (isSecureEnabled && isByeDpiAvailable) MeemAccent.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(52.dp)
                                     .alpha(if (isByeDpiAvailable) 1f else 0.5f),
-                                border = BorderStroke(1.dp, if (isSecureEnabled && isByeDpiAvailable) ArenaOrange else Color.White.copy(alpha = 0.10f))
+                                border = BorderStroke(1.dp, if (isSecureEnabled && isByeDpiAvailable) MeemAccent else Color.White.copy(alpha = 0.10f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -512,7 +512,7 @@ private fun MobileLoginLayout(
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .background(
-                                                    if (isSecureEnabled && isByeDpiAvailable) ArenaOrange.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                                                    if (isSecureEnabled && isByeDpiAvailable) MeemAccent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
                                                     RoundedCornerShape(8.dp)
                                                 ),
                                             contentAlignment = Alignment.Center
@@ -520,7 +520,7 @@ private fun MobileLoginLayout(
                                             Icon(
                                                 imageVector = if (isSecureEnabled && isByeDpiAvailable) Icons.Default.Shield else Icons.Default.ShieldMoon,
                                                 contentDescription = null,
-                                                tint = if (isSecureEnabled && isByeDpiAvailable) ArenaOrange else Color.White.copy(alpha = 0.5f),
+                                                tint = if (isSecureEnabled && isByeDpiAvailable) MeemAccent else Color.White.copy(alpha = 0.5f),
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -539,7 +539,7 @@ private fun MobileLoginLayout(
                                                     isSecureEnabled -> stringResource(R.string.login_vpn_enabled)
                                                     else -> stringResource(R.string.login_vpn_disabled)
                                                 },
-                                                color = if (isSecureEnabled && isByeDpiAvailable) ArenaOrange else Color.White.copy(alpha = 0.5f),
+                                                color = if (isSecureEnabled && isByeDpiAvailable) MeemAccent else Color.White.copy(alpha = 0.5f),
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -552,10 +552,10 @@ private fun MobileLoginLayout(
                                         enabled = isByeDpiAvailable,
                                         colors = SwitchDefaults.colors(
                                             checkedThumbColor = Color.White,
-                                            checkedTrackColor = ArenaOrange,
+                                            checkedTrackColor = MeemAccent,
                                             uncheckedThumbColor = Color.White.copy(alpha = 0.6f),
                                             uncheckedTrackColor = Color.White.copy(alpha = 0.15f),
-                                            disabledCheckedTrackColor = ArenaOrange.copy(alpha = 0.5f),
+                                            disabledCheckedTrackColor = MeemAccent.copy(alpha = 0.5f),
                                             disabledUncheckedTrackColor = Color.White.copy(alpha = 0.05f)
                                         )
                                     )
@@ -566,8 +566,8 @@ private fun MobileLoginLayout(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
-                                color = ArenaOrange.copy(alpha = 0.08f),
-                                border = BorderStroke(1.dp, ArenaOrange.copy(alpha = 0.28f))
+                                color = MeemAccent.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, MeemAccent.copy(alpha = 0.28f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -577,13 +577,13 @@ private fun MobileLoginLayout(
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
-                                            .background(ArenaOrange.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                                            .background(MeemAccent.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ShoppingCart,
                                             contentDescription = null,
-                                            tint = ArenaOrange,
+                                            tint = MeemAccent,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -621,11 +621,11 @@ private fun MobileLoginLayout(
 private fun loginFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = Color.White,
     unfocusedTextColor = Color.White,
-    focusedBorderColor = ArenaOrange,
+    focusedBorderColor = MeemAccent,
     unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
     focusedContainerColor = Color.White.copy(alpha = 0.05f),
     unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-    cursorColor = ArenaOrange
+    cursorColor = MeemAccent
 )
 
 @Composable
@@ -676,7 +676,7 @@ private fun SyncProgressView(progress: SyncProgress) {
                     .size(90.dp)
                     .background(
                         Brush.radialGradient(
-                            listOf(ArenaOrange.copy(alpha = 0.22f), Color.Transparent)
+                            listOf(MeemAccent.copy(alpha = 0.22f), Color.Transparent)
                         ),
                         CircleShape
                     )
@@ -693,7 +693,7 @@ private fun SyncProgressView(progress: SyncProgress) {
             // Active Progress Ring
             CircularProgressIndicator(
                 progress = { animatedProgress },
-                color = ArenaOrange,
+                color = MeemAccent,
                 strokeWidth = 6.dp,
                 strokeCap = StrokeCap.Round,
                 modifier = Modifier.fillMaxSize()
@@ -713,7 +713,7 @@ private fun SyncProgressView(progress: SyncProgress) {
                 )
                 Text(
                     text = if (animatedProgress >= 1f) stringResource(R.string.sync_completed) else stringResource(R.string.sync_in_progress),
-                    color = ArenaOrange,
+                    color = MeemAccent,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp
                 )
@@ -746,7 +746,7 @@ private fun SyncProgressView(progress: SyncProgress) {
                     Icon(
                         imageVector = Icons.Default.AccessTime,
                         contentDescription = null,
-                        tint = ArenaOrange,
+                        tint = MeemAccent,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
@@ -834,7 +834,7 @@ private fun SyncStagePill(
                 .background(
                     when {
                         isDone -> Color(0xFF4CAF50)
-                        isActive -> ArenaOrange
+                        isActive -> MeemAccent
                         else -> Color.White.copy(alpha = 0.2f)
                     },
                     CircleShape
@@ -844,7 +844,7 @@ private fun SyncStagePill(
             text = label,
             color = when {
                 isDone -> Color.White.copy(alpha = 0.9f)
-                isActive -> ArenaOrange
+                isActive -> MeemAccent
                 else -> Color.White.copy(alpha = 0.4f)
             },
             fontSize = 10.sp,
@@ -865,11 +865,11 @@ private fun SyncCounterCard(
 ) {
     Surface(
         modifier = modifier,
-        color = if (isActive) ArenaOrange.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
+        color = if (isActive) MeemAccent.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             1.dp,
-            if (isActive) ArenaOrange.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f)
+            if (isActive) MeemAccent.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f)
         )
     ) {
         Column(
@@ -880,7 +880,7 @@ private fun SyncCounterCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isActive) ArenaOrange else Color.White.copy(alpha = 0.6f),
+                tint = if (isActive) MeemAccent else Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.size(18.dp)
             )
             Text(
@@ -891,7 +891,7 @@ private fun SyncCounterCard(
             )
             Text(
                 text = title,
-                color = if (isActive) ArenaOrange else Color.White.copy(alpha = 0.5f),
+                color = if (isActive) MeemAccent else Color.White.copy(alpha = 0.5f),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,

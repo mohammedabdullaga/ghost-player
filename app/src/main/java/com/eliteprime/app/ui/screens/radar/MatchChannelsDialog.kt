@@ -41,7 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.data.model.MatchDayRelation
 import com.eliteprime.app.data.model.MatchGoalEvent
 import com.eliteprime.app.data.model.MatchedRadarChannel
@@ -309,10 +309,10 @@ private fun CompactChannelRow(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(3.dp),
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f)
                 }
             }
 

@@ -15,7 +15,7 @@ import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.AppBackground
-import com.eliteprime.app.ui.tv.core.ElitPrimeTvTheme
+import com.eliteprime.app.ui.tv.core.MeemTvTheme
 import com.eliteprime.app.ui.tv.core.LocalTvFocusManager
 import com.eliteprime.app.ui.tv.navigation.TvAppNavigation
 
@@ -38,7 +38,7 @@ fun TvMainShell(
     val isLiveRoute = currentRoute == "live"
 
     CompositionLocalProvider(LocalTvFocusManager provides isOverlayActive) {
-        ElitPrimeTvTheme {
+        MeemTvTheme {
             Box(modifier = Modifier.fillMaxSize()) {
                 AppBackground(
                     modifier = Modifier.fillMaxSize(),

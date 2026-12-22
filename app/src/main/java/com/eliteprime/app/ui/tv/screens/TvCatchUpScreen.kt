@@ -42,12 +42,12 @@ import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.model.CatchUpProgram
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.screens.catchup.CatchUpDayTab
 import com.eliteprime.app.ui.screens.catchup.CatchUpViewModel
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.GhostTvPillChip
-import com.eliteprime.app.ui.tv.core.GhostTvRailScaffold
+import com.eliteprime.app.ui.tv.core.MeemTvPillChip
+import com.eliteprime.app.ui.tv.core.MeemTvRailScaffold
 import com.eliteprime.app.ui.tv.core.TvNavTab
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.launch
@@ -91,7 +91,7 @@ fun TvCatchUpScreen(
 
     val activeDayKey = selectedDayKey ?: dayTabs.firstOrNull()?.dayKey
 
-    GhostTvRailScaffold(
+    MeemTvRailScaffold(
         activeTab = TvNavTab.CATCH_UP,
         onTabSelected = { tab ->
             when (tab) {
@@ -169,7 +169,7 @@ fun TvCatchUpScreen(
                                 1 -> "${stringResource(R.string.catchup_yesterday)} · ${tab.displayDate}"
                                 else -> tab.displayDate
                             }
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = label,
                                 selected = tab.dayKey == activeDayKey,
                                 icon = Icons.Default.DateRange,
@@ -201,14 +201,14 @@ fun TvCatchUpScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item(key = "ALL_ARCHIVE_CATS") {
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = stringResource(R.string.nav_all_channels),
                                 selected = selectedCategoryId == null || selectedCategoryId == "ALL",
                                 onClick = { viewModel.selectCategory("ALL") }
                             )
                         }
                         items(categories, key = { it.id }) { cat ->
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = cat.categoryName,
                                 selected = selectedCategoryId == cat.categoryId,
                                 onClick = { viewModel.selectCategory(cat.categoryId) }
@@ -444,10 +444,10 @@ private fun TvTimelineChannelPillCard(
                             .fillMaxSize()
                             .padding(3.dp),
                         contentScale = ContentScale.Fit,
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.78f)
                 }
             }
 

@@ -43,8 +43,8 @@ import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.domain.model.DownloadStatus
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
-import com.eliteprime.app.ui.components.GhostEditorialSectionHeader
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobilePortraitMovieDetailScreen
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
@@ -304,10 +304,10 @@ fun MovieDetailsScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
                                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                                         )
                                     } else {
-                                        GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                        MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                                     }
                                 }
                             }
@@ -543,7 +543,7 @@ fun MovieDetailsScreen(
         // ITEM 2: MORE LIKE THIS SHELF
         if (relatedMovies.isNotEmpty()) {
             item(key = "mobile_land_movie_related_${movie.id}") {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.detail_more_like_this),
                     horizontalPadding = 24.dp,
                     badge = "${relatedMovies.size}"

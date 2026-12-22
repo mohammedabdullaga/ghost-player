@@ -96,7 +96,7 @@ import com.eliteprime.app.data.model.SeriesBrandItem
 import com.eliteprime.app.data.model.SeriesBrandRegistry
 import com.eliteprime.app.data.model.SeriesBrandSortOption
 import com.eliteprime.app.data.model.SeriesBrandTagFilter
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -498,7 +498,7 @@ private fun SeriesBrandHeroHeader(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            GhostAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.35f)
+            MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.35f)
         }
 
         // Bottom vertical scrim + directional gradient for crisp typography readability
@@ -1176,7 +1176,7 @@ private fun BrandSeriesPosterCard(
             if (imageRequest != null) {
                 var imageLoaded by remember(item.series.cover) { mutableStateOf(false) }
                 if (!imageLoaded) {
-                    GhostAppLogoPlaceholder(
+                    MeemAppLogoPlaceholder(
                         modifier = Modifier.fillMaxSize(),
                         logoScale = 0.42f
                     )
@@ -1190,7 +1190,7 @@ private fun BrandSeriesPosterCard(
                     onError = { imageLoaded = false }
                 )
             } else {
-                GhostAppLogoPlaceholder(
+                MeemAppLogoPlaceholder(
                     modifier = Modifier.fillMaxSize(),
                     logoScale = 0.42f
                 )

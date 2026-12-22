@@ -2,16 +2,16 @@
     <!-- Base application theme. -->
     <style name="Theme.MyApplication" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <!-- Primary brand color. -->
-        <item name="colorPrimary">@color/ghost_purple</item>
-        <item name="colorPrimaryVariant">@color/ghost_purple_dark</item>
+        <item name="colorPrimary">@color/meem_primary</item>
+        <item name="colorPrimaryVariant">@color/meem_primary_dark</item>
         <item name="colorOnPrimary">@color/white</item>
         <!-- Secondary brand color. -->
         <item name="colorSecondary">@color/purple_200</item>
-        <item name="colorSecondaryVariant">@color/ghost_purple_dark</item>
-        <item name="colorOnSecondary">@color/ghost_bg</item>
+        <item name="colorSecondaryVariant">@color/meem_primary_dark</item>
+        <item name="colorOnSecondary">@color/meem_bg</item>
         <!-- Status bar color. -->
-        <item name="android:statusBarColor">@color/ghost_bg</item>
-        <item name="android:windowBackground">@color/ghost_bg</item>
+        <item name="android:statusBarColor">@color/meem_bg</item>
+        <item name="android:windowBackground">@color/meem_bg</item>
         <item name="fontFamily">@font/cairo</item>
         <item name="android:fontFamily">@font/cairo</item>
         <!-- Customize your theme here. -->

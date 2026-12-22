@@ -130,14 +130,14 @@ fun SubFilterChip(
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
+                containerColor = if (isActive) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
                 focusedContainerColor = Color.White,
                 pressedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isActive) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             SubFilterChipContent(label, icon, isActive, isFocused)
@@ -145,9 +145,9 @@ fun SubFilterChip(
     } else {
         Surface(
             onClick = onClick,
-            color = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
+            color = if (isActive) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.15f))
+            border = BorderStroke(1.dp, if (isActive) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.15f))
         ) {
             SubFilterChipContent(label, icon, isActive, false)
         }
@@ -202,14 +202,14 @@ fun CategoryTab(
                 .focusRequester(focusRequester),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.045f),
+                containerColor = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.045f),
                 focusedContainerColor = Color.White,
                 pressedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             CategoryTabContent(category, isSelected, isFocused, count)
@@ -220,9 +220,9 @@ fun CategoryTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 2.dp),
-            color = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.045f),
+            color = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.045f),
             shape = RoundedCornerShape(16.dp),
-            border = if (isSelected) BorderStroke(2.dp, AppColors.ArenaOrange.copy(alpha = 0.85f)) else BorderStroke(1.dp, Color.White.copy(alpha = 0.05f))
+            border = if (isSelected) BorderStroke(2.dp, AppColors.MeemAccent.copy(alpha = 0.85f)) else BorderStroke(1.dp, Color.White.copy(alpha = 0.05f))
         ) {
             CategoryTabContent(category, isSelected, false, count)
         }
@@ -244,7 +244,7 @@ private fun CategoryTabContent(category: Category, isActive: Boolean, isFocused:
             modifier = Modifier
                 .fillMaxHeight()
                 .width(3.dp)
-                .background(if (isActive || isFocused) AppColors.ArenaOrange else Color.Transparent)
+                .background(if (isActive || isFocused) AppColors.MeemAccent else Color.Transparent)
         )
         Text(
             text = category.categoryName,
@@ -289,14 +289,14 @@ fun ChannelRow(
                 .focusRequester(focusRequester),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
+                containerColor = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
                 focusedContainerColor = Color.White,
                 pressedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             ChannelRowContent(channel, isSelected, isFocused)
@@ -307,9 +307,9 @@ fun ChannelRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 3.dp),
-            color = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
+            color = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
             shape = RoundedCornerShape(12.dp),
-            border = if (isSelected) BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.85f)) else null
+            border = if (isSelected) BorderStroke(1.dp, AppColors.MeemAccent.copy(alpha = 0.85f)) else null
         ) {
             ChannelRowContent(channel, isSelected, false)
         }
@@ -357,7 +357,7 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
             } else {
                 Image(
                     painter = painterResource(id = R.drawable.app_logo),
-                    contentDescription = "GHOST TV",
+                    contentDescription = "MeeM IPTV",
                     modifier = Modifier.fillMaxSize(0.65f),
                     contentScale = ContentScale.Fit
                 )
@@ -601,7 +601,7 @@ private fun VodPosterCardContent(
             .background(Color(0xFF121212))
             .border(
                 width = if (isFocused) 2.dp else if (isFavorite) 1.5.dp else 0.dp,
-                color = if (isFocused) Color.White else if (isFavorite) AppColors.ArenaOrange else Color.Transparent,
+                color = if (isFocused) Color.White else if (isFavorite) AppColors.MeemAccent else Color.Transparent,
                 shape = RoundedCornerShape(12.dp)
             ),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -623,7 +623,7 @@ private fun VodPosterCardContent(
                     .build()
             }
             if (!imageLoaded) {
-                ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize())
+                MeemThumbnailPlaceholder(Modifier.fillMaxSize())
             }
             AsyncImage(
                 model = imageRequest,
@@ -648,7 +648,7 @@ private fun VodPosterCardContent(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = if (qualityTag != null) (if (qualityTag == "4K") 38.dp else 46.dp) else 6.dp, top = 6.dp),
-                    color = AppColors.ArenaOrange,
+                    color = AppColors.MeemAccent,
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Icon(
@@ -673,7 +673,7 @@ private fun VodPosterCardContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(Icons.Default.Star, contentDescription = null, tint = AppColors.ArenaOrange, modifier = Modifier.size(10.dp))
+                        Icon(Icons.Default.Star, contentDescription = null, tint = AppColors.MeemAccent, modifier = Modifier.size(10.dp))
                         Text("%.1f".format(rating), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -687,7 +687,7 @@ private fun VodPosterCardContent(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(3.dp),
-                    color = AppColors.ArenaOrange,
+                    color = AppColors.MeemAccent,
                     trackColor = Color.Transparent
                 )
             }
@@ -779,7 +779,7 @@ fun PaneSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
         modifier = modifier.fillMaxHeight(),
         color = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+        border = BorderStroke(1.dp, AppColors.MeemAccent.copy(alpha = 0.18f))
     ) {
         content()
     }
@@ -864,8 +864,8 @@ fun ContinueWatchingCard(
                 contentDescription = cleanTitle,
                 modifier = Modifier.fillMaxSize().alpha(0.8f),
                 contentScale = ContentScale.Crop,
-                loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
             )
 
             // 4K Ultra HD Badge / Quality Tag on top-start
@@ -934,7 +934,7 @@ fun ContinueWatchingCard(
                         .fillMaxWidth()
                         .height(3.dp)
                         .align(Alignment.BottomCenter),
-                    color = AppColors.ArenaOrange,
+                    color = AppColors.MeemAccent,
                     trackColor = Color.Transparent
                 )
             }
@@ -1031,8 +1031,8 @@ fun ContinueWatchingCard(
                         contentDescription = cleanTitle,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        loading = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                        error = { ArenaLiveThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                        loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
+                        error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
                     )
 
                     // Episode badge on top-start with inverted curve
@@ -1143,14 +1143,14 @@ fun ContinueWatchingCard(
 }
 
 @Composable
-fun ArenaLiveThumbnailPlaceholder(modifier: Modifier = Modifier) {
+fun MeemThumbnailPlaceholder(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.background(Color(0xFF1A1A2E)),
         contentAlignment = Alignment.Center
     ) {
         Image(
             painter = painterResource(id = R.drawable.app_logo),
-            contentDescription = "GHOST TV",
+            contentDescription = "MeeM IPTV",
             modifier = Modifier.fillMaxSize(0.45f),
             contentScale = ContentScale.Fit
         )
@@ -1178,7 +1178,7 @@ fun TvConfirmDialog(
     title: String,
     message: String,
     confirmText: String,
-    confirmColor: Color = AppColors.ArenaOrange,
+    confirmColor: Color = AppColors.MeemAccent,
     icon: ImageVector,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit

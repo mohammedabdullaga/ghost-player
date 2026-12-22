@@ -43,7 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import com.eliteprime.app.R
-import com.eliteprime.app.ui.components.ArenaLiveLogo
+import com.eliteprime.app.ui.components.MeemLogo
 import com.eliteprime.app.ui.screens.login.LoginState
 import com.eliteprime.app.ui.screens.login.LoginViewModel
 import com.eliteprime.app.ui.screens.login.SyncProgress
@@ -53,7 +53,7 @@ import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private val ArenaOrange = Color(0xFF00D2C4)
+private val MeemAccent = Color(0xFF00D2C4)
 
 @Composable
 fun TvLoginScreen(
@@ -121,11 +121,11 @@ fun TvLoginScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    ArenaLiveLogo(textSize = 26.sp)
+                                    MeemLogo(textSize = 26.sp)
 
                                     Text(
                                         text = stringResource(R.string.login_title),
-                                        color = ArenaOrange,
+                                        color = MeemAccent,
                                         fontWeight = FontWeight.Black,
                                         fontSize = 20.sp,
                                         letterSpacing = 0.5.sp,
@@ -165,12 +165,12 @@ fun TvLoginScreen(
                                             .focusRequester(loginButtonFocusRequester)
                                             .onFocusChanged { isLoginFocused = it.isFocused },
                                         colors = ClickableSurfaceDefaults.colors(
-                                            containerColor = ArenaOrange,
+                                            containerColor = MeemAccent,
                                             focusedContainerColor = Color(0xFFFF4E10)
                                         ),
                                         border = ClickableSurfaceDefaults.border(
-                                            focusedBorder = Border(BorderStroke(3.dp, ArenaOrange)),
-                                            border = Border(BorderStroke(1.dp, ArenaOrange.copy(alpha = 0.5f)))
+                                            focusedBorder = Border(BorderStroke(3.dp, MeemAccent)),
+                                            border = Border(BorderStroke(1.dp, MeemAccent.copy(alpha = 0.5f)))
                                         ),
                                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f)
                                     ) {
@@ -267,7 +267,7 @@ fun TvLoginScreen(
                                     Icon(
                                         imageVector = Icons.Default.Wifi,
                                         contentDescription = null,
-                                        tint = ArenaOrange,
+                                        tint = MeemAccent,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
@@ -285,9 +285,9 @@ fun TvLoginScreen(
                             // Store Website Info Card - RTL with website badge placed below
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                color = ArenaOrange.copy(alpha = 0.10f),
+                                color = MeemAccent.copy(alpha = 0.10f),
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, ArenaOrange.copy(alpha = 0.35f))
+                                border = BorderStroke(1.dp, MeemAccent.copy(alpha = 0.35f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
@@ -297,13 +297,13 @@ fun TvLoginScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(32.dp)
-                                            .background(ArenaOrange.copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
+                                            .background(MeemAccent.copy(alpha = 0.2f), RoundedCornerShape(8.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ShoppingCart,
                                             contentDescription = null,
-                                            tint = ArenaOrange,
+                                            tint = MeemAccent,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -324,7 +324,7 @@ fun TvLoginScreen(
                             }
                         } ?: run {
                             CircularProgressIndicator(
-                                color = ArenaOrange,
+                                color = MeemAccent,
                                 modifier = Modifier.size(44.dp),
                                 strokeWidth = 3.5.dp
                             )
@@ -416,14 +416,14 @@ private fun TvLoginTextField(
             label = {
                 Text(
                     label,
-                    color = if (isFocused) ArenaOrange else Color.White.copy(alpha = 0.4f)
+                    color = if (isFocused) MeemAccent else Color.White.copy(alpha = 0.4f)
                 )
             },
             leadingIcon = {
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = if (isFocused) ArenaOrange else Color.White.copy(alpha = 0.35f)
+                    tint = if (isFocused) MeemAccent else Color.White.copy(alpha = 0.35f)
                 )
             },
             visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation()
@@ -432,11 +432,11 @@ private fun TvLoginTextField(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
-                focusedBorderColor = ArenaOrange,
+                focusedBorderColor = MeemAccent,
                 unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
                 focusedContainerColor = Color.White.copy(alpha = 0.05f),
                 unfocusedContainerColor = Color.White.copy(alpha = 0.03f),
-                cursorColor = ArenaOrange
+                cursorColor = MeemAccent
             ),
             shape = RoundedCornerShape(12.dp),
             textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -506,7 +506,7 @@ private fun TvVpnToggle(
             Icon(
                 if (isEnabled) Icons.Default.Shield else Icons.Default.ShieldMoon,
                 contentDescription = null,
-                tint = if (isEnabled) ArenaOrange else Color.White.copy(alpha = 0.4f),
+                tint = if (isEnabled) MeemAccent else Color.White.copy(alpha = 0.4f),
                 modifier = Modifier.size(22.dp)
             )
             Text(
@@ -522,7 +522,7 @@ private fun TvVpnToggle(
                 modifier = Modifier.scale(0.8f),
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = ArenaOrange,
+                    checkedTrackColor = MeemAccent,
                     uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
                     uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
                 )
@@ -590,7 +590,7 @@ private fun TvSyncProgressView(progress: SyncProgress) {
                     .size(96.dp)
                     .background(
                         Brush.radialGradient(
-                            listOf(ArenaOrange.copy(alpha = 0.25f), Color.Transparent)
+                            listOf(MeemAccent.copy(alpha = 0.25f), Color.Transparent)
                         ),
                         CircleShape
                     )
@@ -607,7 +607,7 @@ private fun TvSyncProgressView(progress: SyncProgress) {
             // Active Progress Ring
             CircularProgressIndicator(
                 progress = { animatedProgress },
-                color = ArenaOrange,
+                color = MeemAccent,
                 strokeWidth = 7.dp,
                 strokeCap = StrokeCap.Round,
                 modifier = Modifier.fillMaxSize()
@@ -627,7 +627,7 @@ private fun TvSyncProgressView(progress: SyncProgress) {
                 )
                 Text(
                     text = if (animatedProgress >= 1f) stringResource(R.string.sync_completed_fem) else stringResource(R.string.sync_in_progress),
-                    color = ArenaOrange,
+                    color = MeemAccent,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp
                 )
@@ -660,7 +660,7 @@ private fun TvSyncProgressView(progress: SyncProgress) {
                     Icon(
                         imageVector = Icons.Default.AccessTime,
                         contentDescription = null,
-                        tint = ArenaOrange,
+                        tint = MeemAccent,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
@@ -744,7 +744,7 @@ private fun TvSyncStagePill(
                 .background(
                     when {
                         isDone -> Color(0xFF4CAF50)
-                        isActive -> ArenaOrange
+                        isActive -> MeemAccent
                         else -> Color.White.copy(alpha = 0.2f)
                     },
                     CircleShape
@@ -754,7 +754,7 @@ private fun TvSyncStagePill(
             text = label,
             color = when {
                 isDone -> Color.White.copy(alpha = 0.9f)
-                isActive -> ArenaOrange
+                isActive -> MeemAccent
                 else -> Color.White.copy(alpha = 0.45f)
             },
             fontSize = 11.sp,
@@ -775,11 +775,11 @@ private fun TvSyncCounterCard(
 ) {
     Surface(
         modifier = modifier,
-        color = if (isActive) ArenaOrange.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
+        color = if (isActive) MeemAccent.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
             1.dp,
-            if (isActive) ArenaOrange.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f)
+            if (isActive) MeemAccent.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f)
         )
     ) {
         Column(
@@ -790,7 +790,7 @@ private fun TvSyncCounterCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isActive) ArenaOrange else Color.White.copy(alpha = 0.6f),
+                tint = if (isActive) MeemAccent else Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.size(18.dp)
             )
             Text(
@@ -801,7 +801,7 @@ private fun TvSyncCounterCard(
             )
             Text(
                 text = title,
-                color = if (isActive) ArenaOrange else Color.White.copy(alpha = 0.5f),
+                color = if (isActive) MeemAccent else Color.White.copy(alpha = 0.5f),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,

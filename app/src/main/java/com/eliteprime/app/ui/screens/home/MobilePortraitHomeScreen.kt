@@ -245,11 +245,11 @@ fun MobilePortraitHomeScreen(
         // 1. SCROLLABLE PORTRAIT ASYMMETRIC EDITORIAL HERO CAROUSEL
         if (eligibleHeroItems.isNotEmpty()) {
             item(key = "portrait_hero_carousel") {
-                GhostPortraitHeroCarousel(
+                MeemPortraitHeroCarousel(
                     items = eligibleHeroItems,
                     key = { "${it.type}_${it.id}_${it.cleanTitle}" }
                 ) { hero ->
-                    GhostPortraitEditorialHeroStage(
+                    MeemPortraitEditorialHeroStage(
                         title = hero.cleanTitle,
                         overview = hero.overview,
                         posterUrl = hero.posterUrl,
@@ -300,7 +300,7 @@ fun MobilePortraitHomeScreen(
         // 1.2 TOP EUROPEAN CLUBS MATCHES (Today & Tomorrow)
         if (uiState.topTeamMatches.isNotEmpty()) {
             item(key = "portrait_top_matches_row") {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.home_top_matches_title),
                     horizontalPadding = 16.dp,
                     actionLabel = stringResource(R.string.action_see_more),
@@ -329,7 +329,7 @@ fun MobilePortraitHomeScreen(
         // 1.5 WEEKLY TRENDING ON APP SHELF (16:9 Editorial Landscape Cards)
         if (uiState.appTrendingItems.isNotEmpty()) {
             item(key = "portrait_app_trending_row") {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.trending_row_home_title),
                     horizontalPadding = 16.dp
                 ) {
@@ -366,7 +366,7 @@ fun MobilePortraitHomeScreen(
                                 else -> false
                             }
 
-                            GhostMobileEditorialLandscapeCard(
+                            MeemMobileEditorialLandscapeCard(
                                 rawTitle = title,
                                 artworkUrl = artworkUrl,
                                 rating = rating,
@@ -394,7 +394,7 @@ fun MobilePortraitHomeScreen(
         // 2. RECENTLY ADDED SHELF WITH TITLE TAGS
         if (uiState.recentlyAdded.isNotEmpty()) {
             item {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.home_recently_added),
                     horizontalPadding = 16.dp
                 ) {
@@ -463,7 +463,7 @@ fun MobilePortraitHomeScreen(
         // 3. CONTINUE WATCHING
         if (uiState.continueWatching.isNotEmpty()) {
             item {
-                GhostEditorialSectionHeader(
+                MeemEditorialSectionHeader(
                     title = stringResource(R.string.home_continue_watching),
                     horizontalPadding = 16.dp,
                     actionLabel = stringResource(R.string.action_see_more),
@@ -530,10 +530,10 @@ private fun PortraitContinueWatchingCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
             }
 
             // Subtle dark scrim + resume play badge

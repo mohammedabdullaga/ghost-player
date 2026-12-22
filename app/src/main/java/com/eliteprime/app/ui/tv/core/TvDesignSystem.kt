@@ -39,7 +39,7 @@ val TvColorScheme: ColorScheme = darkColorScheme(
 )
 
 @Composable
-fun ElitPrimeTvTheme(
+fun MeemTvTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(

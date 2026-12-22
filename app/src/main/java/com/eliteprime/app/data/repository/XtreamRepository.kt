@@ -99,7 +99,7 @@ class XtreamRepository @Inject constructor(
                     boxStore.runInTx {
                         accountBox.removeAll()
                         accountBox.put(XtreamAccount(
-                            name = "GHOST TV",
+                            name = "MeeM IPTV",
                             serverUrl = baseUrl,
                             username = user,
                             password = pass,

@@ -177,7 +177,7 @@ fun SettingsScreen(
                                 strokeWidth = 2.dp
                             )
                         } else {
-                            ArenaLiveLogo(textSize = 15.sp)
+                            MeemLogo(textSize = 15.sp)
                         }
                     }
                 }
@@ -256,7 +256,7 @@ fun SettingsScreen(
                     modifier = Modifier.weight(0.26f).fillMaxHeight(),
                     color = Color.Black.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(STRadius.xl),
-                    border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+                    border = BorderStroke(1.dp, AppColors.MeemAccent.copy(alpha = 0.18f))
                 ) {
                     Column(
                         modifier = Modifier.padding(STSpacing.md),
@@ -292,7 +292,7 @@ fun SettingsScreen(
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                             }
-                            ArenaLiveLogo(textSize = 18.sp)
+                            MeemLogo(textSize = 18.sp)
                         }
 
                         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
@@ -317,7 +317,7 @@ fun SettingsScreen(
                     modifier = Modifier.weight(0.74f).fillMaxHeight(),
                     color = Color.Black.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(STRadius.xl),
-                    border = BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.18f))
+                    border = BorderStroke(1.dp, AppColors.MeemAccent.copy(alpha = 0.18f))
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
@@ -326,7 +326,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                                Icon(selectedCategory.icon, contentDescription = null, tint = AppColors.ArenaOrange, modifier = Modifier.size(18.dp))
+                                Icon(selectedCategory.icon, contentDescription = null, tint = AppColors.MeemAccent, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = stringResource(selectedCategory.labelRes).uppercase(),
                                     color = Color.White,
@@ -337,7 +337,7 @@ fun SettingsScreen(
                             }
 
                             if (selectedCategory == SettingCategory.ACCOUNT && uiState.isSyncing) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = AppColors.ArenaOrange, strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = AppColors.MeemAccent, strokeWidth = 2.dp)
                             }
                         }
                         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
@@ -537,13 +537,13 @@ private fun NetworkSettingsContent(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .background(if (isEnabled && isAvailable) AppColors.ArenaOrange.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
+                                .background(if (isEnabled && isAvailable) AppColors.MeemAccent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 if (isEnabled && isAvailable) Icons.Default.Shield else Icons.Default.ShieldMoon,
                                 null,
-                                tint = if (isEnabled && isAvailable) AppColors.ArenaOrange else Color.White.copy(alpha = 0.4f),
+                                tint = if (isEnabled && isAvailable) AppColors.MeemAccent else Color.White.copy(alpha = 0.4f),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -569,10 +569,10 @@ private fun NetworkSettingsContent(
                             enabled = isAvailable,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = AppColors.ArenaOrange,
+                                checkedTrackColor = AppColors.MeemAccent,
                                 uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
                                 uncheckedTrackColor = Color.White.copy(alpha = 0.1f),
-                                disabledCheckedTrackColor = AppColors.ArenaOrange.copy(alpha = 0.5f),
+                                disabledCheckedTrackColor = AppColors.MeemAccent.copy(alpha = 0.5f),
                                 disabledUncheckedTrackColor = Color.White.copy(alpha = 0.05f)
                             )
                         )
@@ -607,7 +607,7 @@ private fun NetworkSettingsContent(
                                 if (speedResult != null) {
                                     Text(
                                         text = "${"%.2f".format(speedResult.megabitsPerSecond)} Mbps",
-                                        color = AppColors.ArenaOrange,
+                                        color = AppColors.MeemAccent,
                                         fontWeight = FontWeight.Black,
                                         fontSize = 20.sp
                                     )
@@ -615,12 +615,12 @@ private fun NetworkSettingsContent(
                             }
 
                             if (isTestingSpeed) {
-                                CircularProgressIndicator(color = AppColors.ArenaOrange, modifier = Modifier.size(28.dp))
+                                CircularProgressIndicator(color = AppColors.MeemAccent, modifier = Modifier.size(28.dp))
                             } else {
                                 Button(
                                     onClick = onRunSpeedTest,
                                     modifier = Modifier.height(40.dp).padding(horizontal = STSpacing.xs),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.ArenaOrange),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.MeemAccent),
                                     shape = RoundedCornerShape(STRadius.sm)
                                 ) {
                                     Text(stringResource(R.string.settings_speed_test_run), fontWeight = FontWeight.Black, fontSize = 13.sp)
@@ -650,7 +650,7 @@ private fun NetworkSettingsContent(
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.xs)) {
-                                        Icon(Icons.Default.Recommend, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.Recommend, null, tint = AppColors.MeemAccent, modifier = Modifier.size(15.dp))
                                         Text(text = recommendation, color = Color.White.copy(alpha = 0.95f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -786,10 +786,10 @@ private fun GeneralSettingsContent(
                         horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
                     ) {
                         Box(
-                            modifier = Modifier.size(40.dp).background(AppColors.ArenaOrange.copy(alpha = 0.1f), CircleShape),
+                            modifier = Modifier.size(40.dp).background(AppColors.MeemAccent.copy(alpha = 0.1f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.SwapVert, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.SwapVert, null, tint = AppColors.MeemAccent, modifier = Modifier.size(20.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -832,10 +832,10 @@ private fun GeneralSettingsContent(
                         horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
                     ) {
                         Box(
-                            modifier = Modifier.size(40.dp).background(AppColors.ArenaOrange.copy(alpha = 0.1f), CircleShape),
+                            modifier = Modifier.size(40.dp).background(AppColors.MeemAccent.copy(alpha = 0.1f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Folder, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Folder, null, tint = AppColors.MeemAccent, modifier = Modifier.size(20.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -875,13 +875,13 @@ private fun LanguageChip(
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
+                containerColor = if (isActive) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.sm)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isActive) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -897,9 +897,9 @@ private fun LanguageChip(
         Surface(
             onClick = onClick,
             modifier = modifier.height(44.dp),
-            color = if (isActive) AppColors.ArenaOrange else Color.White.copy(alpha = 0.1f),
+            color = if (isActive) AppColors.MeemAccent else Color.White.copy(alpha = 0.1f),
             shape = RoundedCornerShape(STRadius.sm),
-            border = BorderStroke(1.dp, if (isActive) AppColors.ArenaOrange else Color.White.copy(alpha = 0.1f))
+            border = BorderStroke(1.dp, if (isActive) AppColors.MeemAccent else Color.White.copy(alpha = 0.1f))
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -1226,7 +1226,7 @@ private fun SettingClickableItem(
                 )
                 Text(
                     text = subtitle,
-                    color = AppColors.ArenaOrange,
+                    color = AppColors.MeemAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1278,7 +1278,7 @@ private fun RadioOptionRow(
 ) {
     Surface(
         onClick = onClick,
-        color = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.1f) else Color.Transparent,
+        color = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.1f) else Color.Transparent,
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
@@ -1296,7 +1296,7 @@ private fun RadioOptionRow(
                 selected = isSelected,
                 onClick = null,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = AppColors.ArenaOrange,
+                    selectedColor = AppColors.MeemAccent,
                     unselectedColor = Color.White.copy(alpha = 0.2f)
                 )
             )
@@ -1326,13 +1326,13 @@ private fun SettingToggleItem(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(if (checked) AppColors.ArenaOrange.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
+                    .background(if (checked) AppColors.MeemAccent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     icon,
                     null,
-                    tint = if (checked) AppColors.ArenaOrange else Color.White.copy(alpha = 0.4f),
+                    tint = if (checked) AppColors.MeemAccent else Color.White.copy(alpha = 0.4f),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1357,7 +1357,7 @@ private fun SettingToggleItem(
                 onCheckedChange = null,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = AppColors.ArenaOrange,
+                    checkedTrackColor = AppColors.MeemAccent,
                     uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
                     uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
                 )
@@ -1382,13 +1382,13 @@ private fun SubtitleColorChip(
             modifier = Modifier.onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
+                containerColor = if (isActive) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isActive) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             SubtitleColorChipContent(label, color, isActive, isFocused)
@@ -1396,9 +1396,9 @@ private fun SubtitleColorChip(
     } else {
         Surface(
             onClick = onClick,
-            color = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
+            color = if (isActive) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.85f),
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.15f))
+            border = BorderStroke(1.dp, if (isActive) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.15f))
         ) {
             SubtitleColorChipContent(label, color, isActive, false)
         }
@@ -1450,13 +1450,13 @@ private fun SidebarItem(
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Transparent,
+                containerColor = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Transparent,
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.md)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             SidebarItemContent(label, icon, isSelected, isFocused)
@@ -1464,9 +1464,9 @@ private fun SidebarItem(
     } else {
         Surface(
             onClick = onClick,
-            color = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Transparent,
+            color = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Transparent,
             shape = RoundedCornerShape(STRadius.md),
-            border = if (isSelected) BorderStroke(1.dp, AppColors.ArenaOrange.copy(alpha = 0.85f)) else null
+            border = if (isSelected) BorderStroke(1.dp, AppColors.MeemAccent.copy(alpha = 0.85f)) else null
         ) {
             SidebarItemContent(label, icon, isSelected, false)
         }
@@ -1491,7 +1491,7 @@ private fun SidebarItemContent(label: String, icon: ImageVector, isActive: Boole
             modifier = Modifier
                 .width(3.dp)
                 .height(18.dp)
-                .background(if (isActive || isFocused) AppColors.ArenaOrange else Color.Transparent, RoundedCornerShape(50))
+                .background(if (isActive || isFocused) AppColors.MeemAccent else Color.Transparent, RoundedCornerShape(50))
         )
         Icon(
             imageVector = icon,
@@ -1543,7 +1543,7 @@ private fun AccountSettingsCard(
                 .offset(x = 90.dp, y = (-90).dp)
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(AppColors.ArenaOrange.copy(alpha = 0.16f), Color.Transparent)
+                        colors = listOf(AppColors.MeemAccent.copy(alpha = 0.16f), Color.Transparent)
                     )
                 )
         )
@@ -1561,7 +1561,7 @@ private fun AccountSettingsCard(
                 Column(verticalArrangement = Arrangement.spacedBy(STSpacing.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
                         Text(
-                            text = account.name.ifBlank { "Elite TV" },
+                            text = account.name.ifBlank { "MeeM IPTV" },
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black
@@ -1591,13 +1591,13 @@ private fun AccountSettingsCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(STSpacing.xs)
                         ) {
-                            Icon(Icons.Default.Event, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Event, null, tint = AppColors.MeemAccent, modifier = Modifier.size(15.dp))
                             Text(stringResource(R.string.settings_account_expires, expirationDate), color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
-                StatusPill(label = stringResource(R.string.generic_status_active), containerColor = AppColors.ArenaOrange, horizontalPadding = 10.dp, verticalPadding = 4.dp)
+                StatusPill(label = stringResource(R.string.generic_status_active), containerColor = AppColors.MeemAccent, horizontalPadding = 10.dp, verticalPadding = 4.dp)
             }
 
             // 2. Metrics
@@ -1743,13 +1743,13 @@ private fun SettingsActionButton(
             modifier = modifier.onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isPrimary) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                containerColor = if (isPrimary) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.sm)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isPrimary) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isPrimary) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1766,7 +1766,7 @@ private fun SettingsActionButton(
             onClick = onClick,
             modifier = modifier,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (isPrimary) AppColors.ArenaOrange else Color.White.copy(alpha = 0.1f)
+                containerColor = if (isPrimary) AppColors.MeemAccent else Color.White.copy(alpha = 0.1f)
             ),
             shape = RoundedCornerShape(STRadius.sm)
         ) {
@@ -1855,8 +1855,8 @@ private fun AboutSettingsContent(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
                 ) {
                     Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        AboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "GHOST TV")
-                        AboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "GHOST TV Dev Team")
+                        AboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "MeeM IPTV")
+                        AboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "MeeM IPTV Dev Team")
                         AboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     }
                 }
@@ -1908,7 +1908,7 @@ private fun EditAccountDialog(
                 text = stringResource(R.string.settings_edit_account), 
                 fontWeight = FontWeight.Black,
                 fontSize = 18.sp,
-                color = AppColors.ArenaOrange
+                color = AppColors.MeemAccent
             ) 
         },
         text = {
@@ -1928,11 +1928,11 @@ private fun EditAccountDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = AppColors.ArenaOrange,
+                        focusedBorderColor = AppColors.MeemAccent,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
                         focusedContainerColor = Color.White.copy(alpha = 0.05f),
                         unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        cursorColor = AppColors.ArenaOrange
+                        cursorColor = AppColors.MeemAccent
                     )
                 )
                 
@@ -1956,11 +1956,11 @@ private fun EditAccountDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = AppColors.ArenaOrange,
+                        focusedBorderColor = AppColors.MeemAccent,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
                         focusedContainerColor = Color.White.copy(alpha = 0.05f),
                         unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        cursorColor = AppColors.ArenaOrange
+                        cursorColor = AppColors.MeemAccent
                     )
                 )
             }
@@ -1968,7 +1968,7 @@ private fun EditAccountDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(account.copy(username = username, password = password)) },
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.ArenaOrange),
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.MeemAccent),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(stringResource(R.string.generic_save_changes), fontWeight = FontWeight.Black)

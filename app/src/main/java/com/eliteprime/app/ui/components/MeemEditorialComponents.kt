@@ -62,11 +62,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
 /**
- * Displays the Ghost TV app logo centered on a clean dark surface whenever a VOD poster
+ * Displays the MeeM IPTV app logo centered on a clean dark surface whenever a VOD poster
  * or Live Channel logo is missing, blank, or fails to load.
  */
 @Composable
-fun GhostAppLogoPlaceholder(
+fun MeemAppLogoPlaceholder(
     modifier: Modifier = Modifier,
     logoScale: Float = 0.50f
 ) {
@@ -76,7 +76,7 @@ fun GhostAppLogoPlaceholder(
     ) {
         Image(
             painter = painterResource(id = R.drawable.app_logo),
-            contentDescription = "GHOST TV",
+            contentDescription = "MeeM IPTV",
             modifier = Modifier.fillMaxSize(logoScale),
             contentScale = ContentScale.Fit
         )
@@ -88,7 +88,7 @@ fun GhostAppLogoPlaceholder(
  */
 fun resolveCardDisplayTitle(rawTitle: String?): String {
     val raw = rawTitle.orEmpty()
-    return cleanStreamName(raw).ifBlank { raw.trim().ifBlank { "GHOST TV" } }
+    return cleanStreamName(raw).ifBlank { raw.trim().ifBlank { "MeeM IPTV" } }
 }
 
 /**
@@ -96,7 +96,7 @@ fun resolveCardDisplayTitle(rawTitle: String?): String {
  * Replaces full-bleed wide banners with an angled/layered framed poster card + structured metadata rail.
  */
 @Composable
-fun GhostEditorialHeroStage(
+fun MeemEditorialHeroStage(
     title: String,
     overview: String?,
     posterUrl: String?,
@@ -203,7 +203,7 @@ fun GhostEditorialHeroStage(
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
                                 loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize()) }
+                                error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize()) }
                             )
                         }
                     }
@@ -366,7 +366,7 @@ fun GhostEditorialHeroStage(
  * Compact asymmetric split editorial hero stage tailored for Mobile Portrait.
  */
 @Composable
-fun GhostPortraitEditorialHeroStage(
+fun MeemPortraitEditorialHeroStage(
     title: String,
     overview: String?,
     posterUrl: String?,
@@ -463,10 +463,10 @@ fun GhostPortraitEditorialHeroStage(
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop,
                                         loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                                     )
                                 } else {
-                                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                                 }
                             }
                         }
@@ -556,7 +556,7 @@ fun GhostPortraitEditorialHeroStage(
                     content = actions
                 )
 
-                // Subtle carousel progress indicator (when used standalone outside GhostPortraitHeroCarousel)
+                // Subtle carousel progress indicator (when used standalone outside MeemPortraitHeroCarousel)
                 if (totalCount > 1) {
                     val visibleDots = minOf(totalCount, 6)
                     val activeDot = currentIndex % visibleDots
@@ -590,7 +590,7 @@ fun GhostPortraitEditorialHeroStage(
  * and automatic rotation that pauses while the user is interacting.
  */
 @Composable
-fun <T> GhostPortraitHeroCarousel(
+fun <T> MeemPortraitHeroCarousel(
     items: List<T>,
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 14.dp,
@@ -681,7 +681,7 @@ fun <T> GhostPortraitHeroCarousel(
  * Clean editorial shelf header with zero vertical accent bars.
  */
 @Composable
-fun GhostEditorialSectionHeader(
+fun MeemEditorialSectionHeader(
     title: String,
     horizontalPadding: Dp = 20.dp,
     badge: String? = null,
@@ -768,7 +768,7 @@ fun GhostEditorialSectionHeader(
  * Strict fixed width & height guarantees 100% uniform card geometry even when metadata or images are missing.
  */
 @Composable
-fun GhostTvEditorialLandscapeCard(
+fun MeemTvEditorialLandscapeCard(
     rawTitle: String,
     artworkUrl: String?,
     rating: Double? = null,
@@ -845,10 +845,10 @@ fun GhostTvEditorialLandscapeCard(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                         loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize()) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize()) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize())
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize())
                 }
             }
 
@@ -915,7 +915,7 @@ fun GhostTvEditorialLandscapeCard(
  * paired with a fixed-height metadata rail on the right.
  */
 @Composable
-fun GhostMobileEditorialLandscapeCard(
+fun MeemMobileEditorialLandscapeCard(
     rawTitle: String,
     artworkUrl: String?,
     rating: String? = null,
@@ -985,10 +985,10 @@ fun GhostMobileEditorialLandscapeCard(
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit,
                             loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize()) }
+                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize()) }
                         )
                     } else {
-                        GhostAppLogoPlaceholder(Modifier.fillMaxSize())
+                        MeemAppLogoPlaceholder(Modifier.fillMaxSize())
                     }
                 }
 

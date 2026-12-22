@@ -64,7 +64,7 @@ fun ExploreByBrandShelf(
     listState: LazyListState = rememberLazyListState(),
     itemFocusRequesters: MutableMap<String, FocusRequester>? = null
 ) {
-    GhostEditorialSectionHeader(
+    MeemEditorialSectionHeader(
         title = stringResource(R.string.home_explore_by_brand),
         horizontalPadding = horizontalPadding
     ) {
@@ -179,7 +179,7 @@ fun BrandArtworkCard(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            GhostAppLogoPlaceholder(
+            MeemAppLogoPlaceholder(
                 modifier = Modifier.fillMaxSize(),
                 logoScale = 0.50f
             )

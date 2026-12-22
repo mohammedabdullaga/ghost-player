@@ -101,7 +101,7 @@ fun MobileSecondaryButton(
  * Unified mobile filter / date / category pill chip (16dp corner radius).
  */
 @Composable
-fun GhostMobilePillChip(
+fun MeemMobilePillChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

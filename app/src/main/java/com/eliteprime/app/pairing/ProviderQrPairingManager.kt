@@ -192,7 +192,7 @@ class ProviderQrPairingManager @Inject constructor(
                         if (success) {
                             _state.value = _state.value.copy(
                                 status = ProviderQrPairingStatus.COMPLETE,
-                                message = "Provider added from phone: GHOST TV",
+                                message = "Provider added from phone: MeeM IPTV",
                                 username = username,
                                 password = password
                             )
@@ -305,7 +305,7 @@ class ProviderQrPairingManager @Inject constructor(
         val isAr = isArabicLocale()
         val htmlLang = if (isAr) "ar" else "en"
         val htmlDir = if (isAr) "rtl" else "ltr"
-        val pageTitle = if (isAr) "GHOST TV - إقران التلفزيون" else "GHOST TV - TV Pairing"
+        val pageTitle = if (isAr) "MeeM IPTV - إقران التلفزيون" else "MeeM IPTV - TV Pairing"
         val subtitle = if (isAr) "تسجيل الدخول وإقران التلفزيون بسرعة وأمان" else "Fast and secure TV sign-in & pairing"
         val usernameLabel = if (isAr) "اسم المستخدم" else "Username"
         val usernameHint = if (isAr) "أدخل اسم المستخدم" else "Enter username"
@@ -471,7 +471,7 @@ class ProviderQrPairingManager @Inject constructor(
         </head>
         <body>
         <main class="card">
-          <div class="logo">GHOST <span>TV</span></div>
+          <div class="logo">MeeM <span>IPTV</span></div>
           <div class="subtitle">$subtitle</div>
           <form method="post" action="/submit">
             <input type="hidden" name="token" value="${token.escapeHtml()}">
@@ -503,7 +503,7 @@ class ProviderQrPairingManager @Inject constructor(
         val isAr = isArabicLocale()
         val htmlLang = if (isAr) "ar" else "en"
         val htmlDir = if (isAr) "rtl" else "ltr"
-        val pageTitle = if (isAr) "GHOST TV - تم الإرسال بنجاح" else "GHOST TV - Sent Successfully"
+        val pageTitle = if (isAr) "MeeM IPTV - تم الإرسال بنجاح" else "MeeM IPTV - Sent Successfully"
         val heading = if (isAr) "تم الإرسال إلى التلفزيون!" else "Sent to TV!"
         val bodyText = if (isAr) "تم استلام بياناتك بنجاح. يرجى متابعة شاشة التلفزيون للاستمتاع بالمشاهدة." else "Your credentials were received. Please check your TV screen to start watching."
         return """
@@ -572,7 +572,7 @@ class ProviderQrPairingManager @Inject constructor(
         </head>
         <body>
         <main class="card">
-          <div class="logo">GHOST <span>TV</span></div>
+          <div class="logo">MeeM <span>IPTV</span></div>
           <div class="icon-wrap">✓</div>
           <h1>$heading</h1>
           <p>$bodyText</p>
@@ -586,7 +586,7 @@ class ProviderQrPairingManager @Inject constructor(
         val isAr = isArabicLocale()
         val htmlLang = if (isAr) "ar" else "en"
         val htmlDir = if (isAr) "rtl" else "ltr"
-        val pageTitle = if (isAr) "GHOST TV - تنبيه" else "GHOST TV - Notice"
+        val pageTitle = if (isAr) "MeeM IPTV - تنبيه" else "MeeM IPTV - Notice"
         val heading = if (isAr) "تعذر الاتصال" else "Connection Error"
         val retryBtn = if (isAr) "الرجوع والمحاولة مجدداً" else "Go Back & Try Again"
         return """
@@ -641,7 +641,7 @@ class ProviderQrPairingManager @Inject constructor(
         </head>
         <body>
         <main class="card">
-          <div class="logo">GHOST <span>TV</span></div>
+          <div class="logo">MeeM <span>IPTV</span></div>
           <h1>$heading</h1>
           <p>${message.escapeHtml()}</p>
           <button onclick="window.history.back()">$retryBtn</button>

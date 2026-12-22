@@ -54,14 +54,14 @@ import coil3.size.Size
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
-import com.eliteprime.app.ui.components.GhostEditorialSectionHeader
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobilePortraitSeriesDetailScreen
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
 import com.eliteprime.app.ui.screens.details.SeriesDetailsViewModel
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.GhostTvPillChip
+import com.eliteprime.app.ui.tv.core.MeemTvPillChip
 import com.eliteprime.app.ui.tv.core.NeonPrimaryTvButton
 import com.eliteprime.app.ui.tv.core.NeonSecondaryTvButton
 import com.eliteprime.app.util.formatPositionMs
@@ -267,10 +267,10 @@ fun TvSeriesDetailsScreen(
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentScale = ContentScale.Crop,
                                                 loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                                error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                                error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                                             )
                                         } else {
-                                            GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                            MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                                         }
                                     }
                                 }
@@ -461,7 +461,7 @@ fun TvSeriesDetailsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            GhostEditorialSectionHeader(
+                            MeemEditorialSectionHeader(
                                 title = stringResource(R.string.detail_seasons_episodes),
                                 horizontalPadding = 36.dp,
                                 badge = selectedSeason?.let {
@@ -476,7 +476,7 @@ fun TvSeriesDetailsScreen(
                                     ) {
                                         items(seasons, key = { "season_${it.season.id}" }) { swE ->
                                             val isSelected = selectedSeason?.season?.id == swE.season.id
-                                            GhostTvPillChip(
+                                            MeemTvPillChip(
                                                 label = swE.season.name,
                                                 badge = "${swE.episodes.size}",
                                                 selected = isSelected,
@@ -557,7 +557,7 @@ fun TvSeriesDetailsScreen(
                 // ITEM 3: MORE LIKE THIS SHELF
                 if (relatedSeries.isNotEmpty()) {
                     item(key = "series_related_${s.id}") {
-                        GhostEditorialSectionHeader(
+                        MeemEditorialSectionHeader(
                             title = stringResource(R.string.detail_more_like_this),
                             horizontalPadding = 36.dp,
                             badge = "${relatedSeries.size}"
@@ -650,10 +650,10 @@ private fun TvEpisodeEditorialCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f)
             }
 
             if (isResumeEpisode) {
@@ -796,10 +796,10 @@ private fun TvRelatedSeriesEditorialCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
             }
         }
 

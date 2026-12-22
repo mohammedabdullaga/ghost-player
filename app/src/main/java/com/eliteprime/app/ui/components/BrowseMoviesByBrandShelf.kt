@@ -76,7 +76,7 @@ fun BrowseMoviesByBrandShelf(
     listState: LazyListState = rememberLazyListState(),
     brandFocusRequesters: Map<String, FocusRequester> = emptyMap()
 ) {
-    GhostEditorialSectionHeader(
+    MeemEditorialSectionHeader(
         title = stringResource(R.string.vod_browse_by_brand_title),
         horizontalPadding = horizontalPadding
     ) {

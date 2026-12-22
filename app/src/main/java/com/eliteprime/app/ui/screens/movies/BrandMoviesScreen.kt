@@ -96,7 +96,7 @@ import com.eliteprime.app.data.model.VodBrandMovieItem
 import com.eliteprime.app.data.model.VodBrandRegistry
 import com.eliteprime.app.data.model.VodBrandSortOption
 import com.eliteprime.app.data.model.VodBrandTagFilter
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -503,7 +503,7 @@ private fun BrandCollectionHeroHeader(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            GhostAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.35f)
+            MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.35f)
         }
 
         // Bottom vertical scrim + directional gradient for guaranteed text readability
@@ -1202,7 +1202,7 @@ private fun BrandMoviePosterCard(
             if (imageRequest != null) {
                 var imageLoaded by remember(item.movie.streamIcon) { mutableStateOf(false) }
                 if (!imageLoaded) {
-                    GhostAppLogoPlaceholder(
+                    MeemAppLogoPlaceholder(
                         modifier = Modifier.fillMaxSize(),
                         logoScale = 0.42f
                     )
@@ -1216,7 +1216,7 @@ private fun BrandMoviePosterCard(
                     onError = { imageLoaded = false }
                 )
             } else {
-                GhostAppLogoPlaceholder(
+                MeemAppLogoPlaceholder(
                     modifier = Modifier.fillMaxSize(),
                     logoScale = 0.42f
                 )

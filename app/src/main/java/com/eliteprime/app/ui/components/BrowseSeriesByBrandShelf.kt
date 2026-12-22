@@ -80,7 +80,7 @@ fun BrowseSeriesByBrandShelf(
         brands.filter { !it.isOptionalBrand || brandCounts.isEmpty() || (brandCounts[it.id] ?: 0) > 0 }
     }
 
-    GhostEditorialSectionHeader(
+    MeemEditorialSectionHeader(
         title = stringResource(R.string.series_browse_by_brand_title),
         horizontalPadding = horizontalPadding
     ) {

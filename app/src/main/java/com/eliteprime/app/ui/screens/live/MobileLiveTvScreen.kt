@@ -868,7 +868,7 @@ fun MobileLiveTvScreen(
                         viewModel.addCustomGroup(newGroupName)
                         showAddGroupDialog = false
                         newGroupName = ""
-                    }) { Text(stringResource(R.string.generic_create), color = AppColors.ArenaOrange) }
+                    }) { Text(stringResource(R.string.generic_create), color = AppColors.MeemAccent) }
                 },
                 dismissButton = {
                     TextButton(onClick = { showAddGroupDialog = false }) { Text(stringResource(R.string.generic_cancel)) }
@@ -940,7 +940,7 @@ fun MobileLiveTvScreen(
                     Column {
                         ListItem(
                             headlineContent = { Text(if (channel.isFavorite) stringResource(R.string.fav_remove) else stringResource(R.string.fav_add)) },
-                            leadingContent = { Icon(if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = AppColors.ArenaOrange) },
+                            leadingContent = { Icon(if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder, null, tint = AppColors.MeemAccent) },
                             modifier = Modifier.clickable { 
                                 viewModel.toggleFavorite(channel)
                                 selectedChannelForOptions = null
@@ -958,7 +958,7 @@ fun MobileLiveTvScreen(
                         val groups = uiState.categories.filter { it.id >= 1000000 }
                         if (groups.isNotEmpty()) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = LivePalette.hairline)
-                            Text(stringResource(R.string.group_add_to), style = MaterialTheme.typography.labelSmall, color = AppColors.ArenaOrange, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            Text(stringResource(R.string.group_add_to), style = MaterialTheme.typography.labelSmall, color = AppColors.MeemAccent, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                             groups.forEach { group ->
                                 ListItem(
                                     headlineContent = { Text(group.categoryName) },
@@ -991,7 +991,7 @@ fun MobileLiveTvScreen(
                     Column {
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.group_create_title)) },
-                            leadingContent = { Icon(Icons.Default.Add, null, tint = AppColors.ArenaOrange) },
+                            leadingContent = { Icon(Icons.Default.Add, null, tint = AppColors.MeemAccent) },
                             modifier = Modifier.clickable(enabled = canInteract) { 
                                 showAddGroupDialog = true
                                 selectedCategoryForOptions = null
@@ -1048,14 +1048,14 @@ private fun CategoryTabWithLongClick(
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
+                containerColor = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
                 focusedContainerColor = Color.White,
                 pressedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             CategoryTabContent(category, isSelected, isFocused)
@@ -1126,10 +1126,10 @@ private fun ReorderCategoryRow(
         ) {
             Text(category.categoryName, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton(onClick = onMoveUp, modifier = Modifier.size(24.dp)) {
-                Icon(Icons.Default.ArrowUpward, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.ArrowUpward, null, tint = AppColors.MeemAccent, modifier = Modifier.size(16.dp))
             }
             IconButton(onClick = onMoveDown, modifier = Modifier.size(24.dp)) {
-                Icon(Icons.Default.ArrowDownward, null, tint = AppColors.ArenaOrange, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.ArrowDownward, null, tint = AppColors.MeemAccent, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -1161,14 +1161,14 @@ private fun ChannelRowWithLongClick(
                 .focusRequester(focusRequester),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
+                containerColor = if (isSelected) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
                 focusedContainerColor = Color.White,
                 pressedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
             border = ClickableSurfaceDefaults.border(
                 focusedBorder = Border(BorderStroke(2.dp, Color.White)),
-                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent))
+                border = Border(BorderStroke(2.dp, if (isSelected) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent))
             )
         ) {
             ChannelRowContent(channel, isSelected, isFocused)
@@ -1219,10 +1219,10 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().padding(6.dp),
                     contentScale = ContentScale.Fit,
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.74f)
             }
             if (channel.isFavorite) {
                 Box(modifier = Modifier.align(Alignment.TopEnd).offset(x=4.dp, y=(-4).dp).size(14.dp).background(Color(0xFFFFD700), CircleShape), contentAlignment = Alignment.Center) {
@@ -1256,12 +1256,12 @@ private fun EpgRow(program: EPGProgram, isCurrent: Boolean) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(44.dp)) {
             Text(
                 text = startTime,
-                color = if (isCurrent) AppColors.ArenaOrange else Color.White.copy(alpha = 0.6f),
+                color = if (isCurrent) AppColors.MeemAccent else Color.White.copy(alpha = 0.6f),
                 fontWeight = if (isCurrent) FontWeight.Black else FontWeight.Bold,
                 fontSize = 12.sp
             )
             if (isCurrent) {
-                Text(stringResource(R.string.epg_now), color = AppColors.ArenaOrange, fontWeight = FontWeight.Black, fontSize = 8.sp)
+                Text(stringResource(R.string.epg_now), color = AppColors.MeemAccent, fontWeight = FontWeight.Black, fontSize = 8.sp)
             }
         }
         
@@ -1284,7 +1284,7 @@ private fun EpgRow(program: EPGProgram, isCurrent: Boolean) {
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(3.dp),
-                    color = AppColors.ArenaOrange,
+                    color = AppColors.MeemAccent,
                     trackColor = Color.White.copy(alpha = 0.1f),
                     strokeCap = StrokeCap.Round
                 )
@@ -1318,7 +1318,7 @@ private fun LiveTopNavBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ArenaLiveLogo(textSize = 20.sp)
+            MeemLogo(textSize = 20.sp)
 
             Spacer(modifier = Modifier.width(32.dp))
 
@@ -1367,12 +1367,12 @@ private fun LiveRoundIconButton(
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
+                containerColor = if (isActive) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
                 focusedContainerColor = Color.White
             ),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             border = ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(2.dp, if (isActive) AppColors.ArenaOrange.copy(alpha = 0.85f) else Color.Transparent)),
+                border = Border(BorderStroke(2.dp, if (isActive) AppColors.MeemAccent.copy(alpha = 0.85f) else Color.Transparent)),
                 focusedBorder = Border(BorderStroke(2.dp, Color.White))
             )
         ) {
@@ -1388,12 +1388,12 @@ private fun LiveRoundIconButton(
     } else {
         IconButton(
             onClick = onClick,
-            modifier = Modifier.size(40.dp).background(if (isActive) AppColors.ArenaOrange.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.35f), CircleShape)
+            modifier = Modifier.size(40.dp).background(if (isActive) AppColors.MeemAccent.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.35f), CircleShape)
         ) {
             Icon(
                 icon, 
                 contentDescription = contentDescription, 
-                tint = if (isActive) AppColors.ArenaOrange else Color.White, 
+                tint = if (isActive) AppColors.MeemAccent else Color.White, 
                 modifier = Modifier.size(20.dp)
             )
         }

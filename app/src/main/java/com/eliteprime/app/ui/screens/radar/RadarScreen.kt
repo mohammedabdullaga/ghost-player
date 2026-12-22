@@ -52,9 +52,9 @@ import com.eliteprime.app.data.model.RadarMatch
 import com.eliteprime.app.data.model.RadarMatchStatus
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
 import com.eliteprime.app.data.model.WhitelistedLeague
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
-import com.eliteprime.app.ui.components.GhostMobilePillChip
-import com.eliteprime.app.ui.components.GhostMobileRailScaffold
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemMobilePillChip
+import com.eliteprime.app.ui.components.MeemMobileRailScaffold
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobileNavTab
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
@@ -104,7 +104,7 @@ fun RadarScreen(
         )
     }
 
-    GhostMobileRailScaffold(
+    MeemMobileRailScaffold(
         activeTab = MobileNavTab.RADAR,
         onTabSelected = { tab ->
             when (tab) {
@@ -151,13 +151,13 @@ fun RadarScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    GhostMobilePillChip(
+                    MeemMobilePillChip(
                         label = stringResource(R.string.radar_tab_matches),
                         icon = Icons.Default.SportsSoccer,
                         selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
                         onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
                     )
-                    GhostMobilePillChip(
+                    MeemMobilePillChip(
                         label = stringResource(R.string.radar_tab_trending),
                         icon = Icons.Default.LocalFireDepartment,
                         selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
@@ -195,14 +195,14 @@ fun RadarScreen(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    GhostMobilePillChip(
+                    MeemMobilePillChip(
                         label = stringResource(R.string.radar_tab_matches),
                         icon = Icons.Default.SportsSoccer,
                         selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
                     )
-                    GhostMobilePillChip(
+                    MeemMobilePillChip(
                         label = stringResource(R.string.radar_tab_trending),
                         icon = Icons.Default.LocalFireDepartment,
                         selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
@@ -227,14 +227,14 @@ fun RadarScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item {
-                            GhostMobilePillChip(
+                            MeemMobilePillChip(
                                 label = stringResource(R.string.radar_filter_all),
                                 selected = uiState.selectedLeagueId == null,
                                 onClick = { viewModel.selectLeagueFilter(null) }
                             )
                         }
                         items(filterLeagues, key = { it.id }) { league ->
-                            GhostMobilePillChip(
+                            MeemMobilePillChip(
                                 label = if (isArabicLocale) league.displayNameAr else league.displayNameEn,
                                 selected = uiState.selectedLeagueId == league.id,
                                 onClick = { viewModel.selectLeagueFilter(league.id) }
@@ -958,10 +958,10 @@ private fun MobileTrendingCard(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                         loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                 }
             }
 

@@ -49,8 +49,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
-import com.eliteprime.app.ui.components.GhostEditorialSectionHeader
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobilePortraitMovieDetailScreen
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
@@ -239,10 +239,10 @@ fun TvMovieDetailsScreen(
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentScale = ContentScale.Crop,
                                                 loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                                error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                                                error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                                             )
                                         } else {
-                                            GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                                            MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                                         }
                                     }
                                 }
@@ -491,7 +491,7 @@ fun TvMovieDetailsScreen(
                 // ITEM 2: MORE LIKE THIS SHELF
                 if (relatedMovies.isNotEmpty()) {
                     item(key = "movie_related_${m.id}") {
-                        GhostEditorialSectionHeader(
+                        MeemEditorialSectionHeader(
                             title = stringResource(R.string.detail_more_like_this),
                             horizontalPadding = 36.dp,
                             badge = "${relatedMovies.size}"
@@ -570,10 +570,10 @@ private fun TvRelatedMovieEditorialCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
             }
         }
 

@@ -109,7 +109,7 @@ private fun CategoryQuickFilter.label(): String = when (this) {
  * Designed as an unmistakable primary browsing CTA on both TV and Mobile.
  */
 @Composable
-fun GhostCategoryBrowserTriggerBar(
+fun MeemCategoryBrowserTriggerBar(
     title: String,
     categoriesCount: Int,
     onOpenBrowser: () -> Unit,
@@ -350,7 +350,7 @@ fun GhostCategoryBrowserTriggerBar(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GhostMobileCategoryBottomSheet(
+fun MeemMobileCategoryBottomSheet(
     title: String,
     categories: List<Category>,
     countProvider: (String) -> Int,
@@ -675,7 +675,7 @@ fun GhostMobileCategoryBottomSheet(
  * roomy 2-line category cards, clear item counts, and crisp D-Pad focus highlights.
  */
 @Composable
-fun GhostTvCategoryBrowserDialog(
+fun MeemTvCategoryBrowserDialog(
     title: String,
     categories: List<Category>,
     countProvider: (String) -> Int,
@@ -995,7 +995,7 @@ fun GhostTvCategoryBrowserDialog(
                                     } else {
                                         Modifier.weight(1f)
                                     }
-                                    GhostTvCategoryTile(
+                                    MeemTvCategoryTile(
                                         name = category.categoryName,
                                         formattedCount = formattedCount,
                                         modifier = mod,
@@ -1018,7 +1018,7 @@ fun GhostTvCategoryBrowserDialog(
 }
 
 @Composable
-private fun GhostTvCategoryTile(
+private fun MeemTvCategoryTile(
     name: String,
     formattedCount: String?,
     modifier: Modifier = Modifier,

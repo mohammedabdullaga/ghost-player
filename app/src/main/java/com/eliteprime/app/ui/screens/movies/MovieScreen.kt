@@ -269,7 +269,7 @@ private fun MobileMovieScreenContent(
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-    GhostMobileRailScaffold(
+    MeemMobileRailScaffold(
         activeTab = MobileNavTab.MOVIES,
         onTabSelected = { tab ->
             when (tab) {
@@ -311,11 +311,11 @@ private fun MobileMovieScreenContent(
             // 1. ASYMMETRIC EDITORIAL HERO STAGE
             item(key = "mobile_movie_hero_stage") {
                 if (isPortrait && eligibleBannerItems.isNotEmpty()) {
-                    GhostPortraitHeroCarousel(
+                    MeemPortraitHeroCarousel(
                         items = eligibleBannerItems,
                         key = { "movie_hero_${it.movie.id}" }
                     ) { hero ->
-                        GhostPortraitEditorialHeroStage(
+                        MeemPortraitEditorialHeroStage(
                             title = hero.cleanTitle,
                             overview = hero.overview,
                             posterUrl = hero.posterUrl,
@@ -341,7 +341,7 @@ private fun MobileMovieScreenContent(
                     }
                 } else if (currentHero != null) {
                     val hero = currentHero
-                    GhostEditorialHeroStage(
+                    MeemEditorialHeroStage(
                             title = hero.cleanTitle,
                             overview = hero.overview,
                             posterUrl = hero.posterUrl,
@@ -373,7 +373,7 @@ private fun MobileMovieScreenContent(
             // 2. CATEGORY BROWSER TRIGGER BAR (replaces flat chip strip -> modal bottom sheet)
             if (movieCategories.isNotEmpty()) {
                 item(key = "mobile_movie_category_browser_trigger") {
-                    GhostCategoryBrowserTriggerBar(
+                    MeemCategoryBrowserTriggerBar(
                         title = stringResource(R.string.home_movie_categories),
                         categoriesCount = movieCategories.size,
                         onOpenBrowser = { showCategoriesPopup = true },
@@ -403,7 +403,7 @@ private fun MobileMovieScreenContent(
                             itemsIndexed(trendingMovies, key = { _, entry -> "trend_movie_${entry.media.id}" }) { _, entry ->
                                 val movie = entry.media
                                 val rating = if (movie.rating > 0) String.format(java.util.Locale.US, "%.1f", movie.rating) else null
-                                GhostMobileEditorialLandscapeCard(
+                                MeemMobileEditorialLandscapeCard(
                                     rawTitle = movie.name,
                                     artworkUrl = movie.streamIcon?.takeIf { it.isNotBlank() } ?: movie.backdropUrl,
                                     rating = rating,
@@ -530,7 +530,7 @@ private fun MobileMovieScreenContent(
 
     // MODAL CATEGORY BROWSER BOTTOM SHEET
     if (showCategoriesPopup) {
-        GhostMobileCategoryBottomSheet(
+        MeemMobileCategoryBottomSheet(
             title = stringResource(R.string.home_all_movie_categories),
             categories = movieCategories,
             countProvider = { catId -> viewModel.getCategoryCount(catId) },
@@ -812,10 +812,10 @@ fun MobilePosterCardWithTag(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                         loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                 }
             }
 
@@ -939,10 +939,10 @@ private fun MobileMovieContinueCard(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
                 )
             } else {
-                GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
             }
 
             LinearProgressIndicator(

@@ -45,7 +45,7 @@ object AppColors {
     val LiveAccentAmber = Color(0xFF00D2C4)
     val LiveFocusBar = Color(0xFFFFFFFF)
 
-    val ArenaOrange = Color(0xFF00D2C4)  // Clean Teal brand accent
+    val MeemAccent = Color(0xFF00D2C4)  // Clean Teal brand accent
 
     // Premium/Trending colors
     val Gold = Color(0xFFFFD700)

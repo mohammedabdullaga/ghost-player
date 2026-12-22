@@ -44,7 +44,7 @@ import com.eliteprime.app.data.model.RadarMatch
 import com.eliteprime.app.data.model.RadarMatchStatus
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
 import com.eliteprime.app.data.model.WhitelistedLeague
-import com.eliteprime.app.ui.components.GhostAppLogoPlaceholder
+import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
 import com.eliteprime.app.ui.screens.radar.CompactMatchCardContent
@@ -55,8 +55,8 @@ import com.eliteprime.app.ui.screens.radar.RadarSubTab
 import com.eliteprime.app.ui.screens.radar.RadarViewModel
 import com.eliteprime.app.ui.screens.radar.TrendingSectionHeader
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.GhostTvPillChip
-import com.eliteprime.app.ui.tv.core.GhostTvRailScaffold
+import com.eliteprime.app.ui.tv.core.MeemTvPillChip
+import com.eliteprime.app.ui.tv.core.MeemTvRailScaffold
 import com.eliteprime.app.ui.tv.core.TvNavTab
 import java.util.Locale
 
@@ -112,7 +112,7 @@ fun TvRadarScreen(
         )
     }
 
-    GhostTvRailScaffold(
+    MeemTvRailScaffold(
         activeTab = TvNavTab.RADAR,
         topBarFocusRequester = topBarFocusRequester,
         onTabSelected = { tab ->
@@ -152,7 +152,7 @@ fun TvRadarScreen(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                GhostTvPillChip(
+                MeemTvPillChip(
                     label = stringResource(R.string.radar_tab_matches),
                     icon = Icons.Default.SportsSoccer,
                     selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
@@ -161,7 +161,7 @@ fun TvRadarScreen(
                     onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
                 )
 
-                GhostTvPillChip(
+                MeemTvPillChip(
                     label = stringResource(R.string.radar_tab_trending),
                     icon = Icons.Default.LocalFireDepartment,
                     selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
@@ -170,7 +170,7 @@ fun TvRadarScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                GhostTvPillChip(
+                MeemTvPillChip(
                     label = stringResource(R.string.radar_refresh),
                     icon = Icons.Default.Refresh,
                     selected = false,
@@ -195,7 +195,7 @@ fun TvRadarScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item {
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = stringResource(R.string.radar_filter_all),
                                 selected = uiState.selectedLeagueId == null,
                                 modifier = railEdgeFocusModifier,
@@ -203,7 +203,7 @@ fun TvRadarScreen(
                             )
                         }
                         items(filterLeagues, key = { it.id }) { league ->
-                            GhostTvPillChip(
+                            MeemTvPillChip(
                                 label = if (isArabicLocale) league.displayNameAr else league.displayNameEn,
                                 selected = uiState.selectedLeagueId == league.id,
                                 onClick = { viewModel.selectLeagueFilter(league.id) }
@@ -479,10 +479,10 @@ private fun TvTrendingMediaCard(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                         loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
+                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
                     )
                 } else {
-                    GhostAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
+                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
                 }
             }
 

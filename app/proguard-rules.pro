@@ -1,5 +1,5 @@
 # -------------------------------------------------------------------------
-# ArenaLive - Minimum Safe Protection (Mixed Device Compatibility)
+# MeeM IPTV - Minimum Safe Protection (Mixed Device Compatibility)
 # -------------------------------------------------------------------------
 
 # Disable aggressive bytecode optimizations to prevent ART/JIT compiler bugs on budget TV boxes
