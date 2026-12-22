@@ -48,8 +48,11 @@ import com.eliteprime.app.pairing.ProviderQrPairingState
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import com.eliteprime.app.ui.components.AppBackground
 import com.eliteprime.app.ui.components.MeemLogo
+import com.eliteprime.app.ui.theme.LocalControlPlaneConfig
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 
@@ -96,17 +99,43 @@ fun LoginScreen(
         }
     }
 
+    val controlConfig = LocalControlPlaneConfig.current
+    val loginBannerUrl = controlConfig.resolvedLoginBannerUrl()
+
     AppBackground {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0)
-        ) { paddingValues ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
-            ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (loginBannerUrl != null) {
+                AsyncImage(
+                    model = loginBannerUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.24f)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF0A1628).copy(alpha = 0.55f),
+                                    Color(0xFF0A1628).copy(alpha = 0.88f)
+                                )
+                            )
+                        )
+                )
+            }
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0)
+            ) { paddingValues ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                    contentAlignment = Alignment.Center
+                ) {
                 if (isTv) {
                     TvLoginLayout(
                         state = state,
@@ -140,6 +169,7 @@ fun LoginScreen(
                     )
                 }
             }
+        }
         }
     }
 }

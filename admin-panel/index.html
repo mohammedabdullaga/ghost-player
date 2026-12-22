@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MeeM TV — Control Panel</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Email / Password Sign-In Gate -->
+  <section id="auth-view" class="auth-shell">
+    <div class="auth-card">
+      <div class="brand-mark">
+        <div class="brand-badge">M</div>
+        <div>
+          <h1>MeeM TV Control Panel</h1>
+          <p>Firebase Spark • Single-Doc Config</p>
+        </div>
+      </div>
+      <p class="auth-subtitle">
+        Sign in to manage <code>meem_control/public_config</code>. Use passwordless
+        <strong>Email Link</strong> or <strong>Email &amp; Password</strong>.
+      </p>
+
+      <div class="auth-tabs" role="tablist" aria-label="Sign-in method">
+        <button id="tab-link" type="button" class="auth-tab active" role="tab" aria-selected="true">
+          Email Link
+        </button>
+        <button id="tab-password" type="button" class="auth-tab" role="tab" aria-selected="false">
+          Email &amp; Password
+        </button>
+      </div>
+
+      <!-- Passwordless Email Link Form -->
+      <form id="link-login-form">
+        <div class="field">
+          <label for="link-email">Admin Email</label>
+          <input id="link-email" type="email" autocomplete="email" placeholder="safarestore@gmail.com" required />
+          <div class="field-hint">
+            We will send a one-click sign-in link to your inbox. No password required.
+          </div>
+        </div>
+        <div style="margin-top: 18px;">
+          <button id="send-link-btn" type="submit" class="btn btn-primary btn-block">Send Sign-In Link</button>
+        </div>
+      </form>
+
+      <!-- Cross-device Email Link Confirmation Form (shown only when link opened without stored email) -->
+      <form id="complete-link-form" class="hidden">
+        <div class="field">
+          <label for="complete-link-email">Confirm Your Admin Email</label>
+          <input id="complete-link-email" type="email" autocomplete="email" placeholder="safarestore@gmail.com" required />
+          <div class="field-hint">
+            Enter the email address that received this sign-in link to finish logging in.
+          </div>
+        </div>
+        <div style="margin-top: 18px;">
+          <button id="complete-link-btn" type="submit" class="btn btn-primary btn-block">Complete Sign-In</button>
+        </div>
+      </form>
+
+      <!-- Email & Password Form -->
+      <form id="login-form" class="hidden">
+        <div class="field">
+          <label for="login-email">Admin Email</label>
+          <input id="login-email" type="email" autocomplete="username" placeholder="safarestore@gmail.com" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••••••" required />
+          <div class="auth-helper-row">
+            <button id="reset-password-btn" type="button" class="auth-inline-link">Forgot password?</button>
+          </div>
+        </div>
+        <div style="margin-top: 18px;">
+          <button id="login-btn" type="submit" class="btn btn-primary btn-block">Sign In</button>
+        </div>
+      </form>
+
+      <div id="login-success" class="alert alert-success hidden" role="status"></div>
+      <div id="login-error" class="alert alert-danger hidden" role="alert"></div>
+    </div>
+  </section>
+
+  <!-- Main Admin Dashboard -->
+  <main id="dashboard-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge">M</div>
+        <div class="topbar-title">
+          <h1>MeeM TV Control Panel</h1>
+          <div class="topbar-meta">
+            <span id="admin-email-label">—</span>
+            <button id="copy-uid-btn" type="button" class="uid-chip" title="Click to copy UID">UID: —</button>
+            <span id="admin-status-pill" class="pill pill-cyan">Checking access…</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="reload-btn" type="button" class="btn btn-secondary">Reload</button>
+        <button id="save-btn" type="button" class="btn btn-primary">Publish Config</button>
+        <button id="logout-btn" type="button" class="btn btn-ghost">Sign Out</button>
+      </div>
+    </header>
+
+    <div id="admin-setup-banner" class="alert alert-warning hidden">
+      <strong>Write access not enabled for this UID yet.</strong>
+      To authorize this account in Firestore, open Firebase Console &rarr; Firestore Database &rarr;
+      create collection <code>meem_control_admins</code> with document ID
+      <code id="setup-uid-code"></code> (any field such as <code>role: "owner"</code>), then click <strong>Reload</strong>.
+    </div>
+
+    <div id="form-error-banner" class="alert alert-danger hidden" role="alert"></div>
+
+    <form id="config-form" class="sections-grid" novalidate>
+      <!-- 1. Host & Stream Routing -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>1. Host &amp; Stream Routing</h2>
+            <p>Dynamic Xtream endpoint with hardcoded local fallback in the app.</p>
+          </div>
+          <span class="pill pill-cyan">No Credentials</span>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="xtreamHost">Xtream Host</label>
+            <input id="xtreamHost" type="text" maxlength="255" placeholder="newbh4k.store" />
+          </div>
+          <div class="field">
+            <label for="xtreamPort">Xtream Port</label>
+            <input id="xtreamPort" type="number" min="0" max="65535" placeholder="80" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="streamBaseUrl">Stream Base URL</label>
+          <input id="streamBaseUrl" type="url" maxlength="500" placeholder="http://newbh4k.store" />
+          <div class="field-hint">
+            Never enter raw IPTV usernames, passwords, or <code>user:pass@host</code> URLs here. This document is publicly readable.
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="backupHosts">Backup / Failover Hosts (comma or newline separated)</label>
+          <textarea id="backupHosts" maxlength="1000" placeholder="http://backup1.store&#10;http://backup2.store"></textarea>
+          <div class="field-hint">
+            Used automatically if the primary Xtream host is unreachable.
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Branding & Logo -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>2. Branding &amp; Logo (Dynamic In-App)</h2>
+            <p>Overrides in-app logo, splash/login artwork, display name, and accent with local fallbacks.</p>
+          </div>
+          <span class="pill pill-cyan">Live Preview</span>
+        </div>
+
+        <div class="field">
+          <label for="appDisplayName">App Display Name</label>
+          <input id="appDisplayName" type="text" maxlength="60" placeholder="MeeM TV" required />
+        </div>
+
+        <div class="field">
+          <label for="inAppLogoUrl">In-App Logo URL (HTTPS)</label>
+          <input id="inAppLogoUrl" type="url" maxlength="500" placeholder="https://cdn.example.com/meem-logo.png" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="splashLogoUrl">Splash Logo URL (HTTPS)</label>
+            <input id="splashLogoUrl" type="url" maxlength="500" placeholder="https://cdn.example.com/splash.png" />
+          </div>
+          <div class="field">
+            <label for="loginBannerUrl">Login Banner URL (HTTPS)</label>
+            <input id="loginBannerUrl" type="url" maxlength="500" placeholder="https://cdn.example.com/login-banner.jpg" />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="primaryAccentHex">Primary Accent Hex</label>
+            <div class="color-input-group">
+              <input id="primaryAccentPicker" type="color" value="#00D2C4" aria-label="Pick Primary Accent Color" />
+              <input id="primaryAccentHex" type="text" maxlength="7" placeholder="#00D2C4" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="surfaceColorHex">Surface Color Hex</label>
+            <div class="color-input-group">
+              <input id="surfaceColorPicker" type="color" value="#0A1628" aria-label="Pick Surface Color" />
+              <input id="surfaceColorHex" type="text" maxlength="7" placeholder="#0A1628" required />
+            </div>
+          </div>
+        </div>
+
+        <div id="brand-preview" class="preview-box">
+          <div class="preview-brand">
+            <img id="preview-logo-img" class="preview-logo hidden" alt="Logo preview" />
+            <div>
+              <strong id="preview-name">MeeM TV</strong>
+              <div style="font-size: 12px; color: var(--text-secondary);">Dynamic Header &amp; Theme Preview</div>
+            </div>
+          </div>
+          <span id="preview-accent-pill" class="preview-accent-pill">Accent</span>
+        </div>
+      </section>
+
+      <!-- 3. Maintenance & Banners -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>3. Maintenance &amp; Banners</h2>
+            <p>Global maintenance gate and non-intrusive announcement ribbon.</p>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>Maintenance Mode</strong>
+            <span>Blocks app interaction with a full-screen notice, WhatsApp support, and Retry button.</span>
+          </div>
+          <label class="switch">
+            <input id="maintenanceMode" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="field">
+          <label for="maintenanceMessage">Maintenance Message</label>
+          <textarea id="maintenanceMessage" maxlength="500" placeholder="MeeM TV is undergoing scheduled maintenance. Please check back shortly."></textarea>
+        </div>
+
+        <div class="field">
+          <label for="announcementBanner">Top Scrolling Message Bar (Login &amp; App Ticker)</label>
+          <input id="announcementBanner" type="text" maxlength="300" placeholder="e.g. IPTV server maintenance in progress — back online shortly. WhatsApp +97336144009" />
+          <div class="field-hint">Scrolls continuously across the top of the Login page and all app screens (hides during fullscreen video). Leave empty to hide.</div>
+        </div>
+      </section>
+
+      <!-- 4. App Updates -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>4. App Updates</h2>
+            <p>Version gates and direct HTTPS APK release metadata.</p>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="minSupportedVersionCode">Min Supported Version Code</label>
+            <input id="minSupportedVersionCode" type="number" min="1" max="1000000" value="1" required />
+          </div>
+          <div class="field">
+            <label for="latestVersionCode">Latest Version Code</label>
+            <input id="latestVersionCode" type="number" min="1" max="1000000" value="1" required />
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>Force Update</strong>
+            <span>Require users below Latest Version Code to update immediately.</span>
+          </div>
+          <label class="switch">
+            <input id="forceUpdate" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="field">
+          <label for="apkDownloadUrl">APK Download URL (Direct HTTPS — GitHub Releases supported)</label>
+          <input id="apkDownloadUrl" type="url" maxlength="500" placeholder="https://github.com/OWNER/REPO/releases/download/v3.5/app-universal-release.apk" />
+          <div class="field-hint">Use the direct GitHub Release asset link (<code>/releases/download/.../app-universal-release.apk</code>), not the release webpage. Upload the universal APK so both 32-bit TV boxes &amp; 64-bit devices update cleanly.</div>
+        </div>
+
+        <div class="field">
+          <label for="releaseNotes">Release Notes</label>
+          <textarea id="releaseNotes" maxlength="1500" placeholder="Bug fixes, performance improvements, and UI polish."></textarea>
+        </div>
+      </section>
+
+      <!-- 5. SOCKS5 Proxy & Connection Routing (Replaces ByeDPI) -->
+      <section class="card card-full">
+        <div class="card-header">
+          <div>
+            <h2>5. SOCKS5 Proxy &amp; Connection Routing (Replaces ByeDPI)</h2>
+            <p>Routes Xtream API &amp; Media3 streams through your SOCKS5 server. Credentials are stored separately in auth-protected <code>meem_control/proxy_config</code>.</p>
+          </div>
+          <span class="pill pill-cyan">SOCKS5 RFC 1929</span>
+        </div>
+
+        <div class="field-row">
+          <div class="toggle-row" style="margin-bottom: 0;">
+            <div class="toggle-text">
+              <strong>SOCKS5 Proxy Enabled</strong>
+              <span>Allows or forces clients to route traffic through the SOCKS5 proxy below.</span>
+            </div>
+            <label class="switch">
+              <input id="proxyEnabled" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="field" style="margin-bottom: 0;">
+            <label for="proxyMode">Routing Mode</label>
+            <select id="proxyMode">
+              <option value="optional">Optional (User toggle in Settings &amp; Login)</option>
+              <option value="force">Force On (Always route all users through SOCKS5)</option>
+              <option value="off">Off (Disabled globally)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-row" style="margin-top: 14px;">
+          <div class="field">
+            <label for="proxyBypassDomains">Bypass Domains (comma separated)</label>
+            <input id="proxyBypassDomains" type="text" maxlength="1000" placeholder="googleapis.com,tmdb.org,espn.com" />
+            <div class="field-hint">Firebase &amp; metadata domains bypass the proxy automatically so Control Plane never deadlocks.</div>
+          </div>
+          <div class="field">
+            <label for="proxyLeaseEndpoint">Optional Proxy Lease Endpoint (HTTPS)</label>
+            <input id="proxyLeaseEndpoint" type="url" maxlength="500" placeholder="Leave empty to use protected Firestore proxy_config" />
+          </div>
+        </div>
+
+        <div class="protected-box">
+          <div class="protected-box-header">
+            <strong>Protected SOCKS5 Server &amp; Credentials (meem_control/proxy_config)</strong>
+            <span class="pill pill-warning">Auth-Protected • Never Public</span>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="proxyHost">SOCKS5 Host / IP</label>
+              <input id="proxyHost" type="text" maxlength="255" placeholder="proxy.yourdomain.com or 1.2.3.4" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="proxyPort">SOCKS5 Port</label>
+              <input id="proxyPort" type="number" min="0" max="65535" placeholder="1080" />
+            </div>
+          </div>
+          <div class="field-row" style="margin-top: 12px;">
+            <div class="field">
+              <label for="proxyUsername">SOCKS5 Username (optional)</label>
+              <input id="proxyUsername" type="text" maxlength="128" placeholder="Leave empty if no auth" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="proxyPassword">SOCKS5 Password (optional)</label>
+              <div class="password-wrap">
+                <input id="proxyPassword" type="password" maxlength="256" placeholder="••••••••••••" autocomplete="new-password" />
+                <button id="toggle-proxy-pass-btn" type="button" class="btn btn-secondary">Show</button>
+              </div>
+            </div>
+          </div>
+          <div class="field-hint" style="margin-top: 10px;">
+            Note: Ensure <strong>Anonymous</strong> sign-in is enabled under Firebase Console &rarr; Authentication &rarr; Sign-in method so MeeM TV clients can authenticate and read <code>meem_control/proxy_config</code>.
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Feature Kill-Switches -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>6. Feature Kill-Switches</h2>
+            <p>Enable or disable individual app modules remotely without shipping an APK update.</p>
+          </div>
+          <span class="pill pill-cyan">Instant Flags</span>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>Trending Shelves</strong>
+            <span>Show weekly Trending Movies &amp; Series on Home.</span>
+          </div>
+          <label class="switch">
+            <input id="trendingEnabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>Sports Radar</strong>
+            <span>Show live matches &amp; Sports Radar tab.</span>
+          </div>
+          <label class="switch">
+            <input id="sportsRadarEnabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>Offline Downloads</strong>
+            <span>Allow downloading movies &amp; episodes on mobile.</span>
+          </div>
+          <label class="switch">
+            <input id="downloadsEnabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>QR Code Pairing</strong>
+            <span>Allow QR login pairing on TV &amp; Mobile login screens.</span>
+          </div>
+          <label class="switch">
+            <input id="qrPairingEnabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>Commentary Studio</strong>
+            <span>Allow Live Audio Commentary overlay in player.</span>
+          </div>
+          <label class="switch">
+            <input id="commentaryStudioEnabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <strong>VPN &amp; Sniffer Security Guard</strong>
+            <span>Block active VPNs and packet capture apps. Turn OFF to allow VPN usage.</span>
+          </div>
+          <label class="switch">
+            <input id="vpnGuardEnabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="toggle-row" style="margin-bottom: 0;">
+          <div class="toggle-text">
+            <strong>Cloud Favorites &amp; Continue Watching Sync</strong>
+            <span>Sync each user's Favorites and Continue Watching across TV &amp; Mobile by username (no passwords stored).</span>
+          </div>
+          <label class="switch">
+            <input id="cloudUserSyncEnabled" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </section>
+
+      <!-- 7. Advanced Playback & Network -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>7. Advanced Playback &amp; Network</h2>
+            <p>Global defaults for User-Agent, player engine, decoder, timeouts, and config refresh TTL.</p>
+          </div>
+          <span class="pill pill-cyan">Advanced</span>
+        </div>
+
+        <div class="field">
+          <label for="defaultUserAgent">Default HTTP User-Agent</label>
+          <input id="defaultUserAgent" type="text" maxlength="120" placeholder="ElitPrime" />
+        </div>
+
+        <div class="field-row-3">
+          <div class="field">
+            <label for="defaultPlayerEngine">Default Player</label>
+            <select id="defaultPlayerEngine">
+              <option value="EXO">Media3 / ExoPlayer</option>
+              <option value="VLC">LibVLC</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="defaultDecoderMode">Default Decoder</label>
+            <select id="defaultDecoderMode">
+              <option value="AUTO">Auto</option>
+              <option value="HW">Hardware (HW)</option>
+              <option value="SW">Software (SW)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="liveBufferPreset">Live Buffer Preset</label>
+            <select id="liveBufferPreset">
+              <option value="AUTO">Auto</option>
+              <option value="LOW">Low Latency</option>
+              <option value="BALANCED">Balanced</option>
+              <option value="HIGH">High Stability</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-row-3" style="margin-top: 14px;">
+          <div class="field">
+            <label for="connectTimeoutSec">Connect Timeout (s)</label>
+            <input id="connectTimeoutSec" type="number" min="5" max="120" value="60" />
+          </div>
+          <div class="field">
+            <label for="readTimeoutSec">Read Timeout (s)</label>
+            <input id="readTimeoutSec" type="number" min="15" max="600" value="600" />
+          </div>
+          <div class="field">
+            <label for="controlConfigTtlMinutes">Config Refresh TTL (min)</label>
+            <input id="controlConfigTtlMinutes" type="number" min="1" max="1440" value="15" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. Support & Contact Links -->
+      <section class="card card-full">
+        <div class="card-header">
+          <div>
+            <h2>8. Support &amp; Contact Links</h2>
+            <p>Displayed on Login, Settings, About, and Maintenance screens so users can reach support instantly.</p>
+          </div>
+          <span class="pill pill-cyan">WhatsApp Ready</span>
+        </div>
+
+        <div class="field-row-3">
+          <div class="field">
+            <label for="supportWhatsappNumber">WhatsApp Support Number</label>
+            <input id="supportWhatsappNumber" type="text" maxlength="32" placeholder="+97336144009" />
+            <div class="field-hint">Include country code (e.g. <code>+97336144009</code>).</div>
+          </div>
+          <div class="field">
+            <label for="supportTelegramUrl">Telegram Channel / Support (HTTPS)</label>
+            <input id="supportTelegramUrl" type="url" maxlength="500" placeholder="https://t.me/meemtv" />
+          </div>
+          <div class="field">
+            <label for="supportWebsiteUrl">Official Website (HTTPS)</label>
+            <input id="supportWebsiteUrl" type="url" maxlength="500" placeholder="https://meemtv.app" />
+          </div>
+        </div>
+
+        <div class="field" style="margin-top: 14px;">
+          <label for="supportMessage">Support Message</label>
+          <input id="supportMessage" type="text" maxlength="300" placeholder="Need help? Contact MeeM TV Support on WhatsApp." />
+        </div>
+      </section>
+
+      <!-- Live JSON Payload Preview -->
+      <section class="card card-full">
+        <div class="card-header">
+          <div>
+            <h2>Firestore Public Config Preview</h2>
+            <p>Public document: <code>meem_control/public_config</code> (zero credentials). SOCKS5 host/user/pass publish separately to auth-protected <code>meem_control/proxy_config</code>.</p>
+          </div>
+        </div>
+        <pre id="json-preview" class="json-preview">{}</pre>
+      </section>
+    </form>
+
+    <footer class="status-footer">
+      <span id="last-updated-label">Last published: Not yet created in Firestore</span>
+      <span>Project: <strong>meem-tv-control</strong> • Package ID: <strong>meem.tv</strong></span>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

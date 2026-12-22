@@ -41,6 +41,7 @@ data class SeriesBrandConfig(
  */
 enum class SeriesBrandSortOption(val label: String) {
     NEWEST_ADDED("Newest Added"),
+    YEAR_NEWEST("Year (Newest)"),
     RATING_HIGH_TO_LOW("Rating"),
     TITLE_AZ("A–Z")
 }
@@ -421,6 +422,10 @@ object SeriesBrandFilterEngine {
         SeriesBrandSortOption.NEWEST_ADDED ->
             compareByDescending<SeriesBrandItem> { it.lastModifiedEpoch }
                 .thenByDescending { it.seriesId }
+        SeriesBrandSortOption.YEAR_NEWEST ->
+            compareByDescending<SeriesBrandItem> { it.year ?: 0 }
+                .thenByDescending { it.lastModifiedEpoch }
+                .thenBy { it.cleanTitle.lowercase() }
         SeriesBrandSortOption.RATING_HIGH_TO_LOW ->
             compareByDescending<SeriesBrandItem> { it.rating }
                 .thenByDescending { it.lastModifiedEpoch }

@@ -448,6 +448,16 @@ private fun SettingsCategoryContent(
                 }
 
                 item {
+                    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+                    com.eliteprime.app.ui.components.CloudProfileSyncCard(
+                        syncState = cloudSyncState,
+                        onSyncNow = { viewModel.triggerCloudUserSyncNow() },
+                        accentColor = AppColors.MeemAccent,
+                        isTv = isTv
+                    )
+                }
+
+                item {
                     LogoutButton(
                         isTv = isTv,
                         onLogout = onLogoutClick
@@ -468,10 +478,23 @@ private fun SettingsCategoryContent(
             )
         }
         SettingCategory.NETWORK -> {
+            val controlConfig by viewModel.controlPlaneConfig.collectAsStateWithLifecycle()
+            val proxyConfig by viewModel.proxyConfig.collectAsStateWithLifecycle()
+            val proxyAuthWarning by viewModel.proxyAuthWarning.collectAsStateWithLifecycle()
+            val isTestingProxy by viewModel.isTestingProxy.collectAsStateWithLifecycle()
+            val isRefreshingPanel by viewModel.isRefreshingPanel.collectAsStateWithLifecycle()
+            val proxyTestResult by viewModel.proxyTestResult.collectAsStateWithLifecycle()
             NetworkSettingsContent(
+                controlConfig = controlConfig,
+                proxyConfig = proxyConfig,
+                proxyAuthWarning = proxyAuthWarning,
                 isEnabled = uiState.isSecureConnectionEnabled,
-                isAvailable = uiState.isByeDpiAvailable,
                 onToggle = { viewModel.setSecureConnectionEnabled(it) },
+                isTestingProxy = isTestingProxy,
+                isRefreshingPanel = isRefreshingPanel,
+                proxyTestResult = proxyTestResult,
+                onRunProxyTest = { viewModel.runProxyTest() },
+                onRefreshPanel = { viewModel.refreshControlPlaneConfig() },
                 isTestingSpeed = uiState.isSpeedTesting,
                 speedResult = uiState.speedTestResult,
                 speedError = uiState.speedTestError,
@@ -487,8 +510,10 @@ private fun SettingsCategoryContent(
             )
         }
         SettingCategory.ABOUT -> {
+            val controlConfig by viewModel.controlPlaneConfig.collectAsStateWithLifecycle()
             AboutSettingsContent(
                 uiState = uiState,
+                controlConfig = controlConfig,
                 onCheckUpdate = { viewModel.checkForUpdates() },
                 isTv = isTv
             )
@@ -498,9 +523,16 @@ private fun SettingsCategoryContent(
 
 @Composable
 private fun NetworkSettingsContent(
+    controlConfig: com.eliteprime.app.domain.model.ControlPlaneConfig,
+    proxyConfig: com.eliteprime.app.domain.model.Socks5ProxyConfig,
+    proxyAuthWarning: String?,
     isEnabled: Boolean,
-    isAvailable: Boolean,
     onToggle: (Boolean) -> Unit,
+    isTestingProxy: Boolean,
+    isRefreshingPanel: Boolean,
+    proxyTestResult: com.eliteprime.app.domain.model.ProxyTestResult?,
+    onRunProxyTest: () -> Unit,
+    onRefreshPanel: () -> Unit,
     isTestingSpeed: Boolean,
     speedResult: InternetSpeedTestSnapshot?,
     speedError: String?,
@@ -513,72 +545,20 @@ private fun NetworkSettingsContent(
         verticalArrangement = Arrangement.spacedBy(STSpacing.md)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                Text(
-                    text = "SECURE STREAMING",
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
-                )
-
-                Surface(
-                    onClick = { if (isAvailable) onToggle(!isEnabled) },
-                    color = Color.White.copy(alpha = 0.05f),
-                    shape = RoundedCornerShape(STRadius.lg),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
-                    modifier = Modifier.alpha(if (isAvailable) 1f else 0.5f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(STSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(if (isEnabled && isAvailable) AppColors.MeemAccent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                if (isEnabled && isAvailable) Icons.Default.Shield else Icons.Default.ShieldMoon,
-                                null,
-                                tint = if (isEnabled && isAvailable) AppColors.MeemAccent else Color.White.copy(alpha = 0.4f),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_secure_connection),
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = if (isAvailable) stringResource(R.string.settings_secure_connection_desc) else "Currently unavailable",
-                                color = Color.White.copy(alpha = 0.5f),
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
-                            )
-                        }
-
-                        Switch(
-                            checked = isEnabled && isAvailable,
-                            onCheckedChange = null,
-                            enabled = isAvailable,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = AppColors.MeemAccent,
-                                uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.1f),
-                                disabledCheckedTrackColor = AppColors.MeemAccent.copy(alpha = 0.5f),
-                                disabledUncheckedTrackColor = Color.White.copy(alpha = 0.05f)
-                            )
-                        )
-                    }
-                }
-            }
+            com.eliteprime.app.ui.components.Socks5ProxyControlSection(
+                controlConfig = controlConfig,
+                proxyConfig = proxyConfig,
+                proxyAuthWarning = proxyAuthWarning,
+                isUserEnabled = isEnabled,
+                onToggleUserEnabled = onToggle,
+                isTestingProxy = isTestingProxy,
+                isRefreshingPanel = isRefreshingPanel,
+                proxyTestResult = proxyTestResult,
+                onRunProxyTest = onRunProxyTest,
+                onRefreshPanelConfig = onRefreshPanel,
+                accentColor = AppColors.MeemAccent,
+                isTv = isTv
+            )
         }
 
         item {
@@ -1561,7 +1541,7 @@ private fun AccountSettingsCard(
                 Column(verticalArrangement = Arrangement.spacedBy(STSpacing.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
                         Text(
-                            text = account.name.ifBlank { "MeeM IPTV" },
+                            text = account.name.ifBlank { "MeeM TV" },
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black
@@ -1833,6 +1813,7 @@ private fun LogoutButtonContent(color: Color, isFocused: Boolean) {
 @Composable
 private fun AboutSettingsContent(
     uiState: SettingsUiState,
+    controlConfig: com.eliteprime.app.domain.model.ControlPlaneConfig,
     onCheckUpdate: () -> Unit,
     isTv: Boolean
 ) {
@@ -1855,12 +1836,33 @@ private fun AboutSettingsContent(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
                 ) {
                     Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        AboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "MeeM IPTV")
-                        AboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "MeeM IPTV Dev Team")
+                        AboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = controlConfig.resolvedDisplayName())
+                        AboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "MeeM TV Dev Team")
                         AboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     }
                 }
             }
+        }
+
+        item {
+            com.eliteprime.app.ui.components.AppUpdatesControlCard(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                isChecking = uiState.isCheckingForUpdates,
+                updateStatus = uiState.updateStatus,
+                lastCheckTimestamp = uiState.lastUpdateCheckTimestamp,
+                onCheckForUpdates = onCheckUpdate,
+                accentColor = AppColors.MeemAccent,
+                isTv = isTv
+            )
+        }
+
+        item {
+            com.eliteprime.app.ui.components.SupportContactCard(
+                config = controlConfig,
+                accentColor = AppColors.MeemAccent,
+                isTv = isTv
+            )
         }
     }
 }

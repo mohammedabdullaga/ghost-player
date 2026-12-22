@@ -16,17 +16,19 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import com.eliteprime.app.data.config.ConfigRepository
+import com.eliteprime.app.data.config.ControlPlaneRepository
 import com.eliteprime.app.data.remote.proxy.NetworkManager
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.sync.CatalogSyncWorker
 import com.eliteprime.app.data.sync.VodSyncWorker
+import com.eliteprime.app.di.LegacyMediaAuth
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.util.RenderTier
+import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -36,6 +38,8 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var preferenceRepository: PreferenceRepository
     @Inject lateinit var networkManager: NetworkManager
     @Inject lateinit var configRepository: ConfigRepository
+    @Inject lateinit var controlPlaneRepository: ControlPlaneRepository
+    @Inject @LegacyMediaAuth lateinit var legacyMediaAuth: FirebaseAuth
     @Inject lateinit var okHttpClient: OkHttpClient
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -76,15 +80,26 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
             crashlytics.setCustomKey("is_tv", isTv)
             Log.i("MeemApp", "Firebase initialized successfully")
 
-            // Silent Anonymous Auth for Firestore trending_media increment rules
-            val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
-            if (auth.currentUser == null) {
-                auth.signInAnonymously()
+            // Silent Anonymous Auth on legacy elitprime-a6b59 for Trending & Sports Radar write rules
+            if (legacyMediaAuth.currentUser == null) {
+                legacyMediaAuth.signInAnonymously()
                     .addOnSuccessListener {
-                        Log.i("MeemApp", "Firebase Anonymous Auth signed in: ${it.user?.uid}")
+                        Log.i("MeemApp", "Legacy media Firebase Anonymous Auth signed in (elitprime-a6b59): ${it.user?.uid}")
                     }
                     .addOnFailureListener { e ->
-                        Log.w("MeemApp", "Firebase Anonymous Auth failed: ${e.message}")
+                        Log.w("MeemApp", "Legacy media Firebase Anonymous Auth failed: ${e.message}")
+                    }
+            }
+
+            // Optional Anonymous Auth on primary meem-tv-control project (soft no-op if disabled)
+            val primaryAuth = FirebaseAuth.getInstance()
+            if (primaryAuth.currentUser == null) {
+                primaryAuth.signInAnonymously()
+                    .addOnSuccessListener {
+                        Log.i("MeemApp", "Primary Firebase Anonymous Auth signed in (meem-tv-control): ${it.user?.uid}")
+                    }
+                    .addOnFailureListener { e ->
+                        Log.d("MeemApp", "Primary Firebase Anonymous Auth not enabled yet: ${e.message}")
                     }
             }
         } catch (e: Exception) {
@@ -102,13 +117,19 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
         preferenceRepository.applySavedLocale()
 
         Log.i("MeemApp", "Initializing Network and Config...")
-        // Explicitly trigger remote config refresh on app start
+        // Explicitly trigger remote config & MeeM control-plane refresh on app start
         configRepository.refreshRemoteConfig()
+        controlPlaneRepository.triggerBackgroundRefresh { updated ->
+            configRepository.syncControlPlaneUpdate(updated)
+        }
         
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 Log.d("MeemApp", "Activity Resumed: ${activity.localClassName}, refreshing remote config")
                 configRepository.refreshRemoteConfig()
+                controlPlaneRepository.triggerBackgroundRefresh { updated ->
+                    configRepository.syncControlPlaneUpdate(updated)
+                }
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}

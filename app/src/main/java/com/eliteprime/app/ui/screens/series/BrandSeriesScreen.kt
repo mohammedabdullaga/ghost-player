@@ -1023,6 +1023,7 @@ private fun SeriesBrandSortAndFilterSection(
 @Composable
 private fun seriesSortOptionLabel(option: SeriesBrandSortOption): String = when (option) {
     SeriesBrandSortOption.NEWEST_ADDED -> stringResource(R.string.vod_brand_sort_newest_added)
+    SeriesBrandSortOption.YEAR_NEWEST -> stringResource(R.string.vod_brand_sort_year_newest)
     SeriesBrandSortOption.RATING_HIGH_TO_LOW -> stringResource(R.string.vod_brand_sort_rating)
     SeriesBrandSortOption.TITLE_AZ -> stringResource(R.string.vod_brand_sort_az)
 }

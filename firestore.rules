@@ -53,6 +53,37 @@ rules_version = '2';
 //    - last_watched_at: timestamp (must equal request.time)
 //    Access: Public get & bounded list (<= 100); authenticated controlled create / update only;
 //            no client deletes.
+//
+// 5. meem_control/public_config  (Singleton document ID: "public_config")
+//    - xtreamHost: string (0..255 chars, hostname only — never raw credentials)
+//    - xtreamPort: int (0..65535)
+//    - streamBaseUrl: string (0..500 chars, empty or http(s) URL without userinfo '@')
+//    - appDisplayName: string (1..60 chars)
+//    - inAppLogoUrl: string (0..500 chars, empty or https URL)
+//    - splashLogoUrl: string (0..500 chars, empty or https URL)
+//    - loginBannerUrl: string (0..500 chars, empty or https URL)
+//    - primaryAccentHex: string (#RRGGBB)
+//    - surfaceColorHex: string (#RRGGBB)
+//    - maintenanceMode: bool
+//    - maintenanceMessage: string (0..500 chars)
+//    - announcementBanner: string (0..300 chars)
+//    - minSupportedVersionCode: int (1..1000000)
+//    - latestVersionCode: int (1..1000000, >= minSupportedVersionCode)
+//    - forceUpdate: bool
+//    - releaseNotes: string (0..1500 chars)
+//    - apkDownloadUrl: string (0..500 chars, empty or https URL)
+//    - proxyEnabled: bool
+//    - proxyLeaseEndpoint: string (0..500 chars, empty or https URL without userinfo '@')
+//    - updatedAt: timestamp (must equal request.time)
+//    - updatedBy: string (must equal request.auth.uid)
+//    Access: Public single-doc get (non-PII public app configuration, 1 read per app launch);
+//            no collection listing; writes restricted to Email/Password admins whose UID exists
+//            in meem_control_admins/{uid}; no client deletes.
+//
+// 6. meem_control_admins/{adminUid}  (Server/Console-provisioned admin allowlist)
+//    - Provisioned manually via Firebase Console / Admin SDK.
+//    Access: Email/Password user may get only their own document to verify admin status;
+//            no listing and no client writes or deletes.
 // ============================================================================
 
 service cloud.firestore {
@@ -444,6 +475,133 @@ service cloud.firestore {
 
     function isSignedInCreate(mediaId, data) {
       return isAuthenticated() && isValidTrendingMediaCreate(mediaId, data);
+    }
+
+    function isPasswordAuthenticated() {
+      return isAuthenticated()
+          && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function isControlAdmin() {
+      return isPasswordAuthenticated()
+          && exists(/databases/$(database)/documents/meem_control_admins/$(request.auth.uid));
+    }
+
+    function isValidHexColor(hex) {
+      return hex is string && hex.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidOptionalHttpsUrl(url) {
+      return url is string
+          && url.size() <= 500
+          && (url == '' || (url.matches('^https://[^\\s@]+$') && !url.matches('.*@.*')));
+    }
+
+    function isValidOptionalHttpUrl(url) {
+      return url is string
+          && url.size() <= 500
+          && (url == '' || (url.matches('^https?://[^\\s@]+$') && !url.matches('.*@.*')));
+    }
+
+    function isValidControlPublicConfig(data) {
+      return data.keys().hasOnly([
+               'xtreamHost',
+               'xtreamPort',
+               'streamBaseUrl',
+               'appDisplayName',
+               'inAppLogoUrl',
+               'splashLogoUrl',
+               'loginBannerUrl',
+               'primaryAccentHex',
+               'surfaceColorHex',
+               'maintenanceMode',
+               'maintenanceMessage',
+               'announcementBanner',
+               'minSupportedVersionCode',
+               'latestVersionCode',
+               'forceUpdate',
+               'releaseNotes',
+               'apkDownloadUrl',
+               'proxyEnabled',
+               'proxyLeaseEndpoint',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.keys().hasAll([
+               'xtreamHost',
+               'xtreamPort',
+               'streamBaseUrl',
+               'appDisplayName',
+               'inAppLogoUrl',
+               'splashLogoUrl',
+               'loginBannerUrl',
+               'primaryAccentHex',
+               'surfaceColorHex',
+               'maintenanceMode',
+               'maintenanceMessage',
+               'announcementBanner',
+               'minSupportedVersionCode',
+               'latestVersionCode',
+               'forceUpdate',
+               'releaseNotes',
+               'apkDownloadUrl',
+               'proxyEnabled',
+               'proxyLeaseEndpoint',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.xtreamHost is string
+          && data.xtreamHost.size() <= 255
+          && !data.xtreamHost.matches('.*@.*')
+          && data.xtreamPort is int
+          && data.xtreamPort >= 0
+          && data.xtreamPort <= 65535
+          && isValidOptionalHttpUrl(data.streamBaseUrl)
+          && data.appDisplayName is string
+          && data.appDisplayName.size() >= 1
+          && data.appDisplayName.size() <= 60
+          && isValidOptionalHttpsUrl(data.inAppLogoUrl)
+          && isValidOptionalHttpsUrl(data.splashLogoUrl)
+          && isValidOptionalHttpsUrl(data.loginBannerUrl)
+          && isValidHexColor(data.primaryAccentHex)
+          && isValidHexColor(data.surfaceColorHex)
+          && data.maintenanceMode is bool
+          && data.maintenanceMessage is string
+          && data.maintenanceMessage.size() <= 500
+          && data.announcementBanner is string
+          && data.announcementBanner.size() <= 300
+          && data.minSupportedVersionCode is int
+          && data.minSupportedVersionCode >= 1
+          && data.minSupportedVersionCode <= 1000000
+          && data.latestVersionCode is int
+          && data.latestVersionCode >= data.minSupportedVersionCode
+          && data.latestVersionCode <= 1000000
+          && data.forceUpdate is bool
+          && data.releaseNotes is string
+          && data.releaseNotes.size() <= 1500
+          && isValidOptionalHttpsUrl(data.apkDownloadUrl)
+          && data.proxyEnabled is bool
+          && isValidOptionalHttpsUrl(data.proxyLeaseEndpoint)
+          && data.updatedAt is timestamp
+          && data.updatedAt == request.time
+          && data.updatedBy is string
+          && data.updatedBy == request.auth.uid;
+    }
+
+    // MeeM TV Control Plane: public singleton read, Email/Password admin-allowlisted writes only
+    match /meem_control/public_config {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isControlAdmin()
+                            && isValidControlPublicConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Admin UID allowlist: Email/Password user can check only their own admin record; no client writes
+    match /meem_control_admins/{adminUid} {
+      allow get: if isPasswordAuthenticated() && request.auth.uid == adminUid;
+      allow list: if false;
+      allow write: if false;
     }
 
     // Explicit default deny for all other collections/documents

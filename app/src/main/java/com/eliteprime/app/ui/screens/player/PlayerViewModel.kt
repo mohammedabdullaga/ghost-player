@@ -49,6 +49,7 @@ class PlayerViewModel @Inject constructor(
     private val xtreamRepository: XtreamRepository,
     private val theIntroDbRepository: TheIntroDbRepository,
     private val trendingMediaRepository: TrendingMediaRepository,
+    private val userCloudSyncRepository: com.eliteprime.app.data.repository.UserCloudSyncRepository,
     val preferenceRepository: PreferenceRepository,
     val liveAudioInjectorManager: LiveAudioInjectorManager,
     savedStateHandle: SavedStateHandle
@@ -1540,6 +1541,9 @@ class PlayerViewModel @Inject constructor(
         Log.d("FullscreenTransition", "Player screen disposed (leaving fullscreen) at elapsed=${SystemClock.elapsedRealtime()} | type=$type | from=$from")
         liveAudioInjectorManager.release()
         resetIntroSkipState()
+        if (type != "live" && type != "catchup") {
+            userCloudSyncRepository.notifyHistoryUpdated(immediate = true)
+        }
         
         // Direct transition from FULLSCREEN to PREVIEW for Live TV only when returning to an inline live preview/guide
         // Keeps playerEngine active so the inline preview resumes seamlessly without freezing or rebuffering.

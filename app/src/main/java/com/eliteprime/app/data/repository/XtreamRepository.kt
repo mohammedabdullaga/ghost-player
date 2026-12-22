@@ -43,7 +43,9 @@ class XtreamRepository @Inject constructor(
     private val tmdbApi: TmdbApiService,
     private val preferenceRepository: PreferenceRepository,
     private val sportsChannelMatcher: SportsChannelMatcher,
-    private val sportsRadarRepository: SportsRadarRepository
+    private val sportsRadarRepository: SportsRadarRepository,
+    private val trendingMediaRepository: TrendingMediaRepository,
+    private val userCloudSyncRepository: UserCloudSyncRepository
 ) {
     private val TAG = "XtreamRepository"
     private val livePruneMutex = Mutex()
@@ -99,7 +101,7 @@ class XtreamRepository @Inject constructor(
                     boxStore.runInTx {
                         accountBox.removeAll()
                         accountBox.put(XtreamAccount(
-                            name = "MeeM IPTV",
+                            name = "MeeM TV",
                             serverUrl = baseUrl,
                             username = user,
                             password = pass,
@@ -405,6 +407,7 @@ class XtreamRepository @Inject constructor(
     ) = withContext(Dispatchers.IO) {
         val syncTrace = FirebasePerformance.getInstance().newTrace("full_catalog_sync")
         syncTrace.start()
+        userCloudSyncRepository.setCatalogSyncInProgress(true)
         try {
             val account = resolveWorkingAccount() ?: return@withContext
             
@@ -435,8 +438,12 @@ class XtreamRepository @Inject constructor(
 
             // Cleanup: Remove orphaned data for channels that no longer exist
             cleanupOrphanedData()
+            trendingMediaRepository.invalidateMemoryCache()
+            userCloudSyncRepository.setCatalogSyncInProgress(false)
+            runCatching { userCloudSyncRepository.syncNow() }
             Log.i(TAG, "Catalog sync finished. Final Live count: ${liveBox.count()}")
         } finally {
+            userCloudSyncRepository.setCatalogSyncInProgress(false)
             syncTrace.stop()
         }
     }
@@ -455,11 +462,14 @@ class XtreamRepository @Inject constructor(
                 epgBox.removeAll()
                 boxStore.boxFor(Season::class.java).removeAll()
                 boxStore.boxFor(Episode::class.java).removeAll()
+                boxStore.boxFor(PlaybackHistory::class.java).removeAll()
             }
         }.onFailure { Log.e(TAG, "Failed clearing catalog on account switch: ${it.message}") }
         preferenceRepository.setLiveCatalogPrunedV1(false)
         sportsChannelMatcher.invalidateCache()
         sportsRadarRepository.clearInMemoryCaches()
+        trendingMediaRepository.invalidateMemoryCache(clearPersistedSnapshot = true)
+        userCloudSyncRepository.onAccountClearedOrSwitched()
     }
 
     fun logout() {
@@ -472,13 +482,19 @@ class XtreamRepository @Inject constructor(
      */
     suspend fun syncLiveStreamsOnly(onProgress: (Int) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
         val account = resolveWorkingAccount() ?: return@withContext false
-        val synced = syncStreamType(account, "get_live_streams") { inputStream ->
-            parser.parseLiveStreams(inputStream, null, onProgress)
+        userCloudSyncRepository.setCatalogSyncInProgress(true)
+        val synced = try {
+            syncStreamType(account, "get_live_streams") { inputStream ->
+                parser.parseLiveStreams(inputStream, null, onProgress)
+            }
+        } finally {
+            userCloudSyncRepository.setCatalogSyncInProgress(false)
         }
         if (synced) {
             preferenceRepository.setLiveCatalogPrunedV1(true)
             sportsChannelMatcher.invalidateCache()
             sportsRadarRepository.clearMatchedChannelGroupsMemoryCache()
+            runCatching { userCloudSyncRepository.syncNow() }
             Log.i(TAG, "Live-only sync + prune complete. Active live count: ${liveBox.count()}")
         }
         synced
@@ -513,6 +529,7 @@ class XtreamRepository @Inject constructor(
     ) = withContext(Dispatchers.IO) {
         val syncTrace = FirebasePerformance.getInstance().newTrace("vod_silent_sync")
         syncTrace.start()
+        userCloudSyncRepository.setCatalogSyncInProgress(true)
         try {
             val account = resolveWorkingAccount() ?: return@withContext
 
@@ -534,8 +551,12 @@ class XtreamRepository @Inject constructor(
 
             // Lightweight cleanup — only series-related orphans (skip EPG since we skip Live)
             cleanupVodOrphans()
+            trendingMediaRepository.invalidateMemoryCache()
+            userCloudSyncRepository.setCatalogSyncInProgress(false)
+            runCatching { userCloudSyncRepository.syncNow() }
             Log.i(TAG, "Silent VOD sync completed")
         } finally {
+            userCloudSyncRepository.setCatalogSyncInProgress(false)
             syncTrace.stop()
         }
     }

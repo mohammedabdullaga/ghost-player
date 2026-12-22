@@ -92,32 +92,30 @@ object NetworkModule {
     fun provideProxySelector(): ProxySelector {
         return object : ProxySelector() {
             override fun select(uri: URI?): List<Proxy> {
-                if (!ProxyConfig.isEnabled) return listOf(Proxy.NO_PROXY)
-
-                val host = uri?.host ?: ""
-                // Bypass local engine, metadata providers, and remote config endpoint
-                if (host == "127.0.0.1" || 
-                    host == "localhost" || 
-                    host.contains("tmdb.org", ignoreCase = true) || 
-                    host.contains("themoviedb.org", ignoreCase = true) ||
-                    host.contains("theintrodb.org", ignoreCase = true) ||
-                    host.contains("thesportsdb.com", ignoreCase = true) ||
-                    host.contains("espn.com", ignoreCase = true) ||
-                    host.contains("espncdn.com", ignoreCase = true) ||
-                    host.contains("api.arenaliveapp.top", ignoreCase = true) ||
-                    host.contains("dropremax.site", ignoreCase = true)) {
+                if (!ProxyConfig.isEnabled || !ProxyConfig.isConfigured()) {
                     return listOf(Proxy.NO_PROXY)
                 }
 
-                if (ProxyConfig.isEnabled) {
-                    // Routing through local Secure Streaming SOCKS5 daemon
-                    return listOf(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 1080)))
-                } else {
+                val host = uri?.host ?: return listOf(Proxy.NO_PROXY)
+                // Always bypass loopback, Firebase Control Plane/Auth, and configured bypass domains
+                if (ProxyConfig.shouldBypassHost(host)) {
                     return listOf(Proxy.NO_PROXY)
                 }
+
+                // Route through remote authenticated SOCKS5 proxy configured from Control Panel.
+                // ProxySelector.select() runs on OkHttp's IO dispatcher thread, so InetSocketAddress(host, port)
+                // safely resolves the proxy endpoint for Android's SocksSocketImpl while target DNS stays remote.
+                return listOf(
+                    Proxy(
+                        Proxy.Type.SOCKS,
+                        InetSocketAddress(ProxyConfig.host, ProxyConfig.port)
+                    )
+                )
             }
 
-            override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {}
+            override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+                android.util.Log.w("NetworkModule", "SOCKS5 proxy connection failed for ${uri?.host} via $sa: ${ioe?.message}")
+            }
         }
     }
 
@@ -165,7 +163,7 @@ object NetworkModule {
                 }
                 val builder = request.newBuilder()
                 if (request.header("User-Agent").isNullOrBlank()) {
-                    builder.header("User-Agent", "ElitPrime")
+                    builder.header("User-Agent", ProxyConfig.defaultUserAgent.ifBlank { "ElitPrime" })
                 }
                 chain.proceed(builder.build())
             }

@@ -357,7 +357,7 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
             } else {
                 Image(
                     painter = painterResource(id = R.drawable.app_logo),
-                    contentDescription = "MeeM IPTV",
+                    contentDescription = "MeeM TV",
                     modifier = Modifier.fillMaxSize(0.65f),
                     contentScale = ContentScale.Fit
                 )
@@ -1150,7 +1150,7 @@ fun MeemThumbnailPlaceholder(modifier: Modifier = Modifier) {
     ) {
         Image(
             painter = painterResource(id = R.drawable.app_logo),
-            contentDescription = "MeeM IPTV",
+            contentDescription = "MeeM TV",
             modifier = Modifier.fillMaxSize(0.45f),
             contentScale = ContentScale.Fit
         )

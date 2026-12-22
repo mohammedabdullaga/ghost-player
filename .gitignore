@@ -16,3 +16,7 @@ local.properties
 .kotlin/
 .artifacts/
 The-original-app-player/
+keystore/
+*.jks
+*.keystore
+.firebase/

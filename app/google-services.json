@@ -1,59 +1,21 @@
 {
   "project_info": {
-    "project_number": "652504288822",
-    "project_id": "elitprime-a6b59",
-    "storage_bucket": "elitprime-a6b59.firebasestorage.app"
+    "project_number": "409339608246",
+    "project_id": "meem-tv-control",
+    "storage_bucket": "meem-tv-control.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:652504288822:android:39e0771ed6f6bf29cbd297",
+        "mobilesdk_app_id": "1:409339608246:android:aea5a96c30390afc47fa17",
         "android_client_info": {
-          "package_name": "com.eliteprime.app"
+          "package_name": "meem.tv"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyCG2D4_rGhyAcDyXisjzM9hMuX5vJS8_EQ"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": []
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:652504288822:android:2e1309802e5c4e14cbd297",
-        "android_client_info": {
-          "package_name": "com.eliteprime.tv"
-        }
-      },
-      "oauth_client": [],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCG2D4_rGhyAcDyXisjzM9hMuX5vJS8_EQ"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": []
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:652504288822:android:a75b120178b46674cbd297",
-        "android_client_info": {
-          "package_name": "com.ghost.tv"
-        }
-      },
-      "oauth_client": [],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCG2D4_rGhyAcDyXisjzM9hMuX5vJS8_EQ"
+          "current_key": "AIzaSyBEIyi4tX3Hr4aChyaISqTG_FSXn2KaGr4"
         }
       ],
       "services": {

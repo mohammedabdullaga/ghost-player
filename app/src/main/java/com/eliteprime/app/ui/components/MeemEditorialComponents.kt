@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
 /**
- * Displays the MeeM IPTV app logo centered on a clean dark surface whenever a VOD poster
+ * Displays the MeeM TV app logo centered on a clean dark surface whenever a VOD poster
  * or Live Channel logo is missing, blank, or fails to load.
  */
 @Composable
@@ -76,7 +76,7 @@ fun MeemAppLogoPlaceholder(
     ) {
         Image(
             painter = painterResource(id = R.drawable.app_logo),
-            contentDescription = "MeeM IPTV",
+            contentDescription = "MeeM TV",
             modifier = Modifier.fillMaxSize(logoScale),
             contentScale = ContentScale.Fit
         )
@@ -88,7 +88,7 @@ fun MeemAppLogoPlaceholder(
  */
 fun resolveCardDisplayTitle(rawTitle: String?): String {
     val raw = rawTitle.orEmpty()
-    return cleanStreamName(raw).ifBlank { raw.trim().ifBlank { "MeeM IPTV" } }
+    return cleanStreamName(raw).ifBlank { raw.trim().ifBlank { "MeeM TV" } }
 }
 
 /**

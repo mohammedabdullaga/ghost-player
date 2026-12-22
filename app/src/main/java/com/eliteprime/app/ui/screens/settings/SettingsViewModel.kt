@@ -8,14 +8,20 @@ import coil3.SingletonImageLoader
 import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.R
 import com.eliteprime.app.data.config.ConfigRepository
+import com.eliteprime.app.data.config.ControlPlaneRepository
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.repository.CategoryContentType
 import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.update.AppUpdateManager
 import com.eliteprime.app.player.PlayerSubtitleStyle
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.UserCloudSyncRepository
+import com.eliteprime.app.data.repository.UserCloudSyncState
 import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.domain.model.ControlPlaneConfig
 import com.eliteprime.app.domain.model.DownloadStorageConfig
+import com.eliteprime.app.domain.model.ProxyTestResult
+import com.eliteprime.app.domain.model.Socks5ProxyConfig
 import com.eliteprime.app.domain.repository.DownloadManager
 import com.eliteprime.app.ui.screens.live.LiveViewModel
 import com.eliteprime.app.util.speedtest.InternetSpeedTestResult
@@ -73,6 +79,8 @@ class SettingsViewModel @Inject constructor(
     private val xtreamRepository: XtreamRepository,
     private val preferenceRepository: PreferenceRepository,
     private val configRepository: ConfigRepository,
+    private val controlPlaneRepository: ControlPlaneRepository,
+    private val userCloudSyncRepository: UserCloudSyncRepository,
     val appUpdateManager: AppUpdateManager,
     private val downloadManager: DownloadManager,
     private val speedTestRunner: InternetSpeedTestRunner,
@@ -97,6 +105,33 @@ class SettingsViewModel @Inject constructor(
     private val _latestVersion = MutableStateFlow<String?>(null)
     private val _updateStatus = MutableStateFlow("Up to date")
     private val _lastUpdateCheckTimestamp = MutableStateFlow(preferenceRepository.getLastUpdateCheckTimestamp())
+
+    // SOCKS5 Proxy & Control Plane live test state
+    val controlPlaneConfig: StateFlow<ControlPlaneConfig> = controlPlaneRepository.config
+    val proxyConfig: StateFlow<Socks5ProxyConfig> = controlPlaneRepository.proxyConfig
+    val proxyAuthWarning: StateFlow<String?> = controlPlaneRepository.proxyAuthWarning
+    val cloudSyncState: StateFlow<UserCloudSyncState> = userCloudSyncRepository.syncState
+
+    fun triggerCloudUserSyncNow() {
+        viewModelScope.launch {
+            val ok = userCloudSyncRepository.syncNow()
+            if (ok) {
+                _userMessage.emit("Favorites & Continue Watching synced")
+            } else {
+                val err = userCloudSyncRepository.syncState.value.errorMessage
+                _userMessage.emit(err ?: "Cloud sync unavailable right now")
+            }
+        }
+    }
+
+    private val _isTestingProxy = MutableStateFlow(false)
+    val isTestingProxy: StateFlow<Boolean> = _isTestingProxy.asStateFlow()
+
+    private val _isRefreshingPanel = MutableStateFlow(false)
+    val isRefreshingPanel: StateFlow<Boolean> = _isRefreshingPanel.asStateFlow()
+
+    private val _proxyTestResult = MutableStateFlow<ProxyTestResult?>(null)
+    val proxyTestResult: StateFlow<ProxyTestResult?> = _proxyTestResult.asStateFlow()
 
     // Focus position state — survives navigation
     private val _selectedSettingTab = MutableStateFlow<String>("ACCOUNT")
@@ -180,6 +215,32 @@ class SettingsViewModel @Inject constructor(
         preferenceRepository.setHideNonArContent(hide)
     }
 
+    fun runProxyTest() {
+        if (_isTestingProxy.value) return
+        viewModelScope.launch {
+            _isTestingProxy.value = true
+            _proxyTestResult.value = null
+            try {
+                _proxyTestResult.value = controlPlaneRepository.runProxyConnectionTest()
+            } finally {
+                _isTestingProxy.value = false
+            }
+        }
+    }
+
+    fun refreshControlPlaneConfig() {
+        if (_isRefreshingPanel.value) return
+        viewModelScope.launch {
+            _isRefreshingPanel.value = true
+            try {
+                val updated = controlPlaneRepository.refresh(force = true)
+                configRepository.syncControlPlaneUpdate(updated)
+            } finally {
+                _isRefreshingPanel.value = false
+            }
+        }
+    }
+
     fun runSpeedTest() {
         viewModelScope.launch {
             _isSpeedTesting.value = true
@@ -259,10 +320,43 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun checkForUpdates() {
-        // In-app updates are disabled for Ghost TV builds to prevent receiving main app APK updates.
-        _isCheckingForUpdates.value = false
-        _updateStatus.value = "Up to date"
-        _latestVersion.value = BuildConfig.VERSION_NAME
+        if (_isCheckingForUpdates.value) return
+        viewModelScope.launch {
+            _isCheckingForUpdates.value = true
+            _updateStatus.value = "Checking Control Panel..."
+            try {
+                val refreshed = controlPlaneRepository.refresh(force = true)
+                val update = configRepository.syncControlPlaneUpdate(
+                    controlConfig = refreshed,
+                    ignoreSessionDismiss = true
+                )
+                val now = System.currentTimeMillis()
+                preferenceRepository.setLastUpdateCheckTimestamp(now)
+                _lastUpdateCheckTimestamp.value = now
+
+                if (update != null) {
+                    _latestVersion.value = update.resolvedVersionName
+                    _updateStatus.value = "Update available: ${update.resolvedVersionName} (build ${update.resolvedVersionCode})"
+                    _userMessage.emit("Update ${update.resolvedVersionName} available")
+                } else {
+                    _latestVersion.value = BuildConfig.VERSION_NAME
+                    val hasNewerWithoutUrl = refreshed.latestVersionCode > BuildConfig.VERSION_CODE &&
+                        refreshed.apkDownloadUrl.isBlank()
+                    if (hasNewerWithoutUrl) {
+                        _updateStatus.value = "Build ${refreshed.latestVersionCode} listed, waiting for APK URL"
+                        _userMessage.emit("New version listed in Control Panel, but APK URL is empty")
+                    } else {
+                        _updateStatus.value = "Up to date (v${BuildConfig.VERSION_NAME} • build ${BuildConfig.VERSION_CODE})"
+                        _userMessage.emit("You are on the latest version (v${BuildConfig.VERSION_NAME})")
+                    }
+                }
+            } catch (e: Exception) {
+                _updateStatus.value = "Update check failed: ${e.message ?: "Network error"}"
+                _userMessage.emit("Failed to check for updates")
+            } finally {
+                _isCheckingForUpdates.value = false
+            }
+        }
     }
 
     fun updateStorageConfig(uri: Uri) {

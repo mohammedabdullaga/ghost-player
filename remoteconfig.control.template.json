@@ -1,0 +1,11 @@
+{
+  "parameters": {
+    "byedpi_available": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Enables or disables the ByeDPI secure streaming toggle inside MeeM TV.",
+      "valueType": "BOOLEAN"
+    }
+  }
+}

@@ -44,7 +44,8 @@ import kotlinx.coroutines.launch
 fun AppUpdateDialog(
     updateConfig: AppUpdateConfig,
     appUpdateManager: AppUpdateManager,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    onIgnoreVersion: (Int) -> Unit = { onDismissRequest() }
 ) {
     val context = LocalContext.current
     val isTv = context.isTelevisionDevice()
@@ -60,9 +61,17 @@ fun AppUpdateDialog(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (isTv) {
-            delay(200)
+    LaunchedEffect(updateConfig.resolvedVersionCode, updateConfig.resolvedApkUrl) {
+        appUpdateManager.resumePendingUpdateAfterRestart(updateConfig)
+    }
+
+    LaunchedEffect(updateState::class) {
+        if (isTv && (updateState is UpdateState.Idle ||
+                updateState is UpdateState.PermissionRequired ||
+                updateState is UpdateState.ReadyToInstall ||
+                updateState is UpdateState.Error)
+        ) {
+            delay(180)
             try { primaryFocusRequester.requestFocus() } catch (_: Exception) {}
         }
     }
@@ -211,27 +220,45 @@ fun AppUpdateDialog(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            val hasKnownTotal = state.totalBytes > 0L && state.progress >= 0f
                             Text(
-                                text = stringResource(R.string.update_downloading_percent, (state.progress * 100).toInt()),
+                                text = if (hasKnownTotal) {
+                                    stringResource(R.string.update_downloading_percent, (state.progress * 100).toInt())
+                                } else {
+                                    "Downloading update..."
+                                },
                                 color = Color.White,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
-                            LinearProgressIndicator(
-                                progress = { state.progress },
-                                modifier = Modifier.fillMaxWidth().height(8.dp),
-                                color = AppColors.MeemAccent,
-                                trackColor = Color.White.copy(alpha = 0.1f)
-                            )
-
-                            if (state.totalBytes > 0) {
-                                Text(
-                                    text = "${state.downloadedBytes / 1024 / 1024} MB / ${state.totalBytes / 1024 / 1024} MB",
-                                    color = Color.White.copy(alpha = 0.5f),
-                                    fontSize = 12.sp
+                            if (hasKnownTotal) {
+                                LinearProgressIndicator(
+                                    progress = { state.progress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                                    color = AppColors.MeemAccent,
+                                    trackColor = Color.White.copy(alpha = 0.1f)
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                                    color = AppColors.MeemAccent,
+                                    trackColor = Color.White.copy(alpha = 0.1f)
                                 )
                             }
+
+                            val downloadedMb = String.format(java.util.Locale.US, "%.1f", state.downloadedBytes / 1024f / 1024f)
+                            val sizeLabel = if (state.totalBytes > 0L) {
+                                val totalMb = String.format(java.util.Locale.US, "%.1f", state.totalBytes / 1024f / 1024f)
+                                "$downloadedMb MB / $totalMb MB"
+                            } else {
+                                "$downloadedMb MB downloaded"
+                            }
+                            Text(
+                                text = sizeLabel,
+                                color = Color.White.copy(alpha = 0.55f),
+                                fontSize = 12.sp
+                            )
                         }
                     }
 
@@ -279,19 +306,38 @@ fun AppUpdateDialog(
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
 
-                            Button(
-                                onClick = { appUpdateManager.requestInstallPermission() },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.MeemAccent,
-                                    contentColor = Color.Black
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .focusRequester(primaryFocusRequester)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(stringResource(R.string.update_open_settings), fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1)
+                                if (!isForced) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            appUpdateManager.resetState()
+                                            onDismissRequest()
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) {
+                                        Text(stringResource(R.string.update_later), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                                    }
+                                }
+                                Button(
+                                    onClick = { appUpdateManager.requestInstallPermission() },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppColors.MeemAccent,
+                                        contentColor = Color.Black
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .focusRequester(primaryFocusRequester)
+                                ) {
+                                    Text(stringResource(R.string.update_open_settings), fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -316,18 +362,63 @@ fun AppUpdateDialog(
                                     containerColor = AppColors.MeemAccent,
                                     contentColor = Color.Black
                                 ),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .focusRequester(primaryFocusRequester)
                             ) {
                                 Text(stringResource(R.string.update_install_now), fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1)
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            appUpdateManager.downloadAndInstall(
+                                                updateConfig = updateConfig,
+                                                forceFreshDownload = true
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                    modifier = Modifier.weight(1f).height(44.dp)
+                                ) {
+                                    Text("Re-download", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                                }
+
+                                if (!isForced) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            appUpdateManager.resetState()
+                                            onDismissRequest()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.85f)),
+                                        modifier = Modifier.weight(1f).height(44.dp)
+                                    ) {
+                                        Text(stringResource(R.string.update_later), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // TASK 2: Error / Checksum Mismatch State
+                    // Error / Corrupted APK / Checksum Mismatch State
                     is UpdateState.Error -> {
+                        val canIgnore = AppUpdateManager.shouldAllowIgnoreEscapeHatch(
+                            isForced = isForced,
+                            failureCount = state.failureCount
+                        )
+                        val isRepeatedFailure = state.failureCount >= AppUpdateManager.IGNORE_ESCAPE_FAILURE_THRESHOLD
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Row(
@@ -350,20 +441,63 @@ fun AppUpdateDialog(
                                 lineHeight = 18.sp
                             )
 
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        appUpdateManager.downloadAndInstall(updateConfig)
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppColors.MeemAccent,
-                                    contentColor = Color.Black
-                                ),
-                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            if (isRepeatedFailure) {
+                                Text(
+                                    text = "Multiple update attempts failed. You can ignore this update and continue using MeeM TV until a fixed release is published.",
+                                    color = Color(0xFFFBBF24),
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("RETRY DOWNLOAD", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                if (canIgnore) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isRepeatedFailure) {
+                                                onIgnoreVersion(updateConfig.resolvedVersionCode)
+                                            } else {
+                                                appUpdateManager.resetState()
+                                                onDismissRequest()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                        modifier = Modifier.weight(1f).height(46.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isRepeatedFailure) "Ignore Update" else stringResource(R.string.update_later),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            appUpdateManager.downloadAndInstall(
+                                                updateConfig = updateConfig,
+                                                forceFreshDownload = true
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppColors.MeemAccent,
+                                        contentColor = Color.Black
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .focusRequester(primaryFocusRequester)
+                                ) {
+                                    Text("RETRY", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                }
                             }
                         }
                     }

@@ -718,7 +718,7 @@ class DashboardViewModel @Inject constructor(
                 val intervalMs = SportsRadarRepository.activeScoreRefreshIntervalMs()
                 delay(intervalMs)
                 val result = try {
-                    sportsRadarRepository.getTodayMatches(forceRefresh = true)
+                    sportsRadarRepository.getTodayMatches(forceRefresh = false)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {

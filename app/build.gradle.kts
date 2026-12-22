@@ -20,16 +20,43 @@ val localProps = Properties().apply {
 }
 val theSportsDbApiKey: String = (localProps.getProperty("THESPORTSDB_API_KEY") ?: "").trim()
 
+val releaseStoreFileProp: String = (
+    localProps.getProperty("MEEM_RELEASE_STORE_FILE")
+        ?: System.getenv("MEEM_RELEASE_STORE_FILE")
+        ?: ""
+    ).trim()
+val releaseStorePasswordProp: String = (
+    localProps.getProperty("MEEM_RELEASE_STORE_PASSWORD")
+        ?: System.getenv("MEEM_RELEASE_STORE_PASSWORD")
+        ?: ""
+    ).trim()
+val releaseKeyAliasProp: String = (
+    localProps.getProperty("MEEM_RELEASE_KEY_ALIAS")
+        ?: System.getenv("MEEM_RELEASE_KEY_ALIAS")
+        ?: ""
+    ).trim()
+val releaseKeyPasswordProp: String = (
+    localProps.getProperty("MEEM_RELEASE_KEY_PASSWORD")
+        ?: System.getenv("MEEM_RELEASE_KEY_PASSWORD")
+        ?: ""
+    ).trim()
+val resolvedReleaseKeystoreFile = releaseStoreFileProp.takeIf { it.isNotEmpty() }?.let { rootProject.file(it) }
+val hasReleaseSigning = resolvedReleaseKeystoreFile != null &&
+    resolvedReleaseKeystoreFile.exists() &&
+    releaseStorePasswordProp.isNotEmpty() &&
+    releaseKeyAliasProp.isNotEmpty() &&
+    releaseKeyPasswordProp.isNotEmpty()
+
 android {
     namespace = "com.eliteprime.app"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.ghost.tv"
+        applicationId = "meem.tv"
         minSdk = 25
         targetSdk = 37
-        versionCode = 34
-        versionName = "3.4"
+        versionCode = 35
+        versionName = "3.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -49,11 +76,29 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = resolvedReleaseKeystoreFile
+                storePassword = releaseStorePasswordProp
+                keyAlias = releaseKeyAliasProp
+                keyPassword = releaseKeyPasswordProp
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

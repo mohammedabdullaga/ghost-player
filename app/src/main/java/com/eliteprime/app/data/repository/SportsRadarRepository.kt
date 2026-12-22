@@ -20,6 +20,8 @@ import com.eliteprime.app.data.remote.TheSportsDbEventDto
 import com.eliteprime.app.data.remote.TheSportsDbTvEventDto
 import com.eliteprime.app.data.remote.TheSportsDbV2LivescoreDto
 import com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto
+import com.eliteprime.app.di.LegacyMediaAuth
+import com.eliteprime.app.di.LegacyMediaFirestore
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -55,8 +57,8 @@ import javax.inject.Singleton
 
 @Singleton
 class SportsRadarRepository @Inject constructor(
-    private val firestore: FirebaseFirestore,
-    private val firebaseAuth: FirebaseAuth,
+    @param:LegacyMediaFirestore private val firestore: FirebaseFirestore,
+    @param:LegacyMediaAuth private val firebaseAuth: FirebaseAuth,
     private val espnApi: EspnScoreboardApiService,
     private val theSportsDbApi: TheSportsDbApiService,
     @param:ApplicationContext private val context: Context
@@ -285,6 +287,7 @@ class SportsRadarRepository @Inject constructor(
      */
     fun getCachedTrendingIfFresh(nowMs: Long = System.currentTimeMillis()): List<ResolvedTrendingMedia>? {
         val cached = _trendingMemoryCache.value ?: return null
+        if (cached.isEmpty()) return null
         if (isStale(trendingCachedAtMs, nowMs, TRENDING_MEMORY_CACHE_TTL_MS)) return null
         return cached
     }
@@ -458,6 +461,7 @@ class SportsRadarRepository @Inject constructor(
     }
 
     fun saveTrendingInMemory(items: List<ResolvedTrendingMedia>, nowMs: Long = System.currentTimeMillis()) {
+        if (items.isEmpty()) return
         _trendingMemoryCache.value = items
         trendingCachedAtMs = nowMs
     }

@@ -286,6 +286,16 @@ fun TvSettingsScreen(
                                 }
 
                                 item {
+                                    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+                                    CloudProfileSyncCard(
+                                        syncState = cloudSyncState,
+                                        onSyncNow = { viewModel.triggerCloudUserSyncNow() },
+                                        accentColor = SettingsTvTheme.AccentCyan,
+                                        isTv = true
+                                    )
+                                }
+
+                                item {
                                     TvLogoutButton(onLogout = { showLogoutDialog = true })
                                 }
                             }
@@ -300,9 +310,23 @@ fun TvSettingsScreen(
                             )
                         }
                         SettingCategory.NETWORK -> {
+                            val controlConfig by viewModel.controlPlaneConfig.collectAsStateWithLifecycle()
+                            val proxyConfig by viewModel.proxyConfig.collectAsStateWithLifecycle()
+                            val proxyAuthWarning by viewModel.proxyAuthWarning.collectAsStateWithLifecycle()
+                            val isTestingProxy by viewModel.isTestingProxy.collectAsStateWithLifecycle()
+                            val isRefreshingPanel by viewModel.isRefreshingPanel.collectAsStateWithLifecycle()
+                            val proxyTestResult by viewModel.proxyTestResult.collectAsStateWithLifecycle()
                             TvNetworkSettingsContent(
+                                controlConfig = controlConfig,
+                                proxyConfig = proxyConfig,
+                                proxyAuthWarning = proxyAuthWarning,
                                 isEnabled = uiState.isSecureConnectionEnabled,
                                 onToggle = { viewModel.setSecureConnectionEnabled(it) },
+                                isTestingProxy = isTestingProxy,
+                                isRefreshingPanel = isRefreshingPanel,
+                                proxyTestResult = proxyTestResult,
+                                onRunProxyTest = { viewModel.runProxyTest() },
+                                onRefreshPanel = { viewModel.refreshControlPlaneConfig() },
                                 isTestingSpeed = uiState.isSpeedTesting,
                                 speedResult = uiState.speedTestResult,
                                 speedError = uiState.speedTestError,
@@ -317,8 +341,10 @@ fun TvSettingsScreen(
                             )
                         }
                         SettingCategory.ABOUT -> {
+                            val controlConfig by viewModel.controlPlaneConfig.collectAsStateWithLifecycle()
                             TvAboutSettingsContent(
                                 uiState = uiState,
+                                controlConfig = controlConfig,
                                 onCheckUpdate = { viewModel.checkForUpdates() }
                             )
                         }
@@ -378,8 +404,16 @@ fun TvSettingsScreen(
 
 @Composable
 private fun TvNetworkSettingsContent(
+    controlConfig: com.eliteprime.app.domain.model.ControlPlaneConfig,
+    proxyConfig: com.eliteprime.app.domain.model.Socks5ProxyConfig,
+    proxyAuthWarning: String?,
     isEnabled: Boolean,
     onToggle: (Boolean) -> Unit,
+    isTestingProxy: Boolean,
+    isRefreshingPanel: Boolean,
+    proxyTestResult: com.eliteprime.app.domain.model.ProxyTestResult?,
+    onRunProxyTest: () -> Unit,
+    onRefreshPanel: () -> Unit,
     isTestingSpeed: Boolean,
     speedResult: InternetSpeedTestSnapshot?,
     speedError: String?,
@@ -391,73 +425,20 @@ private fun TvNetworkSettingsContent(
         verticalArrangement = Arrangement.spacedBy(STSpacing.md)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
-                Text(
-                    text = stringResource(R.string.settings_network).uppercase(),
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
-                )
-
-                var isRowFocused by remember { mutableStateOf(false) }
-                TvSurface(
-                    onClick = { onToggle(!isEnabled) },
-                    modifier = Modifier.onFocusChanged { isRowFocused = it.isFocused },
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = Color.White.copy(alpha = 0.05f),
-                        focusedContainerColor = Color.White
-                    ),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(STRadius.lg)),
-                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White)))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(STSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(STSpacing.md)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(if (isEnabled) SettingsTvTheme.PrimaryTeal.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                if (isEnabled) Icons.Default.Shield else Icons.Default.ShieldMoon,
-                                null,
-                                tint = if (isRowFocused) Color.Black else if (isEnabled) SettingsTvTheme.PrimaryTeal else Color.White.copy(alpha = 0.4f),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_secure_connection),
-                                color = if (isRowFocused) Color.Black else Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_secure_connection_desc),
-                                color = if (isRowFocused) Color.Black.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.5f),
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
-                            )
-                        }
-
-                        Switch(
-                            checked = isEnabled,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = SettingsTvTheme.PrimaryTeal,
-                                uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
-                            )
-                        )
-                    }
-                }
-            }
+            Socks5ProxyControlSection(
+                controlConfig = controlConfig,
+                proxyConfig = proxyConfig,
+                proxyAuthWarning = proxyAuthWarning,
+                isUserEnabled = isEnabled,
+                onToggleUserEnabled = onToggle,
+                isTestingProxy = isTestingProxy,
+                isRefreshingPanel = isRefreshingPanel,
+                proxyTestResult = proxyTestResult,
+                onRunProxyTest = onRunProxyTest,
+                onRefreshPanelConfig = onRefreshPanel,
+                accentColor = SettingsTvTheme.PrimaryTeal,
+                isTv = true
+            )
         }
 
         item {
@@ -1432,7 +1413,7 @@ private fun TvAccountSettingsCard(
                 Column(verticalArrangement = Arrangement.spacedBy(STSpacing.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STSpacing.sm)) {
                         Text(
-                            text = account.name.ifBlank { "MeeM IPTV" },
+                            text = account.name.ifBlank { "MeeM TV" },
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black
@@ -1636,6 +1617,7 @@ private fun TvLogoutButton(onLogout: () -> Unit) {
 @Composable
 private fun TvAboutSettingsContent(
     uiState: SettingsUiState,
+    controlConfig: com.eliteprime.app.domain.model.ControlPlaneConfig,
     onCheckUpdate: () -> Unit
 ) {
     LazyColumn(
@@ -1659,12 +1641,33 @@ private fun TvAboutSettingsContent(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
                 ) {
                     Column(modifier = Modifier.padding(STSpacing.md), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TvAboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = "MeeM IPTV")
-                        TvAboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "MeeM IPTV Dev Team")
+                        TvAboutInfoRow(label = stringResource(R.string.settings_about_app_name), value = controlConfig.resolvedDisplayName())
+                        TvAboutInfoRow(label = stringResource(R.string.settings_about_developed_by), value = "MeeM TV Dev Team")
                         TvAboutInfoRow(label = stringResource(R.string.settings_about_build_version), value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     }
                 }
             }
+        }
+
+        item {
+            AppUpdatesControlCard(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                isChecking = uiState.isCheckingForUpdates,
+                updateStatus = uiState.updateStatus,
+                lastCheckTimestamp = uiState.lastUpdateCheckTimestamp,
+                onCheckForUpdates = onCheckUpdate,
+                accentColor = SettingsTvTheme.PrimaryTeal,
+                isTv = true
+            )
+        }
+
+        item {
+            SupportContactCard(
+                config = controlConfig,
+                accentColor = SettingsTvTheme.PrimaryTeal,
+                isTv = true
+            )
         }
     }
 }

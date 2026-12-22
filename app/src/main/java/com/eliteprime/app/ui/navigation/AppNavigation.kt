@@ -100,7 +100,7 @@ fun AppNavigation(
         FirebaseCrashlytics.getInstance().log("Nav: StopPlayer -> $route")
         globalPlayerState.hide()
         playerEngine.stop()
-        if (route in listOf("home", "live", "catchup", "movies", "series", "favorites")) {
+        if (route in listOf("home", "live", "radar", "catchup", "movies", "series", "favorites")) {
             navController.navigate(route) {
                 popUpTo(defaultLanding) { saveState = true }
                 launchSingleTop = true

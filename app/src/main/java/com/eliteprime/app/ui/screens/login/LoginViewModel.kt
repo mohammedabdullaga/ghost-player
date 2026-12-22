@@ -23,6 +23,7 @@ import javax.inject.Inject
 class LoginViewModel @Inject constructor(
     private val xtreamRepository: XtreamRepository,
     private val configRepository: ConfigRepository,
+    private val controlPlaneRepository: com.eliteprime.app.data.config.ControlPlaneRepository,
     private val preferenceRepository: PreferenceRepository,
     private val pairingManager: ProviderQrPairingManager,
     private val application: Application
@@ -38,8 +39,14 @@ class LoginViewModel @Inject constructor(
     val isSecureConnectionEnabled = preferenceRepository.isSecureConnectionEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val isByeDpiAvailable = configRepository.isByeDpiAvailable
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val isByeDpiAvailable = combine(
+        controlPlaneRepository.config,
+        controlPlaneRepository.proxyConfig
+    ) { controlCfg, proxyCfg ->
+        controlCfg.proxyEnabled &&
+            controlCfg.resolvedProxyMode() != com.eliteprime.app.domain.model.ControlPlaneConfig.PROXY_MODE_OFF &&
+            proxyCfg.isConfigured()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val pairingState: StateFlow<ProviderQrPairingState> = pairingManager.state
 
@@ -66,6 +73,7 @@ class LoginViewModel @Inject constructor(
     }
 
     fun startQrPairing() {
+        if (!controlPlaneRepository.currentConfig().qrPairingEnabled) return
         viewModelScope.launch {
             pairingManager.startPairing()
         }

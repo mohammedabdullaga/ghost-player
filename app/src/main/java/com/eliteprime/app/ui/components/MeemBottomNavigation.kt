@@ -259,13 +259,16 @@ fun MeemBottomNavigationBar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val tabs = listOf(
-                    Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)),
-                    Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)),
-                    Triple("radar", Icons.Default.Radar, stringResource(R.string.nav_radar)),
-                    Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)),
-                    Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series))
-                )
+                val controlConfig = com.eliteprime.app.ui.theme.LocalControlPlaneConfig.current
+                val tabs = buildList {
+                    add(Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)))
+                    add(Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)))
+                    if (controlConfig.sportsRadarEnabled) {
+                        add(Triple("radar", Icons.Default.Radar, stringResource(R.string.nav_radar)))
+                    }
+                    add(Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)))
+                    add(Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series)))
+                }
 
                 tabs.forEach { (route, icon, label) ->
                     val isSelected = currentRoute == route
@@ -558,16 +561,18 @@ fun MeemSideMenuDialog(
                         }
                     )
 
-                    SideMenuItem(
-                        icon = Icons.Default.Download,
-                        iconTint = AppColors.Info,
-                        title = stringResource(R.string.nav_downloads),
-                        subtitle = stringResource(R.string.nav_downloads_subtitle),
-                        onClick = {
-                            onDismiss()
-                            onNavigate("downloads")
-                        }
-                    )
+                    if (com.eliteprime.app.ui.theme.LocalControlPlaneConfig.current.downloadsEnabled) {
+                        SideMenuItem(
+                            icon = Icons.Default.Download,
+                            iconTint = AppColors.Info,
+                            title = stringResource(R.string.nav_downloads),
+                            subtitle = stringResource(R.string.nav_downloads_subtitle),
+                            onClick = {
+                                onDismiss()
+                                onNavigate("downloads")
+                            }
+                        )
+                    }
 
                     SideMenuItem(
                         icon = Icons.Default.Sync,

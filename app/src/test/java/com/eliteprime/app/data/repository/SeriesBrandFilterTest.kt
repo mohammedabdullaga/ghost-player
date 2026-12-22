@@ -150,14 +150,18 @@ class SeriesBrandFilterTest {
         )
 
         val itemsDiffOrder = listOf(
-            series(10, "Charlie", "16", lastModified = "1700000300", rating = 5.0),
-            series(11, "Alpha", "16", lastModified = "1700000100", rating = 9.2),
-            series(12, "Bravo", "16", lastModified = "1700000200", rating = 7.4)
+            series(10, "Charlie (2021)", "16", lastModified = "1700000300", rating = 5.0),
+            series(11, "Alpha (2025)", "16", lastModified = "1700000100", rating = 9.2),
+            series(12, "Bravo (2023)", "16", lastModified = "1700000200", rating = 7.4)
         ).map(SeriesBrandFilterEngine::toBrandSeriesItem)
 
         assertEquals(
             listOf(10L, 12L, 11L),
             SeriesBrandFilterEngine.filterAndSort(shahid, itemsDiffOrder, sortOption = SeriesBrandSortOption.NEWEST_ADDED).map { it.seriesId }
+        )
+        assertEquals(
+            listOf(11L, 12L, 10L),
+            SeriesBrandFilterEngine.filterAndSort(shahid, itemsDiffOrder, sortOption = SeriesBrandSortOption.YEAR_NEWEST).map { it.seriesId }
         )
         assertEquals(
             listOf(11L, 12L, 10L),

@@ -1,0 +1,395 @@
+rules_version = '2';
+
+// ============================================================================
+// Assumed Firestore Data Models (MeeM TV Control Plane — project: meem-tv-control)
+//
+// 1. meem_control/public_config  (Singleton document ID: "public_config")
+//    Public non-secret app configuration (1 read per app launch / TTL):
+//    - Host & Routing: xtreamHost, xtreamPort, streamBaseUrl, backupHosts
+//    - Branding: appDisplayName, inAppLogoUrl, splashLogoUrl, loginBannerUrl,
+//                primaryAccentHex, surfaceColorHex
+//    - Maintenance & Banners: maintenanceMode, maintenanceMessage, announcementBanner
+//    - Updates: minSupportedVersionCode, latestVersionCode, forceUpdate,
+//               releaseNotes, apkDownloadUrl
+//    - Safe Proxy Metadata (NEVER credentials): proxyEnabled, proxyMode,
+//               proxyBypassDomains, proxyLeaseEndpoint
+//    - Feature Kill-Switches: trendingEnabled, sportsRadarEnabled, downloadsEnabled,
+//               qrPairingEnabled, commentaryStudioEnabled, vpnGuardEnabled,
+//               cloudUserSyncEnabled
+//    - Advanced Playback & Network: defaultUserAgent, defaultPlayerEngine,
+//               defaultDecoderMode, liveBufferPreset, connectTimeoutSec,
+//               readTimeoutSec, controlConfigTtlMinutes
+//    - Support Links: supportWhatsappNumber, supportTelegramUrl,
+//               supportWebsiteUrl, supportMessage
+//    - Audit: updatedAt (== request.time), updatedBy (== request.auth.uid)
+//    Access: Public single-doc get; no listing; writes restricted to authorized
+//            control admins; no client deletes.
+//
+// 2. meem_control/proxy_config  (Singleton document ID: "proxy_config")
+//    Auth-protected SOCKS5 proxy server & credentials (NEVER publicly readable):
+//    - enabled: bool
+//    - protocol: string ('SOCKS5')
+//    - host: string (0..255 chars, no whitespace or '@')
+//    - port: int (0..65535)
+//    - username: string (0..128 chars)
+//    - password: string (0..256 chars)
+//    - updatedAt: timestamp (== request.time)
+//    - updatedBy: string (== request.auth.uid)
+//    Access: Authenticated Firebase users only (app anonymous session or admin);
+//            no listing; writes restricted to authorized control admins; no deletes.
+//
+// 3. user_sync/{usernameKey}  (1 compact doc per Xtream username — zero passwords/PII)
+//    Cross-device Favorites & Continue Watching sync keyed by sanitized lowercase username:
+//    - schemaVersion: int (== 1)
+//    - favoriteLiveIds / favoriteMovieIds / favoriteSeriesIds: CSV digits (<= 8000 chars)
+//    - removedLiveIds / removedMovieIds / removedSeriesIds: CSV digits (<= 4000 chars)
+//    - historyJson: string JSON payload (<= 32768 chars, max 50 recent Continue Watching items)
+//    - updatedAt: timestamp (== request.time)
+//    - updatedByDevice: string (1..64 chars)
+//    - updatedByUid: string (== request.auth.uid)
+//    Access: Authenticated MeeM TV app sessions only (anonymous or admin); no listing;
+//            strict schema/size validation on create & update; deletes restricted to admins.
+//
+// 4. meem_control_admins/{adminUid}  (Server/Console-provisioned admin allowlist)
+//    Access: Admin sign-in user may get only their own document; no listing or writes.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdminSignInProvider() {
+      return isAuthenticated()
+          && (request.auth.token.firebase.sign_in_provider == 'password'
+              || request.auth.token.firebase.sign_in_provider == 'emailLink');
+    }
+
+    function isOwnerEmail() {
+      return isAdminSignInProvider()
+          && request.auth.token.email_verified == true
+          && request.auth.token.email == 'safarestore@gmail.com';
+    }
+
+    function isControlAdmin() {
+      return isAdminSignInProvider()
+          && (isOwnerEmail()
+              || exists(/databases/$(database)/documents/meem_control_admins/$(request.auth.uid)));
+    }
+
+    function isValidHexColor(hex) {
+      return hex is string && hex.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidOptionalHttpsUrl(url) {
+      return url is string
+          && url.size() <= 500
+          && (url == '' || (url.matches('^https://[^\\s@]+$') && !url.matches('.*@.*')));
+    }
+
+    function isValidOptionalHttpUrl(url) {
+      return url is string
+          && url.size() <= 500
+          && (url == '' || (url.matches('^https?://[^\\s@]+$') && !url.matches('.*@.*')));
+    }
+
+    function isValidControlPublicConfig(data) {
+      return data.keys().hasOnly([
+               'xtreamHost',
+               'xtreamPort',
+               'streamBaseUrl',
+               'backupHosts',
+               'appDisplayName',
+               'inAppLogoUrl',
+               'splashLogoUrl',
+               'loginBannerUrl',
+               'primaryAccentHex',
+               'surfaceColorHex',
+               'maintenanceMode',
+               'maintenanceMessage',
+               'announcementBanner',
+               'minSupportedVersionCode',
+               'latestVersionCode',
+               'forceUpdate',
+               'releaseNotes',
+               'apkDownloadUrl',
+               'proxyEnabled',
+               'proxyMode',
+               'proxyBypassDomains',
+               'proxyLeaseEndpoint',
+               'trendingEnabled',
+               'sportsRadarEnabled',
+               'downloadsEnabled',
+               'qrPairingEnabled',
+               'commentaryStudioEnabled',
+               'vpnGuardEnabled',
+               'cloudUserSyncEnabled',
+               'defaultUserAgent',
+               'defaultPlayerEngine',
+               'defaultDecoderMode',
+               'liveBufferPreset',
+               'connectTimeoutSec',
+               'readTimeoutSec',
+               'controlConfigTtlMinutes',
+               'supportWhatsappNumber',
+               'supportTelegramUrl',
+               'supportWebsiteUrl',
+               'supportMessage',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.keys().hasAll([
+               'xtreamHost',
+               'xtreamPort',
+               'streamBaseUrl',
+               'backupHosts',
+               'appDisplayName',
+               'inAppLogoUrl',
+               'splashLogoUrl',
+               'loginBannerUrl',
+               'primaryAccentHex',
+               'surfaceColorHex',
+               'maintenanceMode',
+               'maintenanceMessage',
+               'announcementBanner',
+               'minSupportedVersionCode',
+               'latestVersionCode',
+               'forceUpdate',
+               'releaseNotes',
+               'apkDownloadUrl',
+               'proxyEnabled',
+               'proxyMode',
+               'proxyBypassDomains',
+               'proxyLeaseEndpoint',
+               'trendingEnabled',
+               'sportsRadarEnabled',
+               'downloadsEnabled',
+               'qrPairingEnabled',
+               'commentaryStudioEnabled',
+               'vpnGuardEnabled',
+               'cloudUserSyncEnabled',
+               'defaultUserAgent',
+               'defaultPlayerEngine',
+               'defaultDecoderMode',
+               'liveBufferPreset',
+               'connectTimeoutSec',
+               'readTimeoutSec',
+               'controlConfigTtlMinutes',
+               'supportWhatsappNumber',
+               'supportTelegramUrl',
+               'supportWebsiteUrl',
+               'supportMessage',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.xtreamHost is string
+          && data.xtreamHost.size() <= 255
+          && !data.xtreamHost.matches('.*@.*')
+          && data.xtreamPort is int
+          && data.xtreamPort >= 0
+          && data.xtreamPort <= 65535
+          && isValidOptionalHttpUrl(data.streamBaseUrl)
+          && data.backupHosts is string
+          && data.backupHosts.size() <= 1000
+          && !data.backupHosts.matches('.*@.*')
+          && data.appDisplayName is string
+          && data.appDisplayName.size() >= 1
+          && data.appDisplayName.size() <= 60
+          && isValidOptionalHttpsUrl(data.inAppLogoUrl)
+          && isValidOptionalHttpsUrl(data.splashLogoUrl)
+          && isValidOptionalHttpsUrl(data.loginBannerUrl)
+          && isValidHexColor(data.primaryAccentHex)
+          && isValidHexColor(data.surfaceColorHex)
+          && data.maintenanceMode is bool
+          && data.maintenanceMessage is string
+          && data.maintenanceMessage.size() <= 500
+          && data.announcementBanner is string
+          && data.announcementBanner.size() <= 300
+          && data.minSupportedVersionCode is int
+          && data.minSupportedVersionCode >= 1
+          && data.minSupportedVersionCode <= 1000000
+          && data.latestVersionCode is int
+          && data.latestVersionCode >= data.minSupportedVersionCode
+          && data.latestVersionCode <= 1000000
+          && data.forceUpdate is bool
+          && data.releaseNotes is string
+          && data.releaseNotes.size() <= 1500
+          && isValidOptionalHttpsUrl(data.apkDownloadUrl)
+          && data.proxyEnabled is bool
+          && data.proxyMode in ['off', 'optional', 'force']
+          && data.proxyBypassDomains is string
+          && data.proxyBypassDomains.size() <= 1000
+          && isValidOptionalHttpsUrl(data.proxyLeaseEndpoint)
+          && data.trendingEnabled is bool
+          && data.sportsRadarEnabled is bool
+          && data.downloadsEnabled is bool
+          && data.qrPairingEnabled is bool
+          && data.commentaryStudioEnabled is bool
+          && data.vpnGuardEnabled is bool
+          && data.cloudUserSyncEnabled is bool
+          && data.defaultUserAgent is string
+          && data.defaultUserAgent.size() <= 120
+          && data.defaultPlayerEngine in ['EXO', 'VLC']
+          && data.defaultDecoderMode in ['AUTO', 'HW', 'SW']
+          && data.liveBufferPreset in ['AUTO', 'LOW', 'BALANCED', 'HIGH']
+          && data.connectTimeoutSec is int
+          && data.connectTimeoutSec >= 5
+          && data.connectTimeoutSec <= 120
+          && data.readTimeoutSec is int
+          && data.readTimeoutSec >= 15
+          && data.readTimeoutSec <= 600
+          && data.controlConfigTtlMinutes is int
+          && data.controlConfigTtlMinutes >= 1
+          && data.controlConfigTtlMinutes <= 1440
+          && data.supportWhatsappNumber is string
+          && data.supportWhatsappNumber.size() <= 32
+          && isValidOptionalHttpsUrl(data.supportTelegramUrl)
+          && isValidOptionalHttpsUrl(data.supportWebsiteUrl)
+          && data.supportMessage is string
+          && data.supportMessage.size() <= 300
+          && data.updatedAt is timestamp
+          && data.updatedAt == request.time
+          && data.updatedBy is string
+          && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidProxyConfig(data) {
+      return data.keys().hasOnly([
+               'enabled',
+               'protocol',
+               'host',
+               'port',
+               'username',
+               'password',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.keys().hasAll([
+               'enabled',
+               'protocol',
+               'host',
+               'port',
+               'username',
+               'password',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.enabled is bool
+          && data.protocol == 'SOCKS5'
+          && data.host is string
+          && data.host.size() <= 255
+          && !data.host.matches('.*\\s.*')
+          && !data.host.matches('.*@.*')
+          && data.port is int
+          && data.port >= 0
+          && data.port <= 65535
+          && data.username is string
+          && data.username.size() <= 128
+          && data.password is string
+          && data.password.size() <= 256
+          && data.updatedAt is timestamp
+          && data.updatedAt == request.time
+          && data.updatedBy is string
+          && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidUsernameKey(key) {
+      return key is string
+          && key.matches('^[a-z0-9][a-z0-9._-]{0,63}$');
+    }
+
+    function isValidIdCsv(csv, maxLen) {
+      return csv is string
+          && csv.size() <= maxLen
+          && (csv == '' || csv.matches('^[0-9]+(,[0-9]+)*$'));
+    }
+
+    function isValidUserSyncDoc(data) {
+      return data.keys().hasOnly([
+               'schemaVersion',
+               'favoriteLiveIds',
+               'favoriteMovieIds',
+               'favoriteSeriesIds',
+               'removedLiveIds',
+               'removedMovieIds',
+               'removedSeriesIds',
+               'historyJson',
+               'updatedAt',
+               'updatedByDevice',
+               'updatedByUid'
+             ])
+          && data.keys().hasAll([
+               'schemaVersion',
+               'favoriteLiveIds',
+               'favoriteMovieIds',
+               'favoriteSeriesIds',
+               'removedLiveIds',
+               'removedMovieIds',
+               'removedSeriesIds',
+               'historyJson',
+               'updatedAt',
+               'updatedByDevice',
+               'updatedByUid'
+             ])
+          && data.schemaVersion is int
+          && data.schemaVersion == 1
+          && isValidIdCsv(data.favoriteLiveIds, 8000)
+          && isValidIdCsv(data.favoriteMovieIds, 8000)
+          && isValidIdCsv(data.favoriteSeriesIds, 8000)
+          && isValidIdCsv(data.removedLiveIds, 4000)
+          && isValidIdCsv(data.removedMovieIds, 4000)
+          && isValidIdCsv(data.removedSeriesIds, 4000)
+          && data.historyJson is string
+          && data.historyJson.size() <= 32768
+          && data.updatedAt is timestamp
+          && data.updatedAt == request.time
+          && data.updatedByDevice is string
+          && data.updatedByDevice.size() >= 1
+          && data.updatedByDevice.size() <= 64
+          && data.updatedByUid is string
+          && data.updatedByUid == request.auth.uid;
+    }
+
+    // MeeM TV Control Plane: public singleton read (zero credentials), admin writes only
+    match /meem_control/public_config {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isControlAdmin()
+                            && isValidControlPublicConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Protected SOCKS5 Proxy Credentials: authenticated app clients + admins only (NEVER public)
+    match /meem_control/proxy_config {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create, update: if isControlAdmin()
+                            && isValidProxyConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Cross-Device Favorites & Continue Watching Sync (username-keyed, zero passwords/PII)
+    match /user_sync/{usernameKey} {
+      allow get: if isAuthenticated() && isValidUsernameKey(usernameKey);
+      allow list: if false;
+      allow create, update: if isAuthenticated()
+                            && isValidUsernameKey(usernameKey)
+                            && isValidUserSyncDoc(request.resource.data);
+      allow delete: if isControlAdmin();
+    }
+
+    // Admin UID allowlist: Admin sign-in user can check only their own record; no client writes
+    match /meem_control_admins/{adminUid} {
+      allow get: if isAdminSignInProvider() && request.auth.uid == adminUid;
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // Explicit default deny for all other collections/documents
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -11,6 +11,8 @@ import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
 import com.eliteprime.app.data.model.TrendingMediaItem
 import com.eliteprime.app.util.SearchTextNormalizer
+import com.eliteprime.app.di.LegacyMediaAuth
+import com.eliteprime.app.di.LegacyMediaFirestore
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -21,7 +23,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.objectbox.BoxStore
 import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,8 +41,8 @@ import kotlin.math.min
 
 @Singleton
 class TrendingMediaRepository @Inject constructor(
-    private val firestore: FirebaseFirestore,
-    private val firebaseAuth: FirebaseAuth,
+    @param:LegacyMediaFirestore private val firestore: FirebaseFirestore,
+    @param:LegacyMediaAuth private val firebaseAuth: FirebaseAuth,
     private val boxStore: BoxStore,
     @param:ApplicationContext private val context: Context
 ) {
@@ -895,6 +901,11 @@ class TrendingMediaRepository @Inject constructor(
     }
 
     // Shared in-memory caches (reused across Home, Movies, Series & Radar so revisiting tabs is 0ms)
+    private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlightWeeklyFetchLock = Any()
+    @Volatile
+    private var inFlightWeeklyFetch: Deferred<List<TrendingMediaItem>>? = null
+
     @Volatile
     private var cachedWeeklyRawItems: List<TrendingMediaItem>? = null
 
@@ -928,7 +939,10 @@ class TrendingMediaRepository @Inject constructor(
         dedupePrefs.edit().putLong(KEY_PREFIX + mediaId, nowMs).apply()
     }
 
-    fun invalidateMemoryCache() {
+    fun invalidateMemoryCache(clearPersistedSnapshot: Boolean = false) {
+        synchronized(inFlightWeeklyFetchLock) {
+            inFlightWeeklyFetch = null
+        }
         cachedWeeklyRawItems = null
         cachedWeeklyFetchedAtMs = 0L
         cachedLocalHomeItems = null
@@ -937,6 +951,12 @@ class TrendingMediaRepository @Inject constructor(
         cachedLocalMoviesAtMs = 0L
         cachedLocalSeries = null
         cachedLocalSeriesAtMs = 0L
+        if (clearPersistedSnapshot) {
+            dedupePrefs.edit()
+                .remove(LOCAL_HOME_SNAPSHOT_KEY)
+                .remove(LOCAL_HOME_SNAPSHOT_TS_KEY)
+                .apply()
+        }
     }
 
     /**
@@ -1098,68 +1118,104 @@ class TrendingMediaRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             val nowMs = System.currentTimeMillis()
             val existing = cachedWeeklyRawItems
-            if (!forceRefresh && existing != null && (nowMs - cachedWeeklyFetchedAtMs) < MEMORY_CACHE_TTL_MS) {
+            if (!forceRefresh && !existing.isNullOrEmpty() && (nowMs - cachedWeeklyFetchedAtMs) < MEMORY_CACHE_TTL_MS) {
                 return@withContext existing.filter {
                     qualifiesAsTrending(it.uniqueViewersCount, it.lastWatchedAtMs, nowMs)
                 }
             }
 
-            val cutoffTimestamp = Timestamp(Date(nowMs - WEEKLY_ACTIVE_WINDOW_MS))
-            val startMs = System.currentTimeMillis()
-            val freshItems = try {
-                val query = firestore.collection(COLLECTION_TRENDING)
-                    .whereGreaterThanOrEqualTo("last_watched_at", cutoffTimestamp)
-                    .orderBy("last_watched_at", Query.Direction.DESCENDING)
-                    .limit(FIRESTORE_FETCH_LIMIT)
-                var fromCacheFallback = false
-                var snapshot = withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) {
-                    if (forceRefresh) {
-                        try {
-                            query.get(Source.SERVER).await()
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Exception) {
-                            query.get().await()
-                        }
-                    } else {
-                        query.get().await()
+            // Coalesce concurrent callers into a single in-flight Firestore query so simultaneous
+            // Home, Radar, Movies, and Series loads never trigger duplicate network reads.
+            val deferred: Deferred<List<TrendingMediaItem>> = synchronized(inFlightWeeklyFetchLock) {
+                val active = inFlightWeeklyFetch
+                if (!forceRefresh && active != null && active.isActive) {
+                    active
+                } else {
+                    val launched = fetchScope.async {
+                        fetchActiveWeeklyRawItemsFromNetwork(
+                            forceRefresh = forceRefresh,
+                            fallbackExisting = existing
+                        )
                     }
-                }
-                if (snapshot == null) {
-                    Log.w(TAG, "Firestore trending_media timed out after ${FIRESTORE_TIMEOUT_MS}ms; trying Firestore local cache")
-                    fromCacheFallback = true
-                    snapshot = withTimeoutOrNull(FIRESTORE_CACHE_TIMEOUT_MS) {
-                        try {
-                            query.get(Source.CACHE).await()
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Exception) {
-                            null
+                    inFlightWeeklyFetch = launched
+                    launched.invokeOnCompletion {
+                        synchronized(inFlightWeeklyFetchLock) {
+                            if (inFlightWeeklyFetch === launched) {
+                                inFlightWeeklyFetch = null
+                            }
                         }
                     }
+                    launched
                 }
-                if (snapshot == null) {
-                    return@withContext existing.orEmpty()
-                }
-
-                val parsed = parseTrendingSnapshot(snapshot, nowMs)
-                val elapsedMs = System.currentTimeMillis() - startMs
-                Log.d(
-                    TAG,
-                    "Fetched weekly trending_media in ${elapsedMs}ms (cacheFallback=$fromCacheFallback): rawDocs=${snapshot.size()}, qualified=${parsed.size}"
-                )
-                parsed
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to fetch weekly trending_media from Firestore: ${e.message}")
-                return@withContext existing.orEmpty()
             }
 
+            deferred.await()
+        }
+
+    private suspend fun fetchActiveWeeklyRawItemsFromNetwork(
+        forceRefresh: Boolean,
+        fallbackExisting: List<TrendingMediaItem>?
+    ): List<TrendingMediaItem> {
+        val nowMs = System.currentTimeMillis()
+        val cutoffTimestamp = Timestamp(Date(nowMs - WEEKLY_ACTIVE_WINDOW_MS))
+        val startMs = System.currentTimeMillis()
+        val freshItems = try {
+            val query = firestore.collection(COLLECTION_TRENDING)
+                .whereGreaterThanOrEqualTo("last_watched_at", cutoffTimestamp)
+                .orderBy("last_watched_at", Query.Direction.DESCENDING)
+                .limit(FIRESTORE_FETCH_LIMIT)
+            var fromCacheFallback = false
+            var snapshot = withTimeoutOrNull(FIRESTORE_TIMEOUT_MS) {
+                if (forceRefresh) {
+                    try {
+                        query.get(Source.SERVER).await()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        query.get().await()
+                    }
+                } else {
+                    query.get().await()
+                }
+            }
+            if (snapshot == null) {
+                Log.w(TAG, "Firestore trending_media timed out after ${FIRESTORE_TIMEOUT_MS}ms; trying Firestore local cache")
+                fromCacheFallback = true
+                snapshot = withTimeoutOrNull(FIRESTORE_CACHE_TIMEOUT_MS) {
+                    try {
+                        query.get(Source.CACHE).await()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+            if (snapshot == null) {
+                return fallbackExisting.orEmpty()
+            }
+
+            val parsed = parseTrendingSnapshot(snapshot, nowMs)
+            val elapsedMs = System.currentTimeMillis() - startMs
+            Log.d(
+                TAG,
+                "Fetched weekly trending_media in ${elapsedMs}ms (cacheFallback=$fromCacheFallback): rawDocs=${snapshot.size()}, qualified=${parsed.size}"
+            )
+            parsed
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to fetch weekly trending_media from Firestore: ${e.message}")
+            return fallbackExisting.orEmpty()
+        }
+
+        // Never pin an empty list for 15 minutes — allows immediate retry if Firestore was transient
+        if (freshItems.isNotEmpty()) {
             cachedWeeklyRawItems = freshItems
             cachedWeeklyFetchedAtMs = nowMs
-            freshItems
         }
+        return freshItems
+    }
 
     /**
      * Fetches the top weekly trending movies & series ordered by `views_count` descending
@@ -1455,7 +1511,7 @@ class TrendingMediaRepository @Inject constructor(
     ): List<LocalTrendingMedia<Movie>> = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
         val cached = cachedLocalMovies
-        if (!forceRefresh && cached != null && (nowMs - cachedLocalMoviesAtMs) < MEMORY_CACHE_TTL_MS) {
+        if (!forceRefresh && !cached.isNullOrEmpty() && (nowMs - cachedLocalMoviesAtMs) < MEMORY_CACHE_TTL_MS) {
             return@withContext cached.take(limit)
         }
 
@@ -1473,8 +1529,10 @@ class TrendingMediaRepository @Inject constructor(
                 TAG,
                 "Resolved local trending movies in ${System.currentTimeMillis() - startMs}ms: input=${movieItems.size}, candidates=${candidateMovies.size}, matched=${resolved.size}"
             )
-            cachedLocalMovies = resolved
-            cachedLocalMoviesAtMs = System.currentTimeMillis()
+            if (resolved.isNotEmpty()) {
+                cachedLocalMovies = resolved
+                cachedLocalMoviesAtMs = System.currentTimeMillis()
+            }
             resolved.take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
@@ -1491,7 +1549,7 @@ class TrendingMediaRepository @Inject constructor(
     ): List<LocalTrendingMedia<Series>> = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
         val cached = cachedLocalSeries
-        if (!forceRefresh && cached != null && (nowMs - cachedLocalSeriesAtMs) < MEMORY_CACHE_TTL_MS) {
+        if (!forceRefresh && !cached.isNullOrEmpty() && (nowMs - cachedLocalSeriesAtMs) < MEMORY_CACHE_TTL_MS) {
             return@withContext cached.take(limit)
         }
 
@@ -1509,8 +1567,10 @@ class TrendingMediaRepository @Inject constructor(
                 TAG,
                 "Resolved local trending series in ${System.currentTimeMillis() - startMs}ms: input=${seriesItems.size}, candidates=${candidateSeries.size}, matched=${resolved.size}"
             )
-            cachedLocalSeries = resolved
-            cachedLocalSeriesAtMs = System.currentTimeMillis()
+            if (resolved.isNotEmpty()) {
+                cachedLocalSeries = resolved
+                cachedLocalSeriesAtMs = System.currentTimeMillis()
+            }
             resolved.take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }
@@ -1527,7 +1587,7 @@ class TrendingMediaRepository @Inject constructor(
     ): List<LocalTrendingMedia<Any>> = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
         val cached = cachedLocalHomeItems
-        if (!forceRefresh && cached != null && (nowMs - cachedLocalHomeAtMs) < MEMORY_CACHE_TTL_MS) {
+        if (!forceRefresh && !cached.isNullOrEmpty() && (nowMs - cachedLocalHomeAtMs) < MEMORY_CACHE_TTL_MS) {
             return@withContext cached.take(limit)
         }
 
@@ -1546,9 +1606,11 @@ class TrendingMediaRepository @Inject constructor(
                 TAG,
                 "Resolved local trending home items in ${System.currentTimeMillis() - startMs}ms: input=${items.size}, candM=${candidateMovies.size}, candS=${candidateSeries.size}, matched=${resolved.size}"
             )
-            cachedLocalHomeItems = resolved
-            cachedLocalHomeAtMs = System.currentTimeMillis()
-            saveHomeLocalSnapshot(resolved.take(limit))
+            if (resolved.isNotEmpty()) {
+                cachedLocalHomeItems = resolved
+                cachedLocalHomeAtMs = System.currentTimeMillis()
+                saveHomeLocalSnapshot(resolved.take(limit))
+            }
             resolved.take(limit)
         } finally {
             runCatching { boxStore.closeThreadResources() }

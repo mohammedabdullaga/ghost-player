@@ -5,6 +5,7 @@ import android.util.Log
 import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.domain.model.AppUpdateConfig
 import com.eliteprime.app.domain.model.ConfigResponse
+import com.eliteprime.app.domain.model.ControlPlaneConfig
 import com.eliteprime.app.domain.model.HostEntry
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -22,13 +23,14 @@ import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.tasks.await
 
 @Singleton
 class ConfigRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient,
-    private val json: Json
+    private val json: Json,
+    private val controlPlaneRepository: ControlPlaneRepository,
+    private val appUpdateManager: com.eliteprime.app.data.update.AppUpdateManager
 ) {
     private val TAG = "ConfigRepository"
     @Volatile
@@ -152,19 +154,43 @@ class ConfigRepository @Inject constructor(
     }
 
     fun getActiveHosts(): List<HostEntry> {
-        return HARDCODED_HOSTS
+        val controlCfg = controlPlaneRepository.currentConfig()
+        val combined = mutableListOf<HostEntry>()
+
+        fun addUnique(url: String?) {
+            val normalized = url?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return
+            if (combined.none { it.url.trimEnd('/').equals(normalized, ignoreCase = true) }) {
+                combined.add(HostEntry(url = normalized, priority = combined.size + 1, status = "active"))
+            }
+        }
+
+        addUnique(controlCfg.resolvedStreamBaseUrl())
+        controlCfg.resolvedBackupBaseUrls().forEach { addUnique(it) }
+        HARDCODED_HOSTS.forEach { addUnique(it.url) }
+
+        return combined.ifEmpty { HARDCODED_HOSTS }
     }
 
     fun getProxyHosts(): List<String> {
-        val hosts = mutableListOf(
-            "newbh4k.store"
-        )
+        val hosts = mutableListOf<String>()
+        val controlCfg = controlPlaneRepository.currentConfig()
+        controlCfg.resolvedHostName()?.let { hosts.add(it) }
+        controlCfg.resolvedBackupBaseUrls().forEach { backup ->
+            backup.removePrefix("http://").removePrefix("https://").substringBefore('/').substringBefore(':')
+                .takeIf { it.isNotBlank() }?.let { hosts.add(it) }
+        }
+        hosts.add("newbh4k.store")
         val config = cachedConfig
         if (config != null) {
             config.proxy_host?.takeIf { it.isNotBlank() }?.let { hosts.add(it) }
             hosts.addAll(config.proxy_hosts.filter { it.isNotBlank() })
         }
         return hosts.distinct()
+    }
+
+    fun getControlPlaneProxyConfig(): Pair<Boolean, String> {
+        val cfg = controlPlaneRepository.currentConfig()
+        return cfg.proxyEnabled to (cfg.resolvedProxyLeaseEndpoint() ?: "")
     }
 
     fun getTmdbApiKey(): String? {
@@ -179,7 +205,48 @@ class ConfigRepository @Inject constructor(
         _availableUpdate.value = null
     }
 
+    fun ignoreUpdateVersion(versionCode: Int) {
+        Log.w(TAG, "Ignoring OTA update versionCode=$versionCode after failures")
+        appUpdateManager.ignoreVersion(versionCode)
+        isDismissedForSession = true
+        _availableUpdate.value = null
+    }
+
+    fun syncControlPlaneUpdate(
+        controlConfig: ControlPlaneConfig = controlPlaneRepository.currentConfig(),
+        ignoreSessionDismiss: Boolean = false
+    ): AppUpdateConfig? {
+        if (ignoreSessionDismiss) {
+            appUpdateManager.clearIgnoredVersion()
+        }
+        val update = controlConfig.toAppUpdateConfigOrNull(BuildConfig.VERSION_CODE)
+        if (update != null) {
+            if (!ignoreSessionDismiss && appUpdateManager.isVersionIgnored(update.resolvedVersionCode)) {
+                Log.i(TAG, "Suppressing ignored OTA update versionCode=${update.resolvedVersionCode} until a newer release or manual check")
+                _availableUpdate.value = null
+                return null
+            }
+            val isForced = update.force_update || BuildConfig.VERSION_CODE < update.min_supported_version_code
+            Log.i(
+                TAG,
+                "Control-plane update available: code=${update.resolvedVersionCode} vs current=${BuildConfig.VERSION_CODE}, forced=$isForced, ignoreDismiss=$ignoreSessionDismiss"
+            )
+            if (ignoreSessionDismiss) {
+                isDismissedForSession = false
+            }
+            if (!isDismissedForSession || isForced) {
+                _availableUpdate.value = update
+            }
+            return update
+        }
+        if (!IN_APP_UPDATES_ENABLED) {
+            _availableUpdate.value = null
+        }
+        return null
+    }
+
     fun checkForAppUpdate(config: ConfigResponse? = cachedConfig): AppUpdateConfig? {
+        syncControlPlaneUpdate()?.let { return it }
         if (!IN_APP_UPDATES_ENABLED) {
             Log.d(TAG, "In-app updates are disabled for this build.")
             _availableUpdate.value = null

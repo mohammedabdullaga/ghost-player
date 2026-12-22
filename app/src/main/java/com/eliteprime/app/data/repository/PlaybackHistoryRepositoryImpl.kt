@@ -17,7 +17,8 @@ import javax.inject.Singleton
 
 @Singleton
 class PlaybackHistoryRepositoryImpl @Inject constructor(
-    private val boxStore: BoxStore
+    private val boxStore: BoxStore,
+    private val userCloudSyncRepository: UserCloudSyncRepository
 ) : PlaybackHistoryRepository {
     
     private val historyBox = boxStore.boxFor(PlaybackHistory::class.java)
@@ -138,6 +139,9 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
             pendingUpdates.remove(key)
             _pendingUpdatesFlow.value = pendingUpdates.toMap()
         }
+        if (history.type != "live" && history.type != "catchup") {
+            userCloudSyncRepository.notifyHistoryUpdated(immediate = false)
+        }
     }
 
     override suspend fun updateResumePosition(
@@ -212,14 +216,17 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
         if (entity != null) {
             historyBox.remove(entity.id)
         }
+        userCloudSyncRepository.notifyHistoryDeleted(streamId, type)
     }
 
     override suspend fun clearAll() = withContext(Dispatchers.IO) {
+        val cleared = runCatching { historyBox.all }.getOrDefault(emptyList())
         synchronized(pendingUpdates) {
             pendingUpdates.clear()
             _pendingUpdatesFlow.value = emptyMap()
         }
         historyBox.removeAll()
+        userCloudSyncRepository.notifyAllHistoryCleared(cleared)
     }
 
     private fun flushPendingUpdates() {
@@ -243,6 +250,9 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
                 }
             }
             _pendingUpdatesFlow.value = synchronized(pendingUpdates) { pendingUpdates.toMap() }
+            if (items.any { it.type != "live" && it.type != "catchup" }) {
+                userCloudSyncRepository.notifyHistoryUpdated(immediate = false)
+            }
         }.onFailure { e ->
             Log.e("PlaybackHistoryRepo", "Error flushing pending updates", e)
         }

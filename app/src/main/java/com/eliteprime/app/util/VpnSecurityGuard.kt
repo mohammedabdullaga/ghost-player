@@ -131,8 +131,12 @@ object VpnSecurityGuard {
 
     /**
      * Master security check to call before starting any stream connection.
+     * Respects the remote `vpnGuardEnabled` kill-switch from the Control Panel.
      */
     fun isSecurityViolated(context: Context): Boolean {
+        if (!com.eliteprime.app.domain.model.ProxyConfig.vpnGuardEnabled) {
+            return false
+        }
         return isVpnActive(context) || areSnifferToolsInstalled(context)
     }
 }

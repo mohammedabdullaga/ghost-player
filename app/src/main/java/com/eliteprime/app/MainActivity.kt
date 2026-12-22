@@ -21,20 +21,28 @@ import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.eliteprime.app.data.config.ConfigRepository
+import com.eliteprime.app.data.config.ControlPlaneRepository
 import com.eliteprime.app.data.local.entity.XtreamAccount
 import com.eliteprime.app.data.local.entity.XtreamAccount_
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.UserCloudSyncRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.data.update.AppUpdateManager
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.MainShell
+import com.eliteprime.app.ui.components.AppUpdateDialog
+import com.eliteprime.app.ui.components.ControlPlaneAnnouncementBanner
+import com.eliteprime.app.ui.components.ControlPlaneMaintenanceOverlay
+import com.eliteprime.app.ui.theme.LocalControlPlaneConfig
 import com.eliteprime.app.ui.tv.TvMainShell
 import com.eliteprime.app.ui.theme.MeemTheme
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -47,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -57,8 +66,10 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var playerEngine: PlayerEngine
     @Inject lateinit var preferenceRepository: PreferenceRepository
     @Inject lateinit var configRepository: ConfigRepository
+    @Inject lateinit var controlPlaneRepository: ControlPlaneRepository
     @Inject lateinit var appUpdateManager: AppUpdateManager
     @Inject lateinit var xtreamRepository: XtreamRepository
+    @Inject lateinit var userCloudSyncRepository: UserCloudSyncRepository
 
     private val _pictureInPictureModeFlow = MutableStateFlow(false)
     val pictureInPictureModeFlow: StateFlow<Boolean> = _pictureInPictureModeFlow.asStateFlow()
@@ -119,7 +130,12 @@ class MainActivity : AppCompatActivity() {
             // Run host enforcement strictly in the background after the first frame settles
             // so cold boot enters Home immediately instead of blocking behind a splash spinner.
             LaunchedEffect(Unit) {
+                if (!hasActiveAccount) {
+                    // On Login screen, force-fetch latest Control Panel notice immediately so outage messages appear right away
+                    controlPlaneRepository.triggerBackgroundRefresh(force = true)
+                }
                 if (hasActiveAccount) {
+                    userCloudSyncRepository.triggerLaunchSync()
                     delay(400)
                     runCatching {
                         xtreamRepository.enforceLatestConfigHostAndSync()
@@ -130,22 +146,86 @@ class MainActivity : AppCompatActivity() {
             }
 
             val renderTier = DeviceRenderProfile.getTier()
-            
-            CompositionLocalProvider(LocalRenderTier provides renderTier) {
-                MeemTheme {
-                    if (isTv) {
-                        TvMainShell(
-                            playerEngine = playerEngine,
-                            globalPlayerState = globalPlayerState,
-                            startDestination = startDest
-                        )
-                    } else {
-                        MainShell(
-                            playerEngine = playerEngine,
-                            globalPlayerState = globalPlayerState,
-                            preferenceRepository = preferenceRepository,
-                            startDestination = startDest
-                        )
+            val controlConfig by controlPlaneRepository.config.collectAsState()
+            val availableUpdate by configRepository.availableUpdate.collectAsState()
+            val playerMode by globalPlayerState.mode.collectAsState()
+            val scope = rememberCoroutineScope()
+            var dismissedBannerText by remember { mutableStateOf<String?>(null) }
+            var isRetryingMaintenance by remember { mutableStateOf(false) }
+
+            LaunchedEffect(controlConfig) {
+                configRepository.syncControlPlaneUpdate(controlConfig)
+            }
+
+            CompositionLocalProvider(
+                LocalRenderTier provides renderTier,
+                LocalControlPlaneConfig provides controlConfig
+            ) {
+                MeemTheme(controlPlaneConfig = controlConfig) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (!controlConfig.maintenanceMode &&
+                                controlConfig.announcementBanner.isNotBlank() &&
+                                dismissedBannerText != controlConfig.announcementBanner &&
+                                playerMode != PlayerViewMode.FULLSCREEN
+                            ) {
+                                ControlPlaneAnnouncementBanner(
+                                    message = controlConfig.announcementBanner,
+                                    accentColor = Color(controlConfig.primaryAccentColorArgb() ?: 0xFF00D2C4L),
+                                    surfaceColor = Color(controlConfig.surfaceColorArgb() ?: 0xFF0A1628L),
+                                    isTv = isTv,
+                                    onDismiss = { dismissedBannerText = controlConfig.announcementBanner }
+                                )
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                if (isTv) {
+                                    TvMainShell(
+                                        playerEngine = playerEngine,
+                                        globalPlayerState = globalPlayerState,
+                                        startDestination = startDest
+                                    )
+                                } else {
+                                    MainShell(
+                                        playerEngine = playerEngine,
+                                        globalPlayerState = globalPlayerState,
+                                        preferenceRepository = preferenceRepository,
+                                        startDestination = startDest
+                                    )
+                                }
+                            }
+                        }
+
+                        if (controlConfig.maintenanceMode) {
+                            ControlPlaneMaintenanceOverlay(
+                                config = controlConfig,
+                                isRetrying = isRetryingMaintenance,
+                                isTv = isTv,
+                                onRetry = {
+                                    if (!isRetryingMaintenance) {
+                                        isRetryingMaintenance = true
+                                        scope.launch {
+                                            try {
+                                                val refreshed = controlPlaneRepository.refresh(force = true)
+                                                configRepository.syncControlPlaneUpdate(refreshed)
+                                            } finally {
+                                                isRetryingMaintenance = false
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+
+                        val updateToShow = availableUpdate
+                        if (!controlConfig.maintenanceMode && updateToShow != null) {
+                            AppUpdateDialog(
+                                updateConfig = updateToShow,
+                                appUpdateManager = appUpdateManager,
+                                onDismissRequest = { configRepository.dismissUpdateForSession() },
+                                onIgnoreVersion = { versionCode -> configRepository.ignoreUpdateVersion(versionCode) }
+                            )
+                        }
                     }
                 }
             }
@@ -192,12 +272,15 @@ class MainActivity : AppCompatActivity() {
         val ts = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
         Log.i("MainActivity", "[$ts] [Lifecycle] MainActivity onResume() - App foregrounded")
         applyImmersiveMode()
+        // Resume pending OTA APK installation immediately if user just granted Install Unknown Apps permission
+        appUpdateManager.recheckPermissionOnResume()
         // Ensure keyboard is hidden on resume
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
     }
 
     override fun onStop() {
         super.onStop()
+        userCloudSyncRepository.flushPendingChangesToCloud()
         if (!isInPictureInPictureMode) {
             try {
                 playerEngine.pause()
