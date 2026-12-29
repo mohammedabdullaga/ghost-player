@@ -2,7 +2,13 @@ package com.eliteprime.app.data.radar
 
 import com.eliteprime.app.data.model.RadarMatch
 import com.eliteprime.app.data.model.RadarMatchStatus
+import com.eliteprime.app.data.model.WhitelistedLeague
 import com.eliteprime.app.data.model.toSmallSportsDbImage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,24 +48,60 @@ class SportsRadarModelsTest {
     }
 
     @Test
-    fun `match status parser classifies live halftime finished and not started`() {
+    fun `match status parser classifies API-Football v3 statuses accurately`() {
         assertEquals(RadarMatchStatus.NOT_STARTED, RadarMatchStatus.fromRaw("NS"))
+        assertEquals(RadarMatchStatus.NOT_STARTED, RadarMatchStatus.fromRaw("TBD"))
         assertEquals(RadarMatchStatus.NOT_STARTED, RadarMatchStatus.fromRaw("Scheduled"))
         assertEquals(RadarMatchStatus.LIVE, RadarMatchStatus.fromRaw("1H"))
         assertEquals(RadarMatchStatus.LIVE, RadarMatchStatus.fromRaw("2H"))
+        assertEquals(RadarMatchStatus.LIVE, RadarMatchStatus.fromRaw("ET"))
+        assertEquals(RadarMatchStatus.LIVE, RadarMatchStatus.fromRaw("P"))
+        assertEquals(RadarMatchStatus.LIVE, RadarMatchStatus.fromRaw("INT"))
         assertTrue(RadarMatchStatus.fromRaw("67'").isLiveNow)
-        assertTrue(RadarMatchStatus.fromRaw("80'").isLiveNow)
+        assertTrue(RadarMatchStatus.fromRaw("45+2'").isLiveNow)
+        assertTrue(RadarMatchStatus.fromRaw("90+4'").isLiveNow)
         assertEquals(RadarMatchStatus.HALFTIME, RadarMatchStatus.fromRaw("HT"))
+        assertEquals(RadarMatchStatus.HALFTIME, RadarMatchStatus.fromRaw("BT"))
         assertTrue(RadarMatchStatus.fromRaw("HT").isLiveNow)
+        assertTrue(RadarMatchStatus.fromRaw("BT").isLiveNow)
         assertEquals(RadarMatchStatus.FINISHED, RadarMatchStatus.fromRaw("FT"))
+        assertEquals(RadarMatchStatus.FINISHED, RadarMatchStatus.fromRaw("AET"))
+        assertEquals(RadarMatchStatus.FINISHED, RadarMatchStatus.fromRaw("PEN"))
         assertEquals(RadarMatchStatus.FINISHED, RadarMatchStatus.fromRaw("FT-Pens"))
+        assertEquals(RadarMatchStatus.FINISHED, RadarMatchStatus.fromRaw("AWD"))
+        assertEquals(RadarMatchStatus.FINISHED, RadarMatchStatus.fromRaw("WO"))
         assertFalse(RadarMatchStatus.fromRaw("FT").isLiveNow)
+        assertEquals(RadarMatchStatus.POSTPONED, RadarMatchStatus.fromRaw("PST"))
+        assertEquals(RadarMatchStatus.POSTPONED, RadarMatchStatus.fromRaw("CANC"))
+        assertEquals(RadarMatchStatus.POSTPONED, RadarMatchStatus.fromRaw("ABD"))
     }
 
     @Test
-    fun `live score refresh window is 5 minutes between 13-00 GMT and 04-00 GMT and 60 minutes otherwise`() {
+    fun `WhitelistedLeague maps all 15 API-Football v3 league IDs cleanly`() {
+        assertEquals(15, WhitelistedLeague.ALL_API_FOOTBALL_IDS.size)
+        assertEquals(WhitelistedLeague.PREMIER_LEAGUE, WhitelistedLeague.fromApiFootballId(39))
+        assertEquals(WhitelistedLeague.LA_LIGA, WhitelistedLeague.fromApiFootballId(140))
+        assertEquals(WhitelistedLeague.SERIE_A, WhitelistedLeague.fromApiFootballId(135))
+        assertEquals(WhitelistedLeague.BUNDESLIGA, WhitelistedLeague.fromApiFootballId(78))
+        assertEquals(WhitelistedLeague.LIGUE_1, WhitelistedLeague.fromApiFootballId(61))
+        assertEquals(WhitelistedLeague.UEFA_CHAMPIONS_LEAGUE, WhitelistedLeague.fromApiFootballId(2))
+        assertEquals(WhitelistedLeague.UEFA_EUROPA_LEAGUE, WhitelistedLeague.fromApiFootballId(3))
+        assertEquals(WhitelistedLeague.AFC_CHAMPIONS_LEAGUE_ELITE, WhitelistedLeague.fromApiFootballId(17))
+        assertEquals(WhitelistedLeague.FA_CUP, WhitelistedLeague.fromApiFootballId(45))
+        assertEquals(WhitelistedLeague.EFL_CARABAO_CUP, WhitelistedLeague.fromApiFootballId(48))
+        assertEquals(WhitelistedLeague.COPA_DEL_REY, WhitelistedLeague.fromApiFootballId(143))
+        assertEquals(WhitelistedLeague.COPPA_ITALIA, WhitelistedLeague.fromApiFootballId(137))
+        assertEquals(WhitelistedLeague.DFB_POKAL, WhitelistedLeague.fromApiFootballId(81))
+        assertEquals(WhitelistedLeague.COUPE_DE_FRANCE, WhitelistedLeague.fromApiFootballId(66))
+        assertEquals(WhitelistedLeague.SAUDI_KING_CUP, WhitelistedLeague.fromApiFootballId(504))
+        assertEquals(null, WhitelistedLeague.fromApiFootballId(99999))
+    }
+
+    @Test
+    fun `live score refresh window is 15 minutes between 13-00 GMT and 04-00 GMT and 60 minutes otherwise`() {
         val repo = com.eliteprime.app.data.repository.SportsRadarRepository
-        // Active 5-minute window: 13:00 .. 23:59 GMT and 00:00 .. 03:59 GMT
+        assertEquals(15L * 60L * 1000L, repo.LIVE_WINDOW_REFRESH_MS)
+        // Active 15-minute window: 13:00 .. 23:59 GMT and 00:00 .. 03:59 GMT
         for (hour in listOf(13, 15, 19, 23, 0, 1, 3)) {
             assertTrue("Expected hour $hour GMT to be inside live score window", repo.isInLiveScoreWindowUtc(hour))
             val ts = java.time.Instant.parse("2026-12-02T${"%02d".format(hour)}:30:00Z").toEpochMilli()
@@ -74,153 +116,84 @@ class SportsRadarModelsTest {
     }
 
     @Test
-    fun `applyLivescoreOverlay replaces stale eventsday score with real-time v2 livescore and minute`() {
+    fun `parseFirestoreMatch maps API-Football v3 document fields broadcasters and sorted goals`() {
         val repo = com.eliteprime.app.data.repository.SportsRadarRepository
-        val staleMatch = RadarMatch(
-            idEvent = "2506397",
-            idLeague = "4335",
-            leagueName = "Spanish La Liga",
-            homeTeam = "Real Sociedad",
-            awayTeam = "Real Madrid",
-            rawStatus = "1H",
-            homeScore = "0",
-            awayScore = "0"
-        )
-
-        val liveInPlay = com.eliteprime.app.data.remote.TheSportsDbV2LivescoreDto(
-            idEvent = "2506397",
-            intHomeScore = "0",
-            intAwayScore = "4",
-            strStatus = "2H",
-            strProgress = "74"
-        )
-        val overlaidLive = repo.applyLivescoreOverlay(staleMatch, liveInPlay)
-        assertEquals("0", overlaidLive.homeScore)
-        assertEquals("4", overlaidLive.awayScore)
-        assertEquals("74'", overlaidLive.rawStatus)
-        assertTrue(overlaidLive.status.isLiveNow)
-
-        val liveFinished = liveInPlay.copy(strStatus = "FT", strProgress = "90")
-        val overlaidFt = repo.applyLivescoreOverlay(staleMatch, liveFinished)
-        assertEquals("0", overlaidFt.homeScore)
-        assertEquals("4", overlaidFt.awayScore)
-        assertEquals("FT", overlaidFt.rawStatus)
-        assertEquals(RadarMatchStatus.FINISHED, overlaidFt.status)
-    }
-
-    @Test
-    fun `parseGoalTimeline keeps only valid goals sorted by minute and excludes cards and subs`() {
-        val repo = com.eliteprime.app.data.repository.SportsRadarRepository
-        val rawEvents = listOf(
-            com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto(
-                strTimeline = "Card",
-                strTimelineDetail = "Yellow Card",
-                strHome = "Yes",
-                strPlayer = "Héctor Fort",
-                intTime = "36"
+        val firestoreDoc = mapOf(
+            "idEvent" to "af_1657653",
+            "apiFootballFixtureId" to 1657653L,
+            "apiFootballLeagueId" to 39L,
+            "idLeague" to "", // verifies fallback resolution via apiFootballLeagueId
+            "strLeague" to "Premier League",
+            "strLeagueBadge" to "https://media.api-sports.io/football/leagues/39.png",
+            "leagueRound" to "Regular Season - 18",
+            "strHomeTeam" to "Arsenal",
+            "strAwayTeam" to "Chelsea",
+            "strHomeTeamBadge" to "https://media.api-sports.io/football/teams/42.png",
+            "strAwayTeamBadge" to "https://media.api-sports.io/football/teams/49.png",
+            "strTimestamp" to "2026-12-23T19:45:00+00:00",
+            "dateEvent" to "2026-12-23",
+            "strTime" to "19:45:00",
+            "strStatus" to "",
+            "statusShort" to "2H",
+            "elapsedMinute" to 45L,
+            "extraMinute" to 2L,
+            "intHomeScore" to "2",
+            "intAwayScore" to "1",
+            "strVenue" to "Emirates Stadium",
+            "tvChannels" to listOf(
+                mapOf("strChannel" to "USA Network", "strCountry" to "US", "strLogo" to "")
             ),
-            com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto(
-                strTimeline = "Goal",
-                strTimelineDetail = "Normal Goal",
-                strHome = "No",
-                strPlayer = "Vinícius Júnior",
-                strAssist = "Arda Güler",
-                intTime = "76"
-            ),
-            com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto(
-                strTimeline = "Goal",
-                strTimelineDetail = "Penalty",
-                strHome = "No",
-                strPlayer = "Eduardo Camavinga",
-                strAssist = "NULL",
-                intTime = "51"
-            ),
-            com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto(
-                strTimeline = "Goal",
-                strTimelineDetail = "Own Goal",
-                strHome = "Yes",
-                strPlayer = "Defender",
-                strAssist = "",
-                intTime = "45+2"
-            ),
-            com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto(
-                strTimeline = "Goal",
-                strTimelineDetail = "Missed Penalty",
-                strHome = "Yes",
-                strPlayer = "Striker",
-                intTime = "60"
-            ),
-            com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto(
-                strTimeline = "subst",
-                strTimelineDetail = "Substitution 1",
-                strHome = "Yes",
-                strPlayer = "Pablo Marín",
-                intTime = "59"
+            "goals" to listOf(
+                mapOf("playerName" to "Saka", "assistName" to "Odegaard", "minute" to "76", "detail" to "Normal Goal", "isHome" to true),
+                mapOf("playerName" to "Palmer", "assistName" to "", "minute" to "45+2", "detail" to "Penalty", "isHome" to false)
             )
         )
 
-        val goals = repo.parseGoalTimeline(rawEvents)
-        assertEquals(3, goals.size)
-
-        assertEquals("45+2'", goals[0].formattedMinute)
-        assertTrue(goals[0].isOwnGoal)
-        assertTrue(goals[0].isHome)
-
-        assertEquals("51'", goals[1].formattedMinute)
-        assertEquals("Eduardo Camavinga", goals[1].playerName)
-        assertEquals("", goals[1].assistName)
-        assertTrue(goals[1].isPenalty)
-        assertFalse(goals[1].isHome)
-
-        assertEquals("76'", goals[2].formattedMinute)
-        assertEquals("Vinícius Júnior", goals[2].playerName)
-        assertEquals("Arda Güler", goals[2].assistName)
-        assertFalse(goals[2].isPenalty)
-        assertFalse(goals[2].isOwnGoal)
+        val match = repo.parseFirestoreMatch(firestoreDoc)!!
+        assertEquals("af_1657653", match.idEvent)
+        assertEquals("4328", match.idLeague)
+        assertEquals(1657653, match.apiFootballFixtureId)
+        assertEquals(39, match.apiFootballLeagueId)
+        assertEquals("45+2'", match.rawStatus)
+        assertTrue(match.status.isLiveNow)
+        assertEquals("2", match.homeScore)
+        assertEquals("1", match.awayScore)
+        assertEquals(1, match.tvChannels.size)
+        assertEquals("USA Network", match.tvChannels.first().channelName)
+        assertEquals(2, match.goals.size)
+        assertEquals("45+2'", match.goals[0].formattedMinute)
+        assertTrue(match.goals[0].isPenalty)
+        assertEquals("76'", match.goals[1].formattedMinute)
+        assertEquals("Saka", match.goals[1].playerName)
     }
 
     @Test
-    fun `finished match never regresses to live and pickMoreProgressedEvent prefers FT over stale 1H`() {
-        val repo = com.eliteprime.app.data.repository.SportsRadarRepository
-        val finishedMatch = RadarMatch(
-            idEvent = "2506397",
-            idLeague = "4335",
-            leagueName = "Spanish La Liga",
-            homeTeam = "Real Sociedad",
-            awayTeam = "Real Madrid",
-            rawStatus = "FT",
-            homeScore = "0",
-            awayScore = "4"
-        )
-        val staleLive = com.eliteprime.app.data.remote.TheSportsDbV2LivescoreDto(
-            idEvent = "2506397",
-            intHomeScore = "0",
-            intAwayScore = "0",
-            strStatus = "1H",
-            strProgress = "15"
-        )
-        val guarded = repo.applyLivescoreOverlay(finishedMatch, staleLive)
-        assertEquals(RadarMatchStatus.FINISHED, guarded.status)
-        assertEquals("FT", guarded.rawStatus)
-        assertEquals("0", guarded.homeScore)
-        assertEquals("4", guarded.awayScore)
+    fun `SingleFlightCoalescer deduplicates concurrent calls into one execution`() = runBlocking {
+        val executions = java.util.concurrent.atomic.AtomicInteger(0)
+        val coalescer = com.eliteprime.app.data.repository.SportsRadarRepository.SingleFlightCoalescer<String>(this)
 
-        val dtoStale = com.eliteprime.app.data.remote.TheSportsDbEventDto(
-            idEvent = "2506397",
-            strStatus = "1H",
-            intHomeScore = "0",
-            intAwayScore = "0"
-        )
-        val dtoFinished = com.eliteprime.app.data.remote.TheSportsDbEventDto(
-            idEvent = "2506397",
-            strStatus = "FT",
-            intHomeScore = "0",
-            intAwayScore = "4"
-        )
-        assertEquals("FT", repo.pickMoreProgressedEvent(dtoStale, dtoFinished).strStatus)
-        assertEquals("FT", repo.pickMoreProgressedEvent(dtoFinished, dtoStale).strStatus)
-        assertEquals(RadarMatchStatus.HALFTIME, RadarMatchStatus.fromRaw("BT"))
-        assertTrue(RadarMatchStatus.fromRaw("BT").isLiveNow)
+        val results = coroutineScope {
+            (1..8).map {
+                async {
+                    coalescer.run {
+                        executions.incrementAndGet()
+                        delay(50)
+                        "payload-1"
+                    }
+                }
+            }.awaitAll()
+        }
+
+        assertEquals(1, executions.get())
+        assertTrue(results.all { it == "payload-1" })
+
+        // Subsequent call after completion starts a fresh execution
+        val second = coalescer.run {
+            executions.incrementAndGet()
+            "payload-2"
+        }
+        assertEquals(2, executions.get())
+        assertEquals("payload-2", second)
     }
 
     @Test
@@ -381,5 +354,101 @@ class SportsRadarModelsTest {
             listOf("barca_atleti", "juve_sassuolo", "rm_sociedad"),
             result.map { it.idEvent }
         )
+    }
+
+    @Test
+    fun `espnSupportedLeagues excludes unsupported ksa kings cup slug while keeping major leagues`() {
+        val supported = com.eliteprime.app.data.repository.SportsRadarRepository.espnSupportedLeagues()
+        assertFalse(supported.any { it.espnSlug == "ksa.kings_cup" })
+        assertTrue(supported.any { it.espnSlug == "eng.1" })
+        assertTrue(supported.any { it.espnSlug == "uefa.champions" })
+        assertTrue(supported.any { it.espnSlug == "afc.champions" })
+    }
+
+    @Test
+    fun `isWithinUpcomingWindow keeps today through plus 7 days and rejects past or far future dates`() {
+        val repo = com.eliteprime.app.data.repository.SportsRadarRepository
+        val today = java.time.LocalDate.of(2026, 12, 23)
+
+        assertTrue(repo.isWithinUpcomingWindow("2026-12-23", today))
+        assertTrue(repo.isWithinUpcomingWindow("2026-12-26", today))
+        assertTrue(repo.isWithinUpcomingWindow("2026-12-30", today))
+        assertFalse(repo.isWithinUpcomingWindow("2026-12-22", today))
+        assertFalse(repo.isWithinUpcomingWindow("2026-12-09", today))
+        assertFalse(repo.isWithinUpcomingWindow("2027-01-02", today))
+        assertFalse(repo.isWithinUpcomingWindow("", today))
+    }
+
+    @Test
+    fun `dynamic non-enum famous leagues parse from Firestore and populate RadarUiState chips and groups by priority`() {
+        val repo = com.eliteprime.app.data.repository.SportsRadarRepository
+        val afcon = repo.parseFirestoreMatch(
+            mapOf(
+                "idEvent" to "af_5001",
+                "apiFootballFixtureId" to 5001L,
+                "apiFootballLeagueId" to 6L,
+                "idLeague" to "af_league_6",
+                "strLeague" to "Africa Cup of Nations",
+                "leagueNameAr" to "كأس أمم أفريقيا",
+                "leaguePriority" to 4L,
+                "isCup" to true,
+                "strHomeTeam" to "Morocco",
+                "strAwayTeam" to "Egypt",
+                "strTimestamp" to "2026-12-23T19:00:00+00:00",
+                "dateEvent" to "2026-12-23",
+                "strStatus" to "NS"
+            )
+        )!!
+        val saudiLive = repo.parseFirestoreMatch(
+            mapOf(
+                "idEvent" to "af_5002",
+                "apiFootballFixtureId" to 5002L,
+                "apiFootballLeagueId" to 307L,
+                "idLeague" to "af_league_307",
+                "strLeague" to "Saudi Pro League",
+                "leagueNameAr" to "دوري روشن السعودي",
+                "leaguePriority" to 25L,
+                "isCup" to false,
+                "strHomeTeam" to "Al Hilal",
+                "strAwayTeam" to "Al Nassr",
+                "strTimestamp" to "2026-12-23T18:00:00+00:00",
+                "dateEvent" to "2026-12-23",
+                "strStatus" to "58'",
+                "intHomeScore" to "1",
+                "intAwayScore" to "1"
+            )
+        )!!
+        val premierLeague = repo.parseFirestoreMatch(
+            mapOf(
+                "idEvent" to "af_5003",
+                "apiFootballFixtureId" to 5003L,
+                "apiFootballLeagueId" to 39L,
+                "idLeague" to "4328",
+                "strLeague" to "Premier League",
+                "leagueNameAr" to "الدوري الإنجليزي",
+                "leaguePriority" to 20L,
+                "isCup" to false,
+                "strHomeTeam" to "Arsenal",
+                "strAwayTeam" to "Chelsea",
+                "strTimestamp" to "2026-12-23T20:00:00+00:00",
+                "dateEvent" to "2026-12-23",
+                "strStatus" to "NS"
+            )
+        )!!
+
+        val uiState = com.eliteprime.app.ui.screens.radar.RadarUiState(
+            isLoadingMatches = false,
+            matches = listOf(premierLeague, afcon, saudiLive)
+        )
+
+        // Live league (Saudi Pro League) floats first, then AFCON (priority 4), then Premier League (priority 20)
+        assertEquals(
+            listOf("af_league_307", "af_league_6", "4328"),
+            uiState.availableLeagueChips.map { it.id }
+        )
+        assertEquals("دوري روشن السعودي", uiState.availableLeagueChips[0].displayTitle(isArabicLocale = true))
+        assertEquals("Africa Cup of Nations", uiState.availableLeagueChips[1].displayTitle(isArabicLocale = false))
+        assertEquals("كأس أمم أفريقيا", uiState.groupedMatches[1].displayTitle(isArabicLocale = true))
+        assertTrue(uiState.groupedMatches[1].isCup)
     }
 }

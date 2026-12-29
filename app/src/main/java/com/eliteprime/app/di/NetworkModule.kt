@@ -3,7 +3,6 @@ package com.eliteprime.app.di
 import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.data.remote.EspnScoreboardApiService
 import com.eliteprime.app.data.remote.TheIntroDbApiService
-import com.eliteprime.app.data.remote.TheSportsDbApiService
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.remote.XtreamApi
 import com.eliteprime.app.data.remote.util.RateLimitInterceptor
@@ -207,17 +206,6 @@ object NetworkModule {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(TheIntroDbApiService::class.java)
-    }
-
-    @Provides
-    @Singleton
-    fun provideTheSportsDbApiService(client: OkHttpClient): TheSportsDbApiService {
-        return Retrofit.Builder()
-            .baseUrl("https://www.thesportsdb.com/")
-            .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(TheSportsDbApiService::class.java)
     }
 
     @Provides

@@ -3,6 +3,7 @@ package com.eliteprime.app.ui.screens.player
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -99,9 +101,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.draw.alpha
+import com.eliteprime.app.ui.theme.LocalBrandPalette
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -169,9 +174,15 @@ fun MobilePlayerControls(
     onNextEpisode: () -> Unit = {},
     onPreviousEpisode: () -> Unit = {},
     channelLogoUrl: String? = null,
-    videoFormat: VideoFormat = VideoFormat(0, 0, 0f, 0)
+    tmdbLogoUrl: String? = null,
+    subtitle: String? = null,
+    videoFormat: VideoFormat = VideoFormat(0, 0, 0f, 0),
+    showLiveCommentaryStudio: Boolean = false,
+    commentaryStudioLabel: String? = null
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
+    val isCompactPortrait = !isTv && LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    var isScrubberDragging by remember { mutableStateOf(false) }
     val backFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val scrubberFocusRequester = remember { FocusRequester() }
@@ -410,20 +421,7 @@ fun MobilePlayerControls(
                                 .focusProperties { down = primaryDownFromTop }
                         )
 
-                        if (contentType != PlayerContentType.LIVE_TV) {
-                            Text(
-                                text = title,
-                                color = Color.White,
-                                fontSize = if (isTv) 19.sp else 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.1.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        Spacer(modifier = Modifier.weight(1f))
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -654,23 +652,46 @@ fun MobilePlayerControls(
 
                             // Crisp white live timeline bar with pulsing edge dot
                             NetflixLiveProgressLine(modifier = Modifier.fillMaxWidth())
-                        } else if (duration > 0L) {
-                            // Sleek Netflix-style pure white progress scrubber + tabular timestamps
-                            NetflixProgressBar(
-                                currentPosition = currentPosition,
-                                duration = duration,
-                                onSeekToPosition = onSeekToPosition,
-                                onStepBackward = onSeekBackward,
-                                onStepForward = onSeekForward,
-                                onInteraction = onInteraction,
+                        } else {
+                            // Netflix-style TMDB Title Logo anchored directly above the progress/seek bar
+                            // on the bottom-start side (strictly tied to isControlsVisible, text fallback when uncached)
+                            val titleOverlayAlpha by animateFloatAsState(
+                                targetValue = if (isScrubberDragging) 0.20f else 1f,
+                                animationSpec = tween(150),
+                                label = "PlayerBottomLogoDragAlpha"
+                            )
+                            PlayerBottomTitleLogoOverlay(
+                                title = title,
+                                subtitle = subtitle,
+                                tmdbLogoUrl = tmdbLogoUrl,
+                                isTv = isTv,
+                                isCompactPortrait = isCompactPortrait,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .focusRequester(scrubberFocusRequester)
-                                    .focusProperties {
-                                        up = playPauseFocusRequester
-                                        down = aspectRatioFocusRequester
-                                    }
+                                    .alpha(titleOverlayAlpha)
+                                    .padding(bottom = if (isTv) 6.dp else 4.dp)
                             )
+
+                            if (duration > 0L) {
+                                // Sleek Netflix-style pure white progress scrubber + tabular timestamps
+                                NetflixProgressBar(
+                                    currentPosition = currentPosition,
+                                    duration = duration,
+                                    onSeekToPosition = onSeekToPosition,
+                                    onStepBackward = onSeekBackward,
+                                    onStepForward = onSeekForward,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onInteraction = onInteraction,
+                                    onDraggingChanged = { isScrubberDragging = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    scrubberModifier = Modifier
+                                        .focusRequester(scrubberFocusRequester)
+                                        .focusProperties {
+                                            up = playPauseFocusRequester
+                                            down = aspectRatioFocusRequester
+                                        }
+                                )
+                            }
                         }
 
                         // Neat light-white utility action row
@@ -717,6 +738,15 @@ fun MobilePlayerControls(
                                         onInteraction = onInteraction,
                                         modifier = Modifier.focusProperties { up = upFromBottomActions }
                                     )
+                                } else if (showLiveCommentaryStudio) {
+                                    NetflixActionPill(
+                                        icon = Icons.Rounded.GraphicEq,
+                                        label = commentaryStudioLabel?.takeIf { it.isNotBlank() }
+                                            ?: stringResource(R.string.player_audio_sync),
+                                        onClick = onOpenAudioSync,
+                                        onInteraction = onInteraction,
+                                        modifier = Modifier.focusProperties { up = upFromBottomActions }
+                                    )
                                 }
                             }
 
@@ -752,6 +782,86 @@ fun MobilePlayerControls(
 }
 
 /**
+ * Netflix-style in-player title centerpiece anchored directly above the seek bar on the bottom-start side.
+ * Renders the cached TMDB title logo (`images.logos`) when available, with clean bold text fallback
+ * and subtle season/episode metadata underneath.
+ */
+@Composable
+private fun PlayerBottomTitleLogoOverlay(
+    title: String,
+    subtitle: String?,
+    tmdbLogoUrl: String?,
+    isTv: Boolean,
+    isCompactPortrait: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalBrandPalette.current
+    var logoLoadFailed by remember(tmdbLogoUrl) { mutableStateOf(false) }
+    val showTmdbLogo = !tmdbLogoUrl.isNullOrBlank() && !logoLoadFailed
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(if (isTv) 6.dp else 3.dp)
+    ) {
+        if (showTmdbLogo) {
+            coil3.compose.AsyncImage(
+                model = tmdbLogoUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.CenterStart,
+                onError = { logoLoadFailed = true },
+                modifier = Modifier
+                    .height(
+                        when {
+                            isTv -> 46.dp
+                            isCompactPortrait -> 30.dp
+                            else -> 38.dp
+                        }
+                    )
+                    .widthIn(
+                        max = when {
+                            isTv -> 280.dp
+                            isCompactPortrait -> 185.dp
+                            else -> 230.dp
+                        }
+                    )
+            )
+        } else {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = when {
+                    isTv -> 22.sp
+                    isCompactPortrait -> 16.sp
+                    else -> 19.sp
+                },
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.1.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                color = if (palette.isVelvetRose) palette.secondary.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.78f),
+                fontSize = when {
+                    isTv -> 13.5.sp
+                    isCompactPortrait -> 11.5.sp
+                    else -> 12.5.sp
+                },
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.25.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
  * Sleek Netflix-style light white progress scrubber:
  * - Thin 3.5dp rounded track at rest, smoothly expands to 6dp while dragging or TV-focused.
  * - Pure crisp white played fill over subtle translucent white inactive track.
@@ -765,13 +875,19 @@ private fun NetflixProgressBar(
     onSeekToPosition: (Long) -> Unit,
     onStepBackward: () -> Unit,
     onStepForward: () -> Unit,
+    onTogglePlayPause: () -> Unit,
     onInteraction: () -> Unit,
-    modifier: Modifier = Modifier
+    onDraggingChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier,
+    scrubberModifier: Modifier = Modifier
 ) {
     val safeDuration = duration.coerceAtLeast(1L)
     val liveFraction = (currentPosition.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
     var isDragging by remember { mutableStateOf(false) }
+    LaunchedEffect(isDragging) {
+        onDraggingChanged(isDragging)
+    }
     var dragFraction by remember { mutableFloatStateOf(liveFraction) }
     var isFocused by remember { mutableStateOf(false) }
 
@@ -801,7 +917,7 @@ private fun NetflixProgressBar(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         BoxWithConstraints(
-            modifier = Modifier
+            modifier = scrubberModifier
                 .fillMaxWidth()
                 .height(30.dp)
                 .onFocusChanged {
@@ -819,6 +935,11 @@ private fun NetflixProgressBar(
                             Key.DirectionRight -> {
                                 onInteraction()
                                 onStepForward()
+                                true
+                            }
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                onInteraction()
+                                onTogglePlayPause()
                                 true
                             }
                             else -> false
@@ -1480,13 +1601,12 @@ fun MobileResumePrompt(
         }
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.82f)),
-            contentAlignment = Alignment.Center
-        ) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.82f)),
+        contentAlignment = Alignment.Center
+    ) {
             Surface(
                 modifier = Modifier
                     .widthIn(max = 440.dp)
@@ -1698,7 +1818,6 @@ fun MobileResumePrompt(
             }
         }
     }
-}
 
 private fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)

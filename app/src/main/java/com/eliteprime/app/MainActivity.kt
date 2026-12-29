@@ -1,6 +1,5 @@
 package com.eliteprime.app
 
-import android.R
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -10,23 +9,36 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.util.Rational
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.eliteprime.app.data.config.CloudflareConfigRepository
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.config.ControlPlaneRepository
 import com.eliteprime.app.data.local.entity.XtreamAccount
@@ -35,6 +47,7 @@ import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.UserCloudSyncRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.data.update.AppUpdateManager
+import com.eliteprime.app.domain.model.ControlPlaneConfig
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
@@ -42,34 +55,65 @@ import com.eliteprime.app.ui.MainShell
 import com.eliteprime.app.ui.components.AppUpdateDialog
 import com.eliteprime.app.ui.components.ControlPlaneAnnouncementBanner
 import com.eliteprime.app.ui.components.ControlPlaneMaintenanceOverlay
+import com.eliteprime.app.ui.components.LocalOpeningIntroActive
+import com.eliteprime.app.ui.components.OpeningIntroOverlay
+import com.eliteprime.app.ui.components.OpeningIntroSessionGuard
+import com.eliteprime.app.ui.navigation.LastDestinationStore
+import com.eliteprime.app.ui.theme.LocalBrandConfig
+import com.eliteprime.app.ui.theme.LocalBrandPalette
 import com.eliteprime.app.ui.theme.LocalControlPlaneConfig
-import com.eliteprime.app.ui.tv.TvMainShell
 import com.eliteprime.app.ui.theme.MeemTheme
+import com.eliteprime.app.ui.tv.TvMainShell
 import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.util.LocalRenderTier
 import com.eliteprime.app.util.isTelevisionDevice
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import io.objectbox.BoxStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
+
+/** Minimal core boot dependencies required to mount Login or Dashboard immediately. */
+private data class MainBootState(
+    val hasActiveAccount: Boolean,
+    val playerEngine: PlayerEngine
+)
+
+/** Secondary background services hydrated off the critical launch path after core boot. */
+private data class MainAuxState(
+    val configRepository: ConfigRepository,
+    val controlPlaneRepository: ControlPlaneRepository,
+    val appUpdateManager: AppUpdateManager
+)
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
 
-    @Inject lateinit var boxStore: BoxStore
+    // Lightweight singletons kept eager so MainActivity.onCreate() draws Frame 1 immediately.
     @Inject lateinit var globalPlayerState: GlobalPlayerState
-    @Inject lateinit var playerEngine: PlayerEngine
     @Inject lateinit var preferenceRepository: PreferenceRepository
-    @Inject lateinit var configRepository: ConfigRepository
-    @Inject lateinit var controlPlaneRepository: ControlPlaneRepository
-    @Inject lateinit var appUpdateManager: AppUpdateManager
-    @Inject lateinit var xtreamRepository: XtreamRepository
-    @Inject lateinit var userCloudSyncRepository: UserCloudSyncRepository
+    @Inject lateinit var cloudflareConfigRepository: CloudflareConfigRepository
+    @Inject lateinit var lastDestinationStore: LastDestinationStore
+
+    // Heavy ObjectBox, Firebase, Retrofit, and PlayerEngine singletons are resolved off the main
+    // thread after Frame 1 renders so cold boot never stalls behind a multi-second black screen.
+    @Inject lateinit var boxStoreLazy: Lazy<BoxStore>
+    @Inject lateinit var playerEngineLazy: Lazy<PlayerEngine>
+    @Inject lateinit var configRepositoryLazy: Lazy<ConfigRepository>
+    @Inject lateinit var controlPlaneRepositoryLazy: Lazy<ControlPlaneRepository>
+    @Inject lateinit var appUpdateManagerLazy: Lazy<AppUpdateManager>
+    @Inject lateinit var xtreamRepositoryLazy: Lazy<XtreamRepository>
+    @Inject lateinit var userCloudSyncRepositoryLazy: Lazy<UserCloudSyncRepository>
 
     private val _pictureInPictureModeFlow = MutableStateFlow(false)
     val pictureInPictureModeFlow: StateFlow<Boolean> = _pictureInPictureModeFlow.asStateFlow()
@@ -77,34 +121,24 @@ class MainActivity : AppCompatActivity() {
     private var pipAspectRatio: Rational? = null
     private var pipEnabled: Boolean = false
 
+    @Volatile
+    private var coreBootReady: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
-        // Resolve orientation immediately after Hilt injection
-        val isTv = isTelevisionDevice()
-        val accountBox = boxStore.boxFor(XtreamAccount::class.java)
-        val hasActiveAccount = runCatching {
-            accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() } != null
-        }.getOrDefault(false)
 
+        // Resolve initial orientation immediately using lightweight SharedPreferences (no DB hit on UI thread)
+        val isTv = isTelevisionDevice()
         if (isTv) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
-            if (!hasActiveAccount) {
-                // Login page on mobile is always strictly portrait
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                preferenceRepository.setPreferredOrientation("PORTRAIT")
+            val savedOrientation = preferenceRepository.preferredOrientation.value
+            requestedOrientation = if (savedOrientation == "LANDSCAPE") {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             } else {
-                val savedOrientation = preferenceRepository.preferredOrientation.value
-                requestedOrientation = if (savedOrientation == "LANDSCAPE") {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                } else {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                }
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             }
         }
-
-        FirebaseCrashlytics.getInstance().log("MainActivity onCreate started")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val permission = "android.permission.POST_NOTIFICATIONS"
@@ -113,117 +147,283 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        preferenceRepository.applySavedLocale()
-        
-        DeviceRenderProfile.initialize(this)
-
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applyImmersiveMode()
-
-        val startDest = if (hasActiveAccount) "home" else "login"
 
         _pictureInPictureModeFlow.value = isInPictureInPictureMode
 
         setContent {
-            val isTv = isTelevisionDevice()
+            val isTvDevice = isTelevisionDevice()
+            val renderTier = DeviceRenderProfile.getTier()
+            val brandConfig by cloudflareConfigRepository.brandConfig.collectAsState()
+            val hasRemoteBrandConfig by cloudflareConfigRepository.isLoadedFromRemote.collectAsState()
+            val userThemePreset by preferenceRepository.userThemePreset.collectAsState()
+            val playerMode by globalPlayerState.mode.collectAsState()
+            val scope = rememberCoroutineScope()
 
-            // Run host enforcement strictly in the background after the first frame settles
-            // so cold boot enters Home immediately instead of blocking behind a splash spinner.
+            var bootState by remember { mutableStateOf<MainBootState?>(null) }
+            var auxState by remember { mutableStateOf<MainAuxState?>(null) }
+            var dismissedBannerText by remember { mutableStateOf<String?>(null) }
+            var isRetryingMaintenance by remember { mutableStateOf(false) }
+            var showOpeningIntro by remember {
+                mutableStateOf(!OpeningIntroSessionGuard.hasShownThisSession && brandConfig.intro.isPlayable())
+            }
+            var introColdBootWindowOpen by remember { mutableStateOf(!OpeningIntroSessionGuard.hasShownThisSession) }
+
+            // Fast core bootstrap (ObjectBox account check + PlayerEngine only) off the main thread
+            // so the Dashboard starts loading in parallel behind the Opening Intro without waiting
+            // for Firebase, RemoteConfig, or UpdateManager.
             LaunchedEffect(Unit) {
-                if (!hasActiveAccount) {
-                    // On Login screen, force-fetch latest Control Panel notice immediately so outage messages appear right away
-                    controlPlaneRepository.triggerBackgroundRefresh(force = true)
+                val resolved = withContext(Dispatchers.IO) {
+                    val store = boxStoreLazy.get()
+                    val accountBox = store.boxFor(XtreamAccount::class.java)
+                    val hasAccount = runCatching {
+                        accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() } != null
+                    }.getOrDefault(false)
+                    val engine = playerEngineLazy.get()
+                    MainBootState(
+                        hasActiveAccount = hasAccount,
+                        playerEngine = engine
+                    )
                 }
-                if (hasActiveAccount) {
-                    userCloudSyncRepository.triggerLaunchSync()
-                    delay(400)
-                    runCatching {
-                        xtreamRepository.enforceLatestConfigHostAndSync()
-                    }.onFailure { e ->
-                        FirebaseCrashlytics.getInstance().recordException(e)
+                coreBootReady = true
+                bootState = resolved
+
+                if (!isTvDevice && !resolved.hasActiveAccount) {
+                    // Login page on mobile is always strictly portrait
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    preferenceRepository.setPreferredOrientation("PORTRAIT")
+                }
+
+                // Defer secondary Firebase/ControlPlane/OTA & cloud sync off the cold-start critical path
+                launch(Dispatchers.IO) {
+                    delay(1_200L)
+                    val aux = MainAuxState(
+                        configRepository = configRepositoryLazy.get(),
+                        controlPlaneRepository = controlPlaneRepositoryLazy.get(),
+                        appUpdateManager = appUpdateManagerLazy.get()
+                    )
+                    withContext(Dispatchers.Main) {
+                        auxState = aux
+                    }
+                    runCatching { FirebaseCrashlytics.getInstance().log("MainActivity core bootstrap completed") }
+                    if (resolved.hasActiveAccount) {
+                        delay(400L)
+                        runCatching {
+                            userCloudSyncRepositoryLazy.get().triggerLaunchSync()
+                        }.onFailure { e ->
+                            runCatching { FirebaseCrashlytics.getInstance().recordException(e) }
+                        }
+                        runCatching {
+                            xtreamRepositoryLazy.get().enforceLatestConfigHostAndSync()
+                        }.onFailure { e ->
+                            runCatching { FirebaseCrashlytics.getInstance().recordException(e) }
+                        }
                     }
                 }
             }
 
-            val renderTier = DeviceRenderProfile.getTier()
-            val controlConfig by controlPlaneRepository.config.collectAsState()
-            val availableUpdate by configRepository.availableUpdate.collectAsState()
-            val playerMode by globalPlayerState.mode.collectAsState()
-            val scope = rememberCoroutineScope()
-            var dismissedBannerText by remember { mutableStateOf<String?>(null) }
-            var isRetryingMaintenance by remember { mutableStateOf(false) }
-
-            LaunchedEffect(controlConfig) {
-                configRepository.syncControlPlaneUpdate(controlConfig)
+            // Gentle Cloudflare config foreground sync (respects 60s TTL — no 20s Firestore polling)
+            LaunchedEffect(auxState) {
+                val cfgRepo = auxState?.configRepository ?: return@LaunchedEffect
+                this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    val refreshed = cloudflareConfigRepository.refresh(
+                        forceRefresh = false,
+                        ttlMs = com.eliteprime.app.data.config.CloudflareConfigRepository.FOREGROUND_REFRESH_TTL_MS
+                    )
+                    cfgRepo.syncBrandConfigUpdate(refreshed)
+                }
             }
+
+            LaunchedEffect(Unit) {
+                if (introColdBootWindowOpen) {
+                    delay(1_500L)
+                    introColdBootWindowOpen = false
+                    if (!showOpeningIntro) {
+                        OpeningIntroSessionGuard.hasShownThisSession = true
+                    }
+                }
+            }
+
+            LaunchedEffect(brandConfig.intro, introColdBootWindowOpen) {
+                if (introColdBootWindowOpen &&
+                    !OpeningIntroSessionGuard.hasShownThisSession &&
+                    !showOpeningIntro &&
+                    brandConfig.intro.isPlayable()
+                ) {
+                    showOpeningIntro = true
+                }
+            }
+
+            val controlConfig by remember(auxState) {
+                auxState?.controlPlaneRepository?.config ?: MutableStateFlow(ControlPlaneConfig.DEFAULT)
+            }.collectAsState()
+            val availableUpdate by remember(auxState) {
+                auxState?.configRepository?.availableUpdate ?: MutableStateFlow(null)
+            }.collectAsState()
+
+            val effectiveMaintenanceMode = brandConfig.maintenance.enabled || controlConfig.maintenanceMode
+            val effectiveControlConfig = remember(controlConfig, brandConfig) {
+                val resolvedName = brandConfig.resolvedAppName()
+                val resolvedLogo = brandConfig.resolvedInsideLogoUrl() ?: controlConfig.inAppLogoUrl
+                val resolvedSupportMsg = brandConfig.resolvedSupportMessage(controlConfig.supportMessage)
+                val sanitizedTheme = brandConfig.theme.sanitized()
+                controlConfig.copy(
+                    maintenanceMode = effectiveMaintenanceMode,
+                    maintenanceMessage = if (brandConfig.maintenance.enabled) {
+                        brandConfig.maintenance.message.ifBlank { controlConfig.maintenanceMessage }
+                    } else {
+                        controlConfig.maintenanceMessage
+                    },
+                    appDisplayName = resolvedName,
+                    inAppLogoUrl = resolvedLogo,
+                    supportMessage = resolvedSupportMsg,
+                    primaryAccentHex = sanitizedTheme.primaryHex,
+                    surfaceColorHex = sanitizedTheme.surfaceHex
+                )
+            }
+
+            LaunchedEffect(auxState, controlConfig, brandConfig) {
+                auxState?.configRepository?.syncControlPlaneUpdate(
+                    controlConfig = controlConfig,
+                    brandConfig = brandConfig
+                )
+            }
+
+            // Reset local dismiss state if admin clears the top banner so republishing the same message shows again
+            LaunchedEffect(controlConfig.announcementBanner) {
+                if (controlConfig.announcementBanner.isBlank()) {
+                    dismissedBannerText = null
+                }
+            }
+
+            // Immediately halt active playback & detach TV SurfaceView whenever Maintenance Mode activates
+            LaunchedEffect(effectiveMaintenanceMode, bootState) {
+                if (effectiveMaintenanceMode) {
+                    runCatching {
+                        bootState?.playerEngine?.pause()
+                        globalPlayerState.activeEngine.value?.pause()
+                        globalPlayerState.hide()
+                    }
+                }
+            }
+
+            val isIntroVisible = !effectiveMaintenanceMode && showOpeningIntro && brandConfig.intro.isPlayable()
 
             CompositionLocalProvider(
                 LocalRenderTier provides renderTier,
-                LocalControlPlaneConfig provides controlConfig
+                LocalControlPlaneConfig provides effectiveControlConfig,
+                LocalBrandConfig provides brandConfig,
+                LocalOpeningIntroActive provides isIntroVisible
             ) {
-                MeemTheme(controlPlaneConfig = controlConfig) {
+                MeemTheme(
+                    controlPlaneConfig = effectiveControlConfig,
+                    brandConfig = brandConfig,
+                    userThemePreset = userThemePreset,
+                    useBrandThemeColors = hasRemoteBrandConfig
+                ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            if (!controlConfig.maintenanceMode &&
-                                controlConfig.announcementBanner.isNotBlank() &&
-                                dismissedBannerText != controlConfig.announcementBanner &&
-                                playerMode != PlayerViewMode.FULLSCREEN
-                            ) {
-                                ControlPlaneAnnouncementBanner(
-                                    message = controlConfig.announcementBanner,
-                                    accentColor = Color(controlConfig.primaryAccentColorArgb() ?: 0xFF00D2C4L),
-                                    surfaceColor = Color(controlConfig.surfaceColorArgb() ?: 0xFF0A1628L),
-                                    isTv = isTv,
-                                    onDismiss = { dismissedBannerText = controlConfig.announcementBanner }
-                                )
-                            }
+                        val readyBoot = bootState
+                        val readyAux = auxState
 
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                if (isTv) {
-                                    TvMainShell(
-                                        playerEngine = playerEngine,
-                                        globalPlayerState = globalPlayerState,
-                                        startDestination = startDest
-                                    )
-                                } else {
-                                    MainShell(
-                                        playerEngine = playerEngine,
-                                        globalPlayerState = globalPlayerState,
-                                        preferenceRepository = preferenceRepository,
-                                        startDestination = startDest
+                        // Layer 0: Clean loading spinner while core boot finishes (~100ms), then pre-mount
+                        // the Dashboard IMMEDIATELY underneath the Opening Intro so shelves load in parallel.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusProperties {
+                                    if (isIntroVisible || effectiveMaintenanceMode) {
+                                        onEnter = { cancelFocusChange() }
+                                    }
+                                }
+                                .focusGroup()
+                        ) {
+                            if (readyBoot == null) {
+                                LaunchLoadingScreen()
+                            } else {
+                                val startDest = if (readyBoot.hasActiveAccount) "home" else "login"
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    if (controlConfig.announcementBanner.isNotBlank() &&
+                                        dismissedBannerText != controlConfig.announcementBanner &&
+                                        playerMode != PlayerViewMode.FULLSCREEN
+                                    ) {
+                                        ControlPlaneAnnouncementBanner(
+                                            message = controlConfig.announcementBanner,
+                                            accentColor = LocalBrandPalette.current.primary,
+                                            surfaceColor = LocalBrandPalette.current.surface,
+                                            isTv = isTvDevice,
+                                            onDismiss = { dismissedBannerText = controlConfig.announcementBanner }
+                                        )
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        if (isTvDevice) {
+                                            TvMainShell(
+                                                playerEngine = readyBoot.playerEngine,
+                                                globalPlayerState = globalPlayerState,
+                                                lastDestinationStore = lastDestinationStore,
+                                                startDestination = startDest
+                                            )
+                                        } else {
+                                            MainShell(
+                                                playerEngine = readyBoot.playerEngine,
+                                                globalPlayerState = globalPlayerState,
+                                                preferenceRepository = preferenceRepository,
+                                                lastDestinationStore = lastDestinationStore,
+                                                startDestination = startDest
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val updateToShow = availableUpdate
+                                if (updateToShow != null && readyAux != null && !isIntroVisible) {
+                                    AppUpdateDialog(
+                                        updateConfig = updateToShow,
+                                        appUpdateManager = readyAux.appUpdateManager,
+                                        onDismissRequest = { readyAux.configRepository.dismissUpdateForSession() },
+                                        onIgnoreVersion = { versionCode -> readyAux.configRepository.ignoreUpdateVersion(versionCode) }
                                     )
                                 }
                             }
                         }
 
-                        if (controlConfig.maintenanceMode) {
+                        // Layer 1: Single Opening Intro (<=5s, skippable) covering pre-loading Dashboard
+                        if (isIntroVisible) {
+                            OpeningIntroOverlay(
+                                intro = brandConfig.intro,
+                                isTv = isTvDevice,
+                                onFinished = {
+                                    OpeningIntroSessionGuard.hasShownThisSession = true
+                                    introColdBootWindowOpen = false
+                                    showOpeningIntro = false
+                                }
+                            )
+                        }
+
+                        // Layer 2: Maintenance overlay takes precedence when active
+                        if (effectiveMaintenanceMode) {
                             ControlPlaneMaintenanceOverlay(
-                                config = controlConfig,
+                                config = effectiveControlConfig,
                                 isRetrying = isRetryingMaintenance,
-                                isTv = isTv,
+                                isTv = isTvDevice,
                                 onRetry = {
                                     if (!isRetryingMaintenance) {
                                         isRetryingMaintenance = true
                                         scope.launch {
                                             try {
-                                                val refreshed = controlPlaneRepository.refresh(force = true)
-                                                configRepository.syncControlPlaneUpdate(refreshed)
+                                                val refreshedBrand = cloudflareConfigRepository.refresh(forceRefresh = true)
+                                                val refreshedControl = controlPlaneRepositoryLazy.get().refresh(force = true)
+                                                configRepositoryLazy.get().syncControlPlaneUpdate(
+                                                    controlConfig = refreshedControl,
+                                                    brandConfig = refreshedBrand
+                                                )
                                             } finally {
                                                 isRetryingMaintenance = false
                                             }
                                         }
                                     }
                                 }
-                            )
-                        }
-
-                        val updateToShow = availableUpdate
-                        if (!controlConfig.maintenanceMode && updateToShow != null) {
-                            AppUpdateDialog(
-                                updateConfig = updateToShow,
-                                appUpdateManager = appUpdateManager,
-                                onDismissRequest = { configRepository.dismissUpdateForSession() },
-                                onIgnoreVersion = { versionCode -> configRepository.ignoreUpdateVersion(versionCode) }
                             )
                         }
                     }
@@ -247,7 +447,6 @@ class MainActivity : AppCompatActivity() {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.setBackgroundDrawableResource(R.color.black)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -255,11 +454,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        lastDestinationStore.cancelPendingBackCommit()
         val ts = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
         Log.i("MainActivity", "[$ts] [Lifecycle] MainActivity onPause() - App backgrounded")
-        if (!isInPictureInPictureMode) {
+        if (!isInPictureInPictureMode && coreBootReady) {
             try {
-                playerEngine.pause()
+                playerEngineLazy.get().pause()
                 globalPlayerState.activeEngine.value?.pause()
             } catch (e: Exception) {
                 Log.e("MainActivity", "Error pausing player on pause", e)
@@ -272,18 +472,23 @@ class MainActivity : AppCompatActivity() {
         val ts = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
         Log.i("MainActivity", "[$ts] [Lifecycle] MainActivity onResume() - App foregrounded")
         applyImmersiveMode()
-        // Resume pending OTA APK installation immediately if user just granted Install Unknown Apps permission
-        appUpdateManager.recheckPermissionOnResume()
+        if (coreBootReady) {
+            // Resume pending OTA APK installation immediately if user just granted Install Unknown Apps permission
+            appUpdateManagerLazy.get().recheckPermissionOnResume()
+        }
         // Ensure keyboard is hidden on resume
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
     }
 
     override fun onStop() {
         super.onStop()
-        userCloudSyncRepository.flushPendingChangesToCloud()
-        if (!isInPictureInPictureMode) {
+        lastDestinationStore.cancelPendingBackCommit()
+        if (coreBootReady) {
+            userCloudSyncRepositoryLazy.get().flushPendingChangesToCloud()
+        }
+        if (!isInPictureInPictureMode && coreBootReady) {
             try {
-                playerEngine.pause()
+                playerEngineLazy.get().pause()
                 globalPlayerState.activeEngine.value?.pause()
             } catch (e: Exception) {
                 Log.e("MainActivity", "Error pausing player on stop", e)
@@ -293,13 +498,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        try {
-            playerEngine.stop()
-            playerEngine.clearRenderBinding()
-            globalPlayerState.hide()
-        } catch (e: Exception) {
-            Log.e("MainActivity", "Error stopping player on destroy", e)
-            FirebaseCrashlytics.getInstance().recordException(e)
+        lastDestinationStore.resetSessionTracking()
+        if (coreBootReady) {
+            try {
+                val engine = playerEngineLazy.get()
+                engine.stop()
+                engine.clearRenderBinding()
+                globalPlayerState.hide()
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Error stopping player on destroy", e)
+                runCatching { FirebaseCrashlytics.getInstance().recordException(e) }
+            }
         }
     }
 
@@ -347,12 +556,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun enterPlayerPictureInPictureMode(): Boolean {
-        // TV devices don't support PiP.
+        // TV devices do not support PiP.
         if (isTelevisionDevice()) return false
         if (!supportsPictureInPicture() || isInPictureInPictureMode) {
             return false
         }
-        
+
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val builder = PictureInPictureParams.Builder()
             pipAspectRatio?.let { builder.setAspectRatio(it) }
@@ -384,5 +593,26 @@ class MainActivity : AppCompatActivity() {
     private fun supportsPictureInPicture(): Boolean {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+}
+
+/**
+ * Lightweight, logo-free loading backdrop shown only if core ObjectBox/PlayerEngine bootstrap
+ * is still finishing after the intro (or when no intro is configured).
+ */
+@Composable
+private fun LaunchLoadingScreen() {
+    val palette = LocalBrandPalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(
+            color = palette.primary,
+            strokeWidth = 3.dp,
+            modifier = Modifier.size(36.dp)
+        )
     }
 }

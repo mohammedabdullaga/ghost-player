@@ -3,6 +3,8 @@ package com.eliteprime.app.data.repository
 import android.content.Context
 import android.util.Log
 import com.eliteprime.app.BuildConfig
+import com.eliteprime.app.data.local.entity.SportsRadarCacheEntity
+import com.eliteprime.app.data.local.entity.SportsRadarCacheEntity_
 import com.eliteprime.app.data.model.CachedMatchedChannelGroup
 import com.eliteprime.app.data.model.MatchGoalEvent
 import com.eliteprime.app.data.model.MatchTvBroadcaster
@@ -15,20 +17,19 @@ import com.eliteprime.app.data.model.WhitelistedLeague
 import com.eliteprime.app.data.remote.EspnCompetitionDto
 import com.eliteprime.app.data.remote.EspnEventDto
 import com.eliteprime.app.data.remote.EspnScoreboardApiService
-import com.eliteprime.app.data.remote.TheSportsDbApiService
-import com.eliteprime.app.data.remote.TheSportsDbEventDto
-import com.eliteprime.app.data.remote.TheSportsDbTvEventDto
-import com.eliteprime.app.data.remote.TheSportsDbV2LivescoreDto
-import com.eliteprime.app.data.remote.TheSportsDbV2TimelineEventDto
-import com.eliteprime.app.di.LegacyMediaAuth
-import com.eliteprime.app.di.LegacyMediaFirestore
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.objectbox.BoxStore
+import io.objectbox.query.QueryBuilder.StringOrder
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -40,8 +41,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -55,57 +57,68 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Centralized Sports Radar repository backed by Cloud Firestore (`sports_radar/{YYYY-MM-DD}`)
+ * on the primary `[DEFAULT]` Firebase project (`meem-tv-control`).
+ *
+ * - All API-Football v3 requests run server-side in Firebase Functions / scheduled poller;
+ *   Android clients NEVER call API-Football or TheSportsDB directly and NEVER embed sports API keys.
+ * - Coalesces concurrent `getTodayMatches` calls (e.g. Home + Radar tab) into a single in-flight fetch.
+ * - Never pins an empty match list for 15 minutes on cold start.
+ * - Falls back cleanly to stale local cache or ESPN public scoreboard only when Firestore has no
+ *   seeded documents yet.
+ */
 @Singleton
 class SportsRadarRepository @Inject constructor(
-    @param:LegacyMediaFirestore private val firestore: FirebaseFirestore,
-    @param:LegacyMediaAuth private val firebaseAuth: FirebaseAuth,
+    private val firestore: FirebaseFirestore,
+    private val firebaseAuth: FirebaseAuth,
     private val espnApi: EspnScoreboardApiService,
-    private val theSportsDbApi: TheSportsDbApiService,
+    private val boxStore: BoxStore,
+    private val okHttpClient: OkHttpClient,
     @param:ApplicationContext private val context: Context
 ) {
     companion object {
         private const val TAG = "SportsRadarRepo"
         private const val COLLECTION_SPORTS_RADAR = "sports_radar"
-        private const val COLLECTION_SPORTS_RADAR_TV = "sports_radar_tv"
-        private const val COLLECTION_SPORTS_RADAR_CHANNELS = "sports_radar_channels"
-        // GHOST TV uses a separate Xtream server with different numeric stream IDs than Arena Live,
-        // so matched channel IDs must stay local in RAM instead of sharing Firestore sports_radar_channels.
-        private const val ENABLE_SHARED_CHANNEL_ID_FIRESTORE_CACHE = false
-        private const val COLLECTION_SPORTS_RADAR_TIMELINE = "sports_radar_timeline"
+        private const val PROVIDER_API_FOOTBALL = "api_football_v3"
         private const val PREFS_NAME = "sports_radar_fallback_cache"
         private const val KEY_DATE_RANGE = "cached_date_range_utc"
         private const val KEY_UPDATED_AT = "cached_updated_at_ms"
-        private const val KEY_MATCHES_JSON = "cached_matches_json_v2"
+        private const val KEY_MATCHES_JSON = "cached_matches_json_v3"
         private const val KEY_PROVIDER = "cached_provider"
         private const val ESPN_EVENT_ID_PREFIX = "espn_"
 
-        // Live score window: 13:00 GMT -> 04:00 GMT (5-min refresh)
-        // Quiet hours:       04:00 GMT -> 13:00 GMT (60-min refresh)
+        // Active match window: 13:00 GMT -> 04:00 GMT (aligned with 15-min API-Football poller)
+        // Quiet hours:         04:00 GMT -> 13:00 GMT (60-min refresh)
         const val LIVE_WINDOW_START_UTC_HOUR = 13
         const val LIVE_WINDOW_END_UTC_HOUR = 4
-        const val LIVE_WINDOW_REFRESH_MS = 5L * 60L * 1000L       // 5 minutes (13:00-04:00 GMT)
+        const val LIVE_WINDOW_REFRESH_MS = 15L * 60L * 1000L      // 15 minutes (13:00-04:00 GMT)
         const val OFF_PEAK_REFRESH_MS = 60L * 60L * 1000L         // 60 minutes (04:00-13:00 GMT)
-
-        const val FIRESTORE_TV_TTL_MS = 6L * 60L * 60L * 1000L    // 6 hours
-        const val FIRESTORE_EMPTY_TV_TTL_MS = 15L * 60L * 1000L   // 15 minutes retry if empty
-        const val FIRESTORE_CHANNELS_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours for matched channel IDs
-        const val FIRESTORE_EMPTY_CHANNELS_TTL_MS = 15L * 60L * 1000L // 15 minutes retry if empty
-        const val FIRESTORE_TIMELINE_TTL_MS = 24L * 60L * 60L * 1000L // 24 hours for finished match goals
-        const val FIRESTORE_EMPTY_TIMELINE_TTL_MS = 15L * 60L * 1000L // 15 minutes retry if empty
         const val TRENDING_MEMORY_CACHE_TTL_MS = 15L * 60L * 1000L
-        private const val FIRESTORE_READ_TIMEOUT_MS = 2_500L
+
+        private const val FIRESTORE_READ_TIMEOUT_MS = 3_500L
         private const val FIRESTORE_AUTH_TIMEOUT_MS = 3_000L
-        private const val MAX_FIRESTORE_MATCHES_PER_DAY = 150
-        private const val MAX_FIRESTORE_TV_CHANNELS = 120
-        private const val MAX_FIRESTORE_CHANNEL_GROUPS = 25
-        private const val MAX_FIRESTORE_VARIANTS_PER_GROUP = 12
-        private const val MATCHED_CHANNELS_SCHEMA_VERSION = 1
-        private const val MAX_FIRESTORE_GOAL_EVENTS = 60
-        private val VALID_EVENT_ID_REGEX = Regex("^[0-9]{4,12}$")
+        private const val FIRESTORE_QUOTA_BACKOFF_MS = 10L * 60L * 1000L
+        private const val MAX_LOCAL_CHANNEL_GROUPS = 25
         private val ESPN_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US)
 
+        // ESPN's public scoreboard API returns HTTP 400 for ksa.kings_cup (still supported via API-Football/Firestore)
+        private val UNSUPPORTED_ESPN_SLUGS = setOf("ksa.kings_cup")
+
+        internal fun espnSupportedLeagues(): List<WhitelistedLeague> =
+            WhitelistedLeague.entries.filter { it.espnSlug !in UNSUPPORTED_ESPN_SLUGS }
+
+        internal fun isWithinUpcomingWindow(
+            dateEvent: String,
+            todayDate: LocalDate,
+            maxDaysAhead: Long = 7L
+        ): Boolean {
+            val parsed = runCatching { LocalDate.parse(dateEvent.trim().take(10)) }.getOrNull() ?: return false
+            return !parsed.isBefore(todayDate) && !parsed.isAfter(todayDate.plusDays(maxDaysAhead))
+        }
+
         /**
-         * Returns true when [utcHour] (0..23) is inside the live match score window:
+         * Returns true when [utcHour] (0..23) is inside the active match score window:
          * 13:00 GMT through 03:59 GMT (ending at 04:00 GMT).
          */
         fun isInLiveScoreWindowUtc(utcHour: Int): Boolean {
@@ -114,8 +127,8 @@ class SportsRadarRepository @Inject constructor(
 
         /**
          * Returns the active cache refresh interval in milliseconds for [nowMs]:
-         * - 5 minutes during 13:00–04:00 GMT
-         * - 60 minutes during 04:00–13:00 GMT
+         * - 15 minutes during 13:00-04:00 GMT (matches Firebase API-Football poller cadence)
+         * - 60 minutes during 04:00-13:00 GMT
          */
         fun activeScoreRefreshIntervalMs(nowMs: Long = System.currentTimeMillis()): Long {
             val utcHour = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).hour
@@ -132,102 +145,175 @@ class SportsRadarRepository @Inject constructor(
         }
 
         /**
-         * When the same fixture appears in both v2 `schedule/previous` and `schedule/next`,
-         * pick the copy with the more progressed lifecycle state (`FINISHED > LIVE/HT > NS`),
-         * breaking ties by preferring populated scores.
+         * Parses a Cloudflare Worker `GET /api/v1/sports-radar` JSON payload into normalized
+         * [RadarMatch] entries plus the server `updated_at` epoch timestamp.
          */
-        internal fun pickMoreProgressedEvent(
-            a: TheSportsDbEventDto,
-            b: TheSportsDbEventDto
-        ): TheSportsDbEventDto {
-            val rankA = statusProgressionRank(a.strStatus)
-            val rankB = statusProgressionRank(b.strStatus)
-            if (rankA != rankB) return if (rankB > rankA) b else a
-            val aHasScore = !a.intHomeScore.isNullOrBlank() && !a.intAwayScore.isNullOrBlank()
-            val bHasScore = !b.intHomeScore.isNullOrBlank() && !b.intAwayScore.isNullOrBlank()
-            return if (bHasScore && !aHasScore) b else a
+        @Suppress("UNCHECKED_CAST")
+        internal fun parseCloudflareRadarPayload(rawJson: String): Pair<List<RadarMatch>, Long> {
+            if (rawJson.isBlank()) return emptyList<RadarMatch>() to 0L
+            val rootType = object : TypeToken<Map<String, Any?>>() {}.type
+            val root: Map<String, Any?> = Gson().fromJson(rawJson, rootType) ?: return emptyList<RadarMatch>() to 0L
+            val rawMatches = root["matches"] as? List<Map<String, Any?>> ?: emptyList()
+            val matches = rawMatches.mapNotNull { parseFirestoreMatch(it) }
+            val updatedAtIso = root["updated_at"]?.toString()?.trim().orEmpty()
+            val updatedAtMs = runCatching {
+                if (updatedAtIso.isNotBlank()) Instant.parse(updatedAtIso).toEpochMilli() else 0L
+            }.getOrDefault(0L)
+            return matches to updatedAtMs
         }
 
         /**
-         * Overlays real-time scores, status, and match minute (`strProgress`) from TheSportsDB
-         * v2 `livescore/soccer` onto a v2 schedule fixture.
-         * Never regresses an already-FINISHED fixture back to LIVE or NOT_STARTED.
+         * Parses a Firestore match document map (API-Football v3 schema v2 or legacy v1) into [RadarMatch].
+         * Supports league resolution via either canonical `idLeague` or `apiFootballLeagueId`.
          */
-        internal fun applyLivescoreOverlay(
-            match: RadarMatch,
-            live: TheSportsDbV2LivescoreDto?
-        ): RadarMatch {
-            if (live == null) return match
-            val liveStatusRaw = live.strStatus?.trim().orEmpty()
-            val liveParsedStatus = RadarMatchStatus.fromRaw(liveStatusRaw)
+        internal fun parseFirestoreMatch(map: Map<String, Any?>): RadarMatch? {
+            val homeTeam = map["strHomeTeam"]?.toString()?.trim().orEmpty()
+            val awayTeam = map["strAwayTeam"]?.toString()?.trim().orEmpty()
+            if (homeTeam.isBlank() || awayTeam.isBlank()) return null
 
-            // Monotonic guard: never revert a FINISHED match back to live/not-started
-            if (match.status == RadarMatchStatus.FINISHED && liveParsedStatus != RadarMatchStatus.FINISHED) {
-                val resolvedHome = match.homeScore.ifBlank { live.intHomeScore?.trim().orEmpty() }
-                val resolvedAway = match.awayScore.ifBlank { live.intAwayScore?.trim().orEmpty() }
-                return match.copy(homeScore = resolvedHome, awayScore = resolvedAway)
+            val apiFixtureId = (map["apiFootballFixtureId"] as? Number)?.toInt() ?: 0
+            val apiLeagueId = (map["apiFootballLeagueId"] as? Number)?.toInt() ?: 0
+            val rawLeagueId = map["idLeague"]?.toString()?.trim().orEmpty()
+            val resolvedLeague = WhitelistedLeague.fromAnyLeagueId(rawLeagueId, apiLeagueId)
+            val idLeague = resolvedLeague?.id
+                ?: rawLeagueId.ifBlank { if (apiLeagueId > 0) "af_league_$apiLeagueId" else "" }
+            if (idLeague.isBlank()) return null
+
+            val idEvent = map["idEvent"]?.toString()?.trim().orEmpty().ifBlank {
+                if (apiFixtureId > 0) "af_$apiFixtureId" else "${map["dateEvent"]}_${homeTeam}_${awayTeam}"
             }
 
-            val progress = live.strProgress?.trim().orEmpty()
-            val resolvedStatus = when {
-                liveStatusRaw.uppercase(Locale.US) in setOf("1H", "2H", "ET", "LIVE", "IN PLAY") &&
-                    progress.isNotEmpty() && progress != "0" -> {
-                    if (progress.endsWith("'")) progress else "$progress'"
+            val statusShort = map["statusShort"]?.toString()?.trim().orEmpty()
+            val elapsedMinute = (map["elapsedMinute"] as? Number)?.toInt()
+            val extraMinute = (map["extraMinute"] as? Number)?.toInt()
+            val rawStatusFromDoc = map["strStatus"]?.toString()?.trim().orEmpty()
+            val resolvedRawStatus = rawStatusFromDoc.ifBlank {
+                when {
+                    elapsedMinute != null && elapsedMinute > 0 &&
+                        statusShort.uppercase(Locale.US) in setOf("1H", "2H", "ET", "LIVE") -> {
+                        if (extraMinute != null && extraMinute > 0) "${elapsedMinute}+${extraMinute}'"
+                        else "${elapsedMinute}'"
+                    }
+                    statusShort.isNotEmpty() -> statusShort
+                    else -> "NS"
                 }
-                liveStatusRaw.isNotEmpty() -> liveStatusRaw
-                else -> match.rawStatus
             }
-            val resolvedHomeScore = live.intHomeScore?.trim()?.takeIf { it.isNotEmpty() } ?: match.homeScore
-            val resolvedAwayScore = live.intAwayScore?.trim()?.takeIf { it.isNotEmpty() } ?: match.awayScore
-            return match.copy(
-                rawStatus = resolvedStatus,
-                homeScore = resolvedHomeScore,
-                awayScore = resolvedAwayScore
+
+            @Suppress("UNCHECKED_CAST")
+            val rawTv = map["tvChannels"] as? List<Map<String, Any?>> ?: emptyList()
+            val tvChannels = rawTv.mapNotNull { item ->
+                val chName = (item["strChannel"] ?: item["channelName"])?.toString()?.trim().orEmpty()
+                if (chName.isEmpty()) null else MatchTvBroadcaster(
+                    channelName = chName,
+                    country = (item["strCountry"] ?: item["country"])?.toString()?.trim().orEmpty(),
+                    logoUrl = (item["strLogo"] ?: item["logoUrl"])?.toString()?.trim().orEmpty()
+                )
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            val rawGoals = map["goals"] as? List<Map<String, Any?>> ?: emptyList()
+            val goals = rawGoals.mapNotNull { item ->
+                val player = item["playerName"]?.toString()?.trim().orEmpty()
+                if (player.isEmpty()) null else MatchGoalEvent(
+                    playerName = player,
+                    assistName = item["assistName"]?.toString()?.trim().orEmpty(),
+                    minute = item["minute"]?.toString()?.trim().orEmpty(),
+                    detail = item["detail"]?.toString()?.trim().orEmpty(),
+                    isHome = item["isHome"] as? Boolean ?: true,
+                    playerCutoutUrl = item["playerCutoutUrl"]?.toString()?.trim().orEmpty()
+                )
+            }.sortedWith(
+                compareBy<MatchGoalEvent> { it.minuteSortValue }
+                    .thenBy { it.extraMinuteSortValue }
+            )
+
+            val leagueNameEn = map["strLeague"]?.toString()?.trim().orEmpty()
+                .ifBlank { resolvedLeague?.displayNameEn.orEmpty() }
+            val leagueNameAr = map["leagueNameAr"]?.toString()?.trim().orEmpty()
+                .ifBlank { resolvedLeague?.displayNameAr.orEmpty() }
+                .ifBlank { leagueNameEn }
+            val defaultPriority = resolvedLeague?.let { 20 + it.ordinal } ?: 90
+            val leaguePriority = (map["leaguePriority"] as? Number)?.toInt() ?: defaultPriority
+            val isCup = (map["isCup"] as? Boolean) ?: (resolvedLeague?.isCup == true)
+
+            return RadarMatch(
+                idEvent = idEvent,
+                idLeague = idLeague,
+                leagueName = leagueNameEn,
+                leagueBadgeUrl = map["strLeagueBadge"]?.toString()?.trim().orEmpty(),
+                homeTeam = homeTeam,
+                awayTeam = awayTeam,
+                homeBadgeUrl = map["strHomeTeamBadge"]?.toString()?.trim().orEmpty(),
+                awayBadgeUrl = map["strAwayTeamBadge"]?.toString()?.trim().orEmpty(),
+                timestampUtc = map["strTimestamp"]?.toString()?.trim().orEmpty(),
+                dateEvent = map["dateEvent"]?.toString()?.trim().orEmpty(),
+                timeUtc = map["strTime"]?.toString()?.trim().orEmpty(),
+                rawStatus = resolvedRawStatus,
+                homeScore = map["intHomeScore"]?.toString()?.trim().orEmpty(),
+                awayScore = map["intAwayScore"]?.toString()?.trim().orEmpty(),
+                venue = map["strVenue"]?.toString()?.trim().orEmpty(),
+                tvChannels = tvChannels,
+                apiFootballFixtureId = apiFixtureId,
+                apiFootballLeagueId = apiLeagueId,
+                statusShort = statusShort,
+                elapsedMinute = elapsedMinute,
+                extraMinute = extraMinute,
+                leagueRound = map["leagueRound"]?.toString()?.trim().orEmpty(),
+                goals = goals,
+                leagueNameAr = leagueNameAr,
+                leaguePriority = leaguePriority,
+                isCup = isCup
             )
         }
+    }
 
-        /**
-         * Filters TheSportsDB v2 `lookup/event_timeline` entries down to Goals (normal goals,
-         * penalties, own goals), sorted chronologically by match minute.
-         */
-        internal fun parseGoalTimeline(events: List<TheSportsDbV2TimelineEventDto>): List<MatchGoalEvent> {
-            return events
-                .filter { dto ->
-                    val type = dto.strTimeline?.trim().orEmpty()
-                    val detail = dto.strTimelineDetail?.trim().orEmpty()
-                    type.equals("Goal", ignoreCase = true) ||
-                        detail.contains("Goal", ignoreCase = true) ||
-                        detail.equals("Penalty", ignoreCase = true)
+    /**
+     * Reusable single-flight coalescer so concurrent callers (e.g. Home `DashboardViewModel`
+     * and `RadarViewModel`) share one in-flight fetch instead of duplicating Firestore/network calls.
+     */
+    internal class SingleFlightCoalescer<T>(
+        private val scope: CoroutineScope
+    ) {
+        private val mutex = Mutex()
+        private var inFlight: Deferred<T>? = null
+
+        suspend fun run(block: suspend () -> T): T {
+            val deferred = mutex.withLock {
+                val existing = inFlight
+                if (existing != null && existing.isActive) {
+                    existing
+                } else {
+                    val created = scope.async {
+                        try {
+                            block()
+                        } finally {
+                            mutex.withLock {
+                                if (inFlight === this@async) {
+                                    inFlight = null
+                                }
+                            }
+                        }
+                    }
+                    inFlight = created
+                    created
                 }
-                .filter { dto ->
-                    val detail = dto.strTimelineDetail?.trim().orEmpty()
-                    !detail.contains("Missed", ignoreCase = true) &&
-                        !detail.contains("Cancelled", ignoreCase = true) &&
-                        !detail.contains("Disallowed", ignoreCase = true)
-                }
-                .mapNotNull { dto ->
-                    val player = dto.strPlayer?.trim().orEmpty()
-                    if (player.isEmpty()) return@mapNotNull null
-                    val rawAssist = dto.strAssist?.trim().orEmpty()
-                    val assist = if (rawAssist.equals("NULL", ignoreCase = true) || rawAssist == "0") "" else rawAssist
-                    val isHome = dto.strHome?.trim().equals("Yes", ignoreCase = true)
-                    MatchGoalEvent(
-                        playerName = player,
-                        assistName = assist,
-                        minute = dto.intTime?.trim().orEmpty(),
-                        detail = dto.strTimelineDetail?.trim().orEmpty(),
-                        isHome = isHome,
-                        playerCutoutUrl = dto.strCutout?.trim().orEmpty()
-                    )
-                }
-                .sortedWith(
-                    compareBy<MatchGoalEvent> { it.minuteSortValue }
-                        .thenBy { it.extraMinuteSortValue }
-                )
+            }
+            return deferred.await()
         }
     }
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val matchesFetchCoalescer = SingleFlightCoalescer<SportsRadarResult>(repoScope)
+
+    private val radarCacheBox by lazy { boxStore.boxFor(SportsRadarCacheEntity::class.java) }
+
+    private val directCloudflareClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .proxy(Proxy.NO_PROXY)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val prefs by lazy {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -244,25 +330,33 @@ class SportsRadarRepository @Inject constructor(
     @Volatile
     private var trendingCachedAtMs: Long = 0L
 
-    // Per-event official TV broadcaster cache (survives ViewModel recreation)
+    @Volatile
+    private var firestoreQuotaBackoffUntilMs: Long = 0L
+
+    private fun isFirestoreInQuotaBackoff(nowMs: Long = System.currentTimeMillis()): Boolean =
+        nowMs < firestoreQuotaBackoffUntilMs
+
+    private fun noteFirestoreError(error: Throwable) {
+        val msg = error.message.orEmpty()
+        if (msg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+            msg.contains("Quota exceeded", ignoreCase = true)
+        ) {
+            val until = System.currentTimeMillis() + FIRESTORE_QUOTA_BACKOFF_MS
+            if (until > firestoreQuotaBackoffUntilMs) {
+                firestoreQuotaBackoffUntilMs = until
+                Log.w(TAG, "Firestore quota exhausted (429 RESOURCE_EXHAUSTED); backing off for 10m")
+            }
+        }
+    }
+
+    // Per-event broadcaster cache (populated from Firestore `sports_radar/{date}` docs)
     private val tvChannelsMemoryMap = ConcurrentHashMap<String, List<MatchTvBroadcaster>>()
 
-    // Per-event shared matched IPTV stream IDs cache (populated from Firestore or first local match)
+    // Per-event local matched IPTV stream IDs cache (RAM-only; stream IDs are Xtream-server specific)
     private val matchedChannelGroupsMemoryMap = ConcurrentHashMap<String, List<CachedMatchedChannelGroup>>()
 
-    // Per-event finished match goal timeline cache (survives ViewModel recreation)
+    // Per-event goal timeline cache (populated from Firestore `sports_radar/{date}` docs)
     private val goalTimelineMemoryMap = ConcurrentHashMap<String, List<MatchGoalEvent>>()
-
-    // Deduplicates concurrent broadcaster lookups for the same match event ID
-    private val inFlightTvLookups = ConcurrentHashMap<String, Deferred<List<MatchTvBroadcaster>>>()
-
-    // Deduplicates concurrent Firestore matched-channel-ID lookups for the same match event ID
-    private val inFlightMatchedChannelLookups = ConcurrentHashMap<String, Deferred<List<CachedMatchedChannelGroup>?>>()
-
-    private fun configuredPremiumKey(): String? {
-        val key = BuildConfig.THESPORTSDB_API_KEY.trim()
-        return if (key.isNotEmpty() && key != "123") key else null
-    }
 
     fun todayAndTomorrowRangeKey(): String {
         val today = LocalDate.now(ZoneOffset.UTC)
@@ -271,8 +365,8 @@ class SportsRadarRepository @Inject constructor(
     }
 
     /**
-     * Synchronous 0ms check for fresh in-memory 2-day matches.
-     * Used by [RadarViewModel] on init so navigating back to Radar shows matches immediately.
+     * Synchronous 0ms check for fresh non-empty in-memory 2-day matches.
+     * Strictly NEVER returns an empty list as a fresh cached hit so cold starts never get pinned empty.
      */
     fun getCachedMatchesIfFresh(nowMs: Long = System.currentTimeMillis()): SportsRadarResult? {
         val cached = _matchesMemoryCache.value ?: return null
@@ -292,172 +386,35 @@ class SportsRadarRepository @Inject constructor(
         return cached
     }
 
-    /**
-     * Synchronous 0ms check for cached official TV broadcasters for a specific match event.
-     */
     fun getCachedBroadcastersOrNull(eventId: String): List<MatchTvBroadcaster>? {
         if (eventId.isBlank()) return null
         return tvChannelsMemoryMap[eventId]
     }
 
-    /**
-     * Synchronous 0ms check for shared matched IPTV channel IDs cached in memory for [eventId].
-     */
     fun getCachedMatchedChannelGroupsOrNull(eventId: String): List<CachedMatchedChannelGroup>? {
         if (eventId.isBlank()) return null
         return matchedChannelGroupsMemoryMap[eventId]
     }
 
     /**
-     * Fetches shared matched IPTV channel IDs for [eventId] from memory or Cloud Firestore
-     * (`sports_radar_channels/{eventId}`). Returns `null` on cache miss or stale doc so the
-     * first user can run local matching and push the IDs back to Firestore.
+     * Returns locally cached matched IPTV channel IDs for [eventId] (RAM-only; zero Firestore reads).
      */
-    suspend fun fetchMatchedChannelGroups(eventId: String): List<CachedMatchedChannelGroup>? = withContext(Dispatchers.IO) {
+    suspend fun fetchMatchedChannelGroups(eventId: String): List<CachedMatchedChannelGroup>? {
         val cleanId = eventId.trim()
-        if (cleanId.isBlank() || cleanId.startsWith(ESPN_EVENT_ID_PREFIX) || !VALID_EVENT_ID_REGEX.matches(cleanId)) {
-            return@withContext null
-        }
-        matchedChannelGroupsMemoryMap[cleanId]?.let { return@withContext it }
-        if (!ENABLE_SHARED_CHANNEL_ID_FIRESTORE_CACHE) {
-            return@withContext null
-        }
-
-        val existing = inFlightMatchedChannelLookups[cleanId]
-        if (existing != null && existing.isActive) {
-            return@withContext existing.await()
-        }
-
-        val deferred = repoScope.async {
-            try {
-                val fromFirestore = fetchMatchedChannelsFromFirestore(cleanId)
-                if (fromFirestore != null) {
-                    matchedChannelGroupsMemoryMap[cleanId] = fromFirestore
-                }
-                fromFirestore
-            } finally {
-                inFlightMatchedChannelLookups.remove(cleanId)
-            }
-        }
-
-        val raced = inFlightMatchedChannelLookups.putIfAbsent(cleanId, deferred)
-        if (raced != null && raced.isActive) {
-            deferred.cancel()
-            raced.await()
-        } else {
-            deferred.await()
-        }
+        if (cleanId.isBlank() || cleanId.startsWith(ESPN_EVENT_ID_PREFIX)) return null
+        return matchedChannelGroupsMemoryMap[cleanId]
     }
 
     /**
-     * Pushes locally matched IPTV channel IDs for [eventId] into RAM and shared Cloud Firestore
-     * (`sports_radar_channels/{eventId}`) so all subsequent TV & mobile users open channels
-     * almost instantly without scanning or indexing the full playlist.
+     * Saves matched IPTV channel IDs for [eventId] in local RAM cache only (zero Firestore writes).
      */
     fun saveMatchedChannelGroupsToFirestoreAsync(
         eventId: String,
         groups: List<CachedMatchedChannelGroup>
     ) {
         val cleanId = eventId.trim()
-        if (!VALID_EVENT_ID_REGEX.matches(cleanId) || groups.isEmpty()) return
-        val capped = groups.take(MAX_FIRESTORE_CHANNEL_GROUPS)
-        matchedChannelGroupsMemoryMap[cleanId] = capped
-        if (!ENABLE_SHARED_CHANNEL_ID_FIRESTORE_CACHE) return
-
-        repoScope.launch {
-            if (!ensureFirebaseSignedIn()) return@launch
-            try {
-                val serialized = capped.map { group ->
-                    val variantIds = group.variantStreamIds
-                        .distinct()
-                        .filter { it > 0L }
-                        .take(MAX_FIRESTORE_VARIANTS_PER_GROUP)
-                        .ifEmpty { listOf(group.primaryStreamId) }
-                    hashMapOf<String, Any>(
-                        "primaryStreamId" to group.primaryStreamId,
-                        "variantStreamIds" to variantIds,
-                        "matchedLabel" to group.matchedLabel.take(120),
-                        "displayName" to group.displayName.take(120),
-                        "isArabic" to group.isArabicChannel,
-                        "score" to group.score,
-                        "broadcasterLogoUrl" to group.broadcasterLogoUrl.take(500),
-                        "countryCode" to group.countryCode.take(8)
-                    )
-                }
-                val payload = hashMapOf<String, Any>(
-                    "idEvent" to cleanId,
-                    "schemaVersion" to MATCHED_CHANNELS_SCHEMA_VERSION,
-                    "updated_at" to FieldValue.serverTimestamp(),
-                    "group_count" to serialized.size,
-                    "groups" to serialized
-                )
-                firestore.collection(COLLECTION_SPORTS_RADAR_CHANNELS)
-                    .document(cleanId)
-                    .set(payload)
-                    .await()
-                Log.d(TAG, "Cached ${serialized.size} matched channel groups into Firestore sports_radar_channels/$cleanId")
-            } catch (e: Exception) {
-                // Expected PERMISSION_DENIED if another user already cached this match recently
-                Log.d(TAG, "Skipped Firestore write for sports_radar_channels/$cleanId: ${e.message}")
-            }
-        }
-    }
-
-    private suspend fun fetchMatchedChannelsFromFirestore(eventId: String): List<CachedMatchedChannelGroup>? {
-        return try {
-            val snapshot = withTimeoutOrNull(FIRESTORE_READ_TIMEOUT_MS) {
-                firestore.collection(COLLECTION_SPORTS_RADAR_CHANNELS)
-                    .document(eventId)
-                    .get()
-                    .await()
-            } ?: return null
-
-            if (!snapshot.exists()) return null
-
-            val schemaVersion = (snapshot.get("schemaVersion") as? Number)?.toInt() ?: 0
-            if (schemaVersion != MATCHED_CHANNELS_SCHEMA_VERSION) return null
-
-            val updatedAtMs = when (val rawTs = snapshot.get("updated_at")) {
-                is Timestamp -> rawTs.toDate().time
-                is Number -> rawTs.toLong()
-                else -> 0L
-            }
-
-            @Suppress("UNCHECKED_CAST")
-            val rawGroups = snapshot.get("groups") as? List<Map<String, Any?>> ?: emptyList()
-            val groups = rawGroups.mapNotNull { item ->
-                val primaryId = (item["primaryStreamId"] as? Number)?.toLong() ?: return@mapNotNull null
-                if (primaryId <= 0L) return@mapNotNull null
-                val rawVariants = item["variantStreamIds"] as? List<*> ?: emptyList<Any>()
-                val variantIds = rawVariants.mapNotNull { (it as? Number)?.toLong() }
-                    .filter { it > 0L }
-                    .distinct()
-                    .ifEmpty { listOf(primaryId) }
-                CachedMatchedChannelGroup(
-                    primaryStreamId = primaryId,
-                    variantStreamIds = variantIds,
-                    matchedLabel = item["matchedLabel"]?.toString()?.trim().orEmpty(),
-                    displayName = item["displayName"]?.toString()?.trim().orEmpty(),
-                    isArabicChannel = item["isArabic"] as? Boolean ?: false,
-                    score = (item["score"] as? Number)?.toInt() ?: 90,
-                    broadcasterLogoUrl = item["broadcasterLogoUrl"]?.toString()?.trim().orEmpty(),
-                    countryCode = item["countryCode"]?.toString()?.trim().orEmpty()
-                )
-            }
-
-            val ttlMs = if (groups.isEmpty()) FIRESTORE_EMPTY_CHANNELS_TTL_MS else FIRESTORE_CHANNELS_TTL_MS
-            if (isStale(updatedAtMs, System.currentTimeMillis(), ttlMs)) {
-                return null
-            }
-
-            Log.d(TAG, "Firestore sports_radar_channels/$eventId cache HIT (${groups.size} groups)")
-            groups
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.w(TAG, "Firestore read failed for sports_radar_channels/$eventId: ${e.message}")
-            null
-        }
+        if (cleanId.isBlank() || groups.isEmpty()) return
+        matchedChannelGroupsMemoryMap[cleanId] = groups.take(MAX_LOCAL_CHANNEL_GROUPS)
     }
 
     fun saveTrendingInMemory(items: List<ResolvedTrendingMedia>, nowMs: Long = System.currentTimeMillis()) {
@@ -480,365 +437,203 @@ class SportsRadarRepository @Inject constructor(
     }
 
     /**
-     * Fetches goal scorers & minutes for a finished match using a 3-layer cache:
-     *  1. In-memory [goalTimelineMemoryMap] (0ms)
-     *  2. Shared Cloud Firestore `sports_radar_timeline/{eventId}` (24h TTL, shared across all users)
-     *  3. TheSportsDB API v2 `lookup/event_timeline/{eventId}` -> writes back to Firestore.
+     * Returns cached goal events for a match (populated from Firestore `sports_radar/{date}`).
+     * Zero direct external API calls from the Android client.
      */
-    suspend fun getMatchGoalTimeline(eventId: String): List<MatchGoalEvent> = withContext(Dispatchers.IO) {
+    suspend fun getMatchGoalTimeline(eventId: String): List<MatchGoalEvent> {
         val cleanId = eventId.trim()
-        if (cleanId.isBlank() || cleanId.startsWith(ESPN_EVENT_ID_PREFIX) || !VALID_EVENT_ID_REGEX.matches(cleanId)) {
-            return@withContext emptyList()
+        if (cleanId.isBlank()) return emptyList()
+        goalTimelineMemoryMap[cleanId]?.let { return it }
+        val fromMemoryMatch = _matchesMemoryCache.value?.matches
+            ?.firstOrNull { it.idEvent == cleanId }
+            ?.goals
+            .orEmpty()
+        if (fromMemoryMatch.isNotEmpty()) {
+            goalTimelineMemoryMap[cleanId] = fromMemoryMatch
         }
-        goalTimelineMemoryMap[cleanId]?.let { return@withContext it }
-
-        // 1. Shared Cloud Firestore cache
-        val firestoreGoals = fetchGoalTimelineFromFirestore(cleanId)
-        if (firestoreGoals != null) {
-            goalTimelineMemoryMap[cleanId] = firestoreGoals
-            return@withContext firestoreGoals
-        }
-
-        // 2. TheSportsDB API v2 lookup/event_timeline/{eventId}
-        val premiumKey = configuredPremiumKey() ?: return@withContext emptyList()
-        val goals = try {
-            val response = theSportsDbApi.lookupEventTimelineV2(apiKey = premiumKey, eventId = cleanId)
-            parseGoalTimeline(response.allTimelineEvents())
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.w(TAG, "v2 lookup/event_timeline/$cleanId failed: ${e.message}")
-            return@withContext emptyList()
-        }
-
-        goalTimelineMemoryMap[cleanId] = goals
-        writeGoalTimelineToFirestoreAsync(cleanId, goals)
-        goals
-    }
-
-    private suspend fun fetchGoalTimelineFromFirestore(eventId: String): List<MatchGoalEvent>? {
-        return try {
-            val snapshot = withTimeoutOrNull(FIRESTORE_READ_TIMEOUT_MS) {
-                firestore.collection(COLLECTION_SPORTS_RADAR_TIMELINE)
-                    .document(eventId)
-                    .get()
-                    .await()
-            } ?: return null
-
-            if (!snapshot.exists()) return null
-
-            val updatedAtMs = when (val rawTs = snapshot.get("updated_at")) {
-                is Timestamp -> rawTs.toDate().time
-                is Number -> rawTs.toLong()
-                else -> 0L
-            }
-
-            @Suppress("UNCHECKED_CAST")
-            val rawGoals = snapshot.get("goals") as? List<Map<String, Any?>> ?: emptyList()
-            val goals = rawGoals.mapNotNull { item ->
-                val player = item["playerName"]?.toString()?.trim().orEmpty()
-                if (player.isEmpty()) null else MatchGoalEvent(
-                    playerName = player,
-                    assistName = item["assistName"]?.toString()?.trim().orEmpty(),
-                    minute = item["minute"]?.toString()?.trim().orEmpty(),
-                    detail = item["detail"]?.toString()?.trim().orEmpty(),
-                    isHome = item["isHome"] as? Boolean ?: true,
-                    playerCutoutUrl = item["playerCutoutUrl"]?.toString()?.trim().orEmpty()
-                )
-            }
-
-            val ttlMs = if (goals.isEmpty()) FIRESTORE_EMPTY_TIMELINE_TTL_MS else FIRESTORE_TIMELINE_TTL_MS
-            if (isStale(updatedAtMs, System.currentTimeMillis(), ttlMs)) {
-                return null
-            }
-
-            Log.d(TAG, "Firestore sports_radar_timeline/$eventId cache HIT (${goals.size} goals)")
-            goals
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.w(TAG, "Firestore read failed for sports_radar_timeline/$eventId: ${e.message}")
-            null
-        }
-    }
-
-    private fun writeGoalTimelineToFirestoreAsync(eventId: String, goals: List<MatchGoalEvent>) {
-        if (!VALID_EVENT_ID_REGEX.matches(eventId)) return
-        repoScope.launch {
-            if (!ensureFirebaseSignedIn()) return@launch
-            try {
-                val serialized = goals.take(MAX_FIRESTORE_GOAL_EVENTS).map { goal ->
-                    hashMapOf<String, Any>(
-                        "playerName" to goal.playerName,
-                        "assistName" to goal.assistName,
-                        "minute" to goal.minute,
-                        "detail" to goal.detail,
-                        "isHome" to goal.isHome,
-                        "playerCutoutUrl" to goal.playerCutoutUrl
-                    )
-                }
-                val payload = hashMapOf<String, Any>(
-                    "idEvent" to eventId,
-                    "provider" to "thesportsdb_v2",
-                    "updated_at" to FieldValue.serverTimestamp(),
-                    "goal_count" to serialized.size,
-                    "goals" to serialized
-                )
-                firestore.collection(COLLECTION_SPORTS_RADAR_TIMELINE)
-                    .document(eventId)
-                    .set(payload)
-                    .await()
-                Log.d(TAG, "Cached ${serialized.size} goal events into Firestore sports_radar_timeline/$eventId")
-            } catch (e: Exception) {
-                Log.d(TAG, "Skipped Firestore write for sports_radar_timeline/$eventId: ${e.message}")
-            }
-        }
+        return fromMemoryMatch
     }
 
     /**
-     * Fetches Today + Tomorrow matches across all 16 whitelisted leagues & domestic cups.
-     * Returns instantly from Singleton in-memory cache if fresh (< 15 min), otherwise reads
-     * the shared Cloud Firestore cache (`sports_radar/{today}` + `sports_radar/{tomorrow}`)
-     * before falling back to TheSportsDB Premium (2 fast calls) and writing back to Firestore
-     * so every other user gets an instant cached Firestore hit.
+     * Fetches Today + Tomorrow matches across all 15 whitelisted competitions.
+     *
+     * Read priority (cache-first, zero client-side API-Football or TheSportsDB calls):
+     *  0. Fresh non-empty Singleton in-memory cache (0ms, when `forceRefresh == false`)
+     *  1. Coalesced single-flight fetch:
+     *     a. Primary: Centralized Cloud Firestore `sports_radar/{today}` + `sports_radar/{tomorrow}`
+     *        on `meem-tv-control` (synced server-side from API-Football v3)
+     *     b. Fresh local disk cache (when `forceRefresh == false` and Firestore had no fresh data)
+     *     c. Read-only ESPN public scoreboard fallback (only if Firestore docs are missing/empty)
+     *     d. Graceful degradation: stale Firestore or stale local disk cache if offline
+     *
+     * Empty results are NEVER pinned in memory or disk cache for 15 minutes.
      */
     suspend fun getTodayMatches(forceRefresh: Boolean = false): SportsRadarResult = withContext(Dispatchers.IO) {
+        val nowMs = System.currentTimeMillis()
+
+        // 0. Instant Singleton In-Memory Cache (0ms) unless explicit Refresh
+        if (!forceRefresh) {
+            getCachedMatchesIfFresh(nowMs)?.let { memCached ->
+                Log.d(TAG, "Serving ${memCached.matches.size} matches from in-memory cache (0ms)")
+                return@withContext memCached
+            }
+        }
+
+        // Coalesce concurrent callers (e.g. Home DashboardViewModel + RadarViewModel)
+        matchesFetchCoalescer.run {
+            loadTodayMatchesInternal(forceRefresh = forceRefresh)
+        }
+    }
+
+    private suspend fun loadTodayMatchesInternal(forceRefresh: Boolean): SportsRadarResult {
         val todayDate = LocalDate.now(ZoneOffset.UTC)
         val tomorrowDate = todayDate.plusDays(1)
         val todayUtc = todayDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
         val tomorrowUtc = tomorrowDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
         val rangeKey = "$todayUtc..$tomorrowUtc"
         val nowMs = System.currentTimeMillis()
-
-        // 0. Instant Singleton In-Memory Cache (0ms) unless explicit Refresh
-        if (!forceRefresh) {
-            getCachedMatchesIfFresh(nowMs)?.let { memCached ->
-                Log.d(TAG, "Serving ${memCached.matches.size} 2-day matches from in-memory cache (0ms)")
-                return@withContext memCached
-            }
-        }
-
-        val premiumKey = configuredPremiumKey()
-        val expectedProvider = if (premiumKey != null) "thesportsdb_v2_2day" else "espn_2day"
-
         val activeTtlMs = activeScoreRefreshIntervalMs(nowMs)
 
-        // 1. Primary Source: Shared Cloud Firestore `sports_radar/{today}` + `sports_radar/{tomorrow}`
-        //    Always query Source.SERVER (with cache fallback) so the 5-min refresh loop and manual
-        //    refresh never get stuck on Firestore's local offline cache.
-        val firestoreResult = fetchTwoDaysFromFirestore(
-            todayUtc = todayUtc,
-            tomorrowUtc = tomorrowUtc,
-            rangeKey = rangeKey,
-            nowMs = nowMs,
-            preferServer = true
-        )
-        if (!forceRefresh &&
-            firestoreResult != null &&
-            firestoreResult.matches.isNotEmpty() &&
-            !isStale(firestoreResult.updatedAtEpochMs, nowMs, activeTtlMs)
-        ) {
-            Log.d(TAG, "Serving ${firestoreResult.matches.size} 2-day matches from Firestore ($rangeKey, ttl=${activeTtlMs / 60_000L}m)")
-            cacheMatchesInMemory(firestoreResult)
-            return@withContext firestoreResult
-        }
-
-        // 2. Local Disk Fallback Cache unless forced refresh
+        // 0. Re-check fresh memory cache inside coalescer
         if (!forceRefresh) {
-            val cached = readLocalFallbackCache(rangeKey, nowMs, expectedProvider = expectedProvider, ttlMs = activeTtlMs)
-            if (cached != null && cached.matches.isNotEmpty()) {
-                Log.d(TAG, "Serving ${cached.matches.size} 2-day matches from local disk cache ($rangeKey)")
-                cacheMatchesInMemory(cached)
-                return@withContext cached
+            getCachedMatchesIfFresh(nowMs)?.let { return it }
+
+            // 1. Fresh local ObjectBox cache (0ms, prevents re-fetch loops on tab re-entry)
+            val localFresh = readLocalFallbackCache(rangeKey, nowMs, ttlMs = activeTtlMs)
+            if (localFresh != null && localFresh.matches.isNotEmpty()) {
+                Log.d(TAG, "Serving ${localFresh.matches.size} matches from ObjectBox cache ($rangeKey)")
+                cacheMatchesInMemory(localFresh)
+                return localFresh
             }
         }
 
-        // 3. TheSportsDB Premium (ONLY 2 parallel calls: today + tomorrow -> fast ~300ms render!)
-        //    Official TV broadcasters are resolved from shared Firestore `sports_radar_tv/{eventId}`
-        //    and TheSportsDB API v2 (`X-API-KEY`) asynchronously & on-click so matches show immediately.
-        val shouldWriteFirestore = firestoreResult == null ||
-            firestoreResult.matches.isEmpty() ||
-            isStale(firestoreResult.updatedAtEpochMs, nowMs, activeTtlMs)
-
-        if (premiumKey != null) {
-            val premiumResult = fetchTwoDaysFromTheSportsDbPremiumFast(
-                premiumKey = premiumKey,
-                todayUtc = todayUtc,
-                tomorrowUtc = tomorrowUtc,
-                rangeKey = rangeKey,
-                nowMs = nowMs
+        // 2. Primary Remote Source: Cloudflare Worker `GET /api/v1/sports-radar` (D1-cached API-Football v3 Cron)
+        val cloudflareResult = fetchFromCloudflareWorker(
+            todayDateKey = todayUtc,
+            rangeKey = rangeKey,
+            nowMs = nowMs
+        )
+        if (cloudflareResult != null && cloudflareResult.matches.isNotEmpty()) {
+            Log.d(
+                TAG,
+                "Serving ${cloudflareResult.matches.size} matches from Cloudflare Sports Radar ($rangeKey)"
             )
-            if (premiumResult != null && premiumResult.matches.isNotEmpty()) {
-                val enrichedMatches = enrichMatchesWithCachedTv(premiumResult.matches)
-                val enrichedResult = premiumResult.copy(matches = enrichedMatches)
-                Log.d(TAG, "Refreshed ${enrichedMatches.size} live 2-day matches from TheSportsDB (forceRefresh=$forceRefresh, writeFirestore=$shouldWriteFirestore)")
-                cacheMatchesInMemory(enrichedResult)
-                saveLocalFallbackCache(rangeKey, enrichedResult.updatedAtEpochMs, enrichedMatches, "thesportsdb_v2_2day")
-                if (shouldWriteFirestore) {
-                    writeTwoDaysToFirestoreAsync(todayUtc, tomorrowUtc, enrichedMatches, provider = "thesportsdb_v2")
-                }
-                return@withContext enrichedResult
-            }
+            cacheMatchesInMemory(cloudflareResult)
+            saveLocalFallbackCache(
+                rangeKey = rangeKey,
+                updatedAtMs = cloudflareResult.updatedAtEpochMs.takeIf { it > 0L } ?: nowMs,
+                matches = cloudflareResult.matches,
+                provider = PROVIDER_API_FOOTBALL
+            )
+            return cloudflareResult
         }
 
-        // 4. Free Fallback: ESPN Public Scoreboard API (Today + Tomorrow across all 16 competitions)
+        // 3. Read-only fallback: ESPN public scoreboard (Firestore sports_radar is retired)
         val espnResult = fetchTwoDaysFromEspnFallback(todayDate, tomorrowDate, rangeKey, nowMs)
         if (espnResult != null && espnResult.matches.isNotEmpty()) {
             cacheMatchesInMemory(espnResult)
             saveLocalFallbackCache(rangeKey, espnResult.updatedAtEpochMs, espnResult.matches, "espn_2day")
-            if (shouldWriteFirestore) {
-                writeTwoDaysToFirestoreAsync(todayUtc, tomorrowUtc, espnResult.matches, provider = "espn")
-            }
-            return@withContext espnResult
+            return espnResult
         }
 
-        // 5. Graceful degradation: serve stale Firestore or stale local cache if network failed
-        if (firestoreResult != null && firestoreResult.matches.isNotEmpty()) {
-            cacheMatchesInMemory(firestoreResult)
-            return@withContext firestoreResult
-        }
-
+        // 5. Graceful offline degradation: serve stale local ObjectBox cache if available
         val staleLocal = readLocalFallbackCache(rangeKey, nowMs, ignoreTtl = true)
         if (staleLocal != null && staleLocal.matches.isNotEmpty()) {
             cacheMatchesInMemory(staleLocal)
-            return@withContext staleLocal
+            return staleLocal
         }
 
-        SportsRadarResult(
+        // Never pin an empty result into memory or ObjectBox cache
+        return SportsRadarResult(
             dateUtc = rangeKey,
             matches = emptyList(),
-            source = SportsRadarSource.ESPN_LIVE_FALLBACK,
+            source = SportsRadarSource.CLOUDFLARE_API_FOOTBALL,
             updatedAtEpochMs = nowMs
         )
     }
 
+    private fun fetchFromCloudflareWorker(
+        todayDateKey: String,
+        rangeKey: String,
+        nowMs: Long
+    ): SportsRadarResult? {
+        val baseUrl = BuildConfig.CONFIG_BASE_URL.trim().trimEnd('/')
+        if (baseUrl.isBlank()) return null
+
+        val url = "$baseUrl/api/v1/sports-radar?date=$todayDateKey&days=2"
+        return try {
+            val request = Request.Builder()
+                .url(url)
+                .get()
+                .header("Accept", "application/json")
+                .build()
+            directCloudflareClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Cloudflare sports-radar HTTP ${response.code}")
+                    return null
+                }
+                val body = response.body?.string().orEmpty()
+                val (parsed, updatedAtMs) = parseCloudflareRadarPayload(body)
+                if (parsed.isEmpty()) return null
+                val sorted = parsed.distinctBy { it.idEvent }.sortedWith(matchComparator())
+                SportsRadarResult(
+                    dateUtc = rangeKey,
+                    matches = sorted,
+                    source = SportsRadarSource.CLOUDFLARE_API_FOOTBALL,
+                    updatedAtEpochMs = updatedAtMs.takeIf { it > 0L } ?: nowMs
+                )
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Cloudflare sports-radar fetch failed: ${e.message}")
+            null
+        }
+    }
+
     /**
-     * Ensures official TV broadcasters are populated for a clicked match using a 3-layer cache:
-     *  1. In-memory [tvChannelsMemoryMap] (0ms)
-     *  2. Shared Cloud Firestore `sports_radar_tv/{idEvent}` (~60-120ms, shared across ALL users)
-     *  3. TheSportsDB API v2 `lookup/event_tv/{idEvent}` (`X-API-KEY`) -> writes back to Firestore
-     *     so every subsequent user gets an instant Firestore cache hit.
+     * Hydrates match broadcasters from memory cache if available.
+     * Zero client-side TheSportsDB or external broadcaster calls.
      */
-    suspend fun ensureBroadcastersLoaded(match: RadarMatch): RadarMatch = withContext(Dispatchers.IO) {
+    suspend fun ensureBroadcastersLoaded(match: RadarMatch): RadarMatch {
         if (match.tvChannels.isNotEmpty()) {
             if (match.idEvent.isNotBlank()) tvChannelsMemoryMap[match.idEvent] = match.tvChannels
-            return@withContext match
+            return match
         }
         val eventId = match.idEvent.trim()
-        if (eventId.isBlank() || eventId.startsWith(ESPN_EVENT_ID_PREFIX)) {
-            return@withContext match
-        }
-        tvChannelsMemoryMap[eventId]?.let { cachedTv ->
-            return@withContext if (cachedTv.isEmpty()) match else match.copy(tvChannels = cachedTv)
-        }
-
-        val tvList = loadBroadcastersForEventDeduplicated(eventId)
-        if (tvList.isEmpty()) match else match.copy(tvChannels = tvList)
+        if (eventId.isBlank()) return match
+        val cachedTv = tvChannelsMemoryMap[eventId]
+        return if (cachedTv.isNullOrEmpty()) match else match.copy(tvChannels = cachedTv)
     }
 
     /**
-     * Quietly pre-warms shared matched channel IDs (`sports_radar_channels/{eventId}`) and
-     * official TV broadcasters (`sports_radar_tv/{eventId}` -> API v2) for the top active/upcoming
-     * matches in parallel so clicking any visible match opens channels almost instantaneously.
+     * Warms local RAM maps from already-fetched match objects (zero external network calls).
      */
-    suspend fun preWarmBroadcasters(matches: List<RadarMatch>, maxMatches: Int = 12) = withContext(Dispatchers.IO) {
-        val candidates = matches
-            .asSequence()
-            .filter { it.status != RadarMatchStatus.FINISHED }
-            .filter { it.idEvent.isNotBlank() && !it.idEvent.startsWith(ESPN_EVENT_ID_PREFIX) }
-            .filter { !matchedChannelGroupsMemoryMap.containsKey(it.idEvent) && !tvChannelsMemoryMap.containsKey(it.idEvent) }
-            .take(maxMatches)
-            .toList()
-
-        if (candidates.isEmpty()) return@withContext
-
-        candidates.chunked(4).forEach { batch ->
-            coroutineScope {
-                batch.map { match ->
-                    async {
-                        runCatching {
-                            val cachedChannels = fetchMatchedChannelGroups(match.idEvent)
-                            if (cachedChannels.isNullOrEmpty() && match.tvChannels.isEmpty()) {
-                                loadBroadcastersForEventDeduplicated(match.idEvent)
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-    }
-
-    private suspend fun loadBroadcastersForEventDeduplicated(eventId: String): List<MatchTvBroadcaster> {
-        tvChannelsMemoryMap[eventId]?.let { return it }
-
-        val existing = inFlightTvLookups[eventId]
-        if (existing != null && existing.isActive) {
-            return existing.await()
-        }
-
-        val deferred = repoScope.async {
-            try {
-                // 1. Fast shared Firestore cache (`sports_radar_tv/{eventId}`)
-                val firestoreTv = fetchTvBroadcastersFromFirestore(eventId)
-                if (firestoreTv != null) {
-                    tvChannelsMemoryMap[eventId] = firestoreTv
-                    updateMatchTvInCaches(eventId, firestoreTv)
-                    return@async firestoreTv
+    suspend fun preWarmBroadcasters(matches: List<RadarMatch>, maxMatches: Int = 12) {
+        if (matches.isEmpty()) return
+        matches.take(maxMatches).forEach { match ->
+            if (match.idEvent.isNotBlank()) {
+                if (match.tvChannels.isNotEmpty()) {
+                    tvChannelsMemoryMap[match.idEvent] = match.tvChannels
                 }
-
-                // 2. First-time cache miss: populate via TheSportsDB API v2 (`X-API-KEY`)
-                Log.d(TAG, "Firestore sports_radar_tv/$eventId MISS -> populating via TheSportsDB v2")
-                val premiumKey = configuredPremiumKey()
-                val (tvList, provider) = if (premiumKey != null) {
-                    fetchTvChannelsV2WithProvider(premiumKey, eventId)
-                } else {
-                    fetchTvChannelsV1("123", eventId) to "thesportsdb_v1"
+                if (match.goals.isNotEmpty()) {
+                    goalTimelineMemoryMap[match.idEvent] = match.goals
                 }
-
-                tvChannelsMemoryMap[eventId] = tvList
-                updateMatchTvInCaches(eventId, tvList)
-
-                // 3. Write-through to shared Firestore cache so all other users get instant hits
-                writeTvBroadcastersToFirestoreAsync(eventId, tvList, provider)
-                tvList
-            } finally {
-                inFlightTvLookups.remove(eventId)
             }
-        }
-
-        val raced = inFlightTvLookups.putIfAbsent(eventId, deferred)
-        return if (raced != null && raced.isActive) {
-            deferred.cancel()
-            raced.await()
-        } else {
-            deferred.await()
-        }
-    }
-
-    private fun updateMatchTvInCaches(eventId: String, tvList: List<MatchTvBroadcaster>) {
-        if (tvList.isEmpty()) return
-        val current = _matchesMemoryCache.value ?: return
-        var changed = false
-        val updatedMatches = current.matches.map { m ->
-            if (m.idEvent == eventId && m.tvChannels.isEmpty()) {
-                changed = true
-                m.copy(tvChannels = tvList)
-            } else {
-                m
-            }
-        }
-        if (changed) {
-            val updatedResult = current.copy(matches = updatedMatches)
-            _matchesMemoryCache.value = updatedResult
-            val providerKey = if (configuredPremiumKey() != null) "thesportsdb_v2_2day" else "espn_2day"
-            saveLocalFallbackCache(updatedResult.dateUtc, updatedResult.updatedAtEpochMs, updatedMatches, providerKey)
         }
     }
 
     private fun cacheMatchesInMemory(result: SportsRadarResult) {
+        // Strict empty-cache protection: never pin an empty match list in memory for 15 minutes
+        if (result.matches.isEmpty()) return
         result.matches.forEach { match ->
-            if (match.idEvent.isNotBlank() && match.tvChannels.isNotEmpty()) {
-                tvChannelsMemoryMap[match.idEvent] = match.tvChannels
+            if (match.idEvent.isNotBlank()) {
+                if (match.tvChannels.isNotEmpty()) {
+                    tvChannelsMemoryMap[match.idEvent] = match.tvChannels
+                }
+                if (match.goals.isNotEmpty()) {
+                    goalTimelineMemoryMap[match.idEvent] = match.goals
+                }
             }
         }
         _matchesMemoryCache.value = result
@@ -851,8 +646,10 @@ class SportsRadarRepository @Inject constructor(
                 firebaseAuth.signInAnonymously().await().user
             }
             user != null
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            Log.w(TAG, "Firebase anonymous sign-in unavailable for cache write: ${e.message}")
+            Log.w(TAG, "Firebase anonymous sign-in unavailable for Sports Radar read: ${e.message}")
             false
         }
     }
@@ -868,6 +665,12 @@ class SportsRadarRepository @Inject constructor(
         }
     }
 
+    private data class FirestoreDayDoc(
+        val matches: List<RadarMatch>,
+        val updatedAtMs: Long,
+        val provider: String
+    )
+
     private suspend fun fetchTwoDaysFromFirestore(
         todayUtc: String,
         tomorrowUtc: String,
@@ -875,6 +678,9 @@ class SportsRadarRepository @Inject constructor(
         nowMs: Long,
         preferServer: Boolean = false
     ): SportsRadarResult? = coroutineScope {
+        if (isFirestoreInQuotaBackoff(nowMs)) return@coroutineScope null
+        // `firestore.control.rules` requires `isAuthenticated()` for `sports_radar/{dateUtc}` reads
+        if (!ensureFirebaseSignedIn()) return@coroutineScope null
         try {
             val todayDef = async { fetchSingleDayFirestoreDoc(todayUtc, preferServer) }
             val tomorrowDef = async { fetchSingleDayFirestoreDoc(tomorrowUtc, preferServer) }
@@ -883,23 +689,29 @@ class SportsRadarRepository @Inject constructor(
 
             if (todayDoc == null && tomorrowDoc == null) return@coroutineScope null
 
-            val merged = ((todayDoc?.first ?: emptyList()) + (tomorrowDoc?.first ?: emptyList()))
+            val merged = ((todayDoc?.matches ?: emptyList()) + (tomorrowDoc?.matches ?: emptyList()))
                 .distinctBy { it.idEvent.ifBlank { "${it.dateEvent}_${it.homeTeam}_${it.awayTeam}" } }
-                .filter { it.idLeague in WhitelistedLeague.ALL_IDS }
+                .filter { it.idLeague.isNotBlank() }
                 .let { enrichMatchesWithCachedTv(it) }
                 .sortedWith(matchComparator())
 
-            val oldestValidUpdate = listOfNotNull(todayDoc?.second, tomorrowDoc?.second)
+            val latestUpdate = listOfNotNull(todayDoc?.updatedAtMs, tomorrowDoc?.updatedAtMs)
                 .filter { it > 0L }
-                .minOrNull() ?: nowMs
+                .maxOrNull() ?: nowMs
+
+            val isApiFootball = listOfNotNull(todayDoc?.provider, tomorrowDoc?.provider)
+                .any { it.equals(PROVIDER_API_FOOTBALL, ignoreCase = true) }
 
             SportsRadarResult(
                 dateUtc = rangeKey,
                 matches = merged,
-                source = SportsRadarSource.FIRESTORE,
-                updatedAtEpochMs = oldestValidUpdate
+                source = if (isApiFootball) SportsRadarSource.FIRESTORE_API_FOOTBALL else SportsRadarSource.FIRESTORE,
+                updatedAtEpochMs = latestUpdate
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
+            noteFirestoreError(e)
             Log.w(TAG, "Firestore 2-day read failed ($rangeKey): ${e.message}")
             null
         }
@@ -908,7 +720,8 @@ class SportsRadarRepository @Inject constructor(
     private suspend fun fetchSingleDayFirestoreDoc(
         dateUtc: String,
         preferServer: Boolean = false
-    ): Pair<List<RadarMatch>, Long>? {
+    ): FirestoreDayDoc? {
+        if (isFirestoreInQuotaBackoff()) return null
         return try {
             val docRef = firestore.collection(COLLECTION_SPORTS_RADAR).document(dateUtc)
             val snapshot = withTimeoutOrNull(FIRESTORE_READ_TIMEOUT_MS) {
@@ -917,8 +730,10 @@ class SportsRadarRepository @Inject constructor(
                         docRef.get(Source.SERVER).await()
                     } catch (ce: CancellationException) {
                         throw ce
-                    } catch (_: Exception) {
-                        docRef.get().await()
+                    } catch (serverErr: Exception) {
+                        noteFirestoreError(serverErr)
+                        Log.w(TAG, "Firestore SERVER read failed for sports_radar/$dateUtc: ${serverErr.message}")
+                        docRef.get(Source.CACHE).await()
                     }
                 } else {
                     docRef.get().await()
@@ -927,312 +742,23 @@ class SportsRadarRepository @Inject constructor(
 
             if (!snapshot.exists()) return null
 
-            val updatedAtMs = when (val rawTs = snapshot.get("updated_at")) {
+            val updatedAtMs = when (val rawTs = snapshot.get("updated_at") ?: snapshot.get("lastUpdated")) {
                 is Timestamp -> rawTs.toDate().time
                 is Number -> rawTs.toLong()
-                else -> 0L
+                else -> (snapshot.get("lastUpdated") as? Number)?.toLong() ?: 0L
             }
+            val provider = snapshot.getString("provider")?.trim().orEmpty()
 
             @Suppress("UNCHECKED_CAST")
             val rawMatches = snapshot.get("matches") as? List<Map<String, Any?>> ?: emptyList()
             val matches = rawMatches.mapNotNull { parseFirestoreMatch(it) }
-            matches to updatedAtMs
+            FirestoreDayDoc(matches = matches, updatedAtMs = updatedAtMs, provider = provider)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
+            noteFirestoreError(e)
             Log.w(TAG, "Firestore read failed for sports_radar/$dateUtc: ${e.message}")
             null
-        }
-    }
-
-    private suspend fun fetchTvBroadcastersFromFirestore(eventId: String): List<MatchTvBroadcaster>? {
-        if (!VALID_EVENT_ID_REGEX.matches(eventId)) return null
-        return try {
-            val snapshot = withTimeoutOrNull(FIRESTORE_READ_TIMEOUT_MS) {
-                firestore.collection(COLLECTION_SPORTS_RADAR_TV)
-                    .document(eventId)
-                    .get()
-                    .await()
-            } ?: return null
-
-            if (!snapshot.exists()) return null
-
-            val updatedAtMs = when (val rawTs = snapshot.get("updated_at")) {
-                is Timestamp -> rawTs.toDate().time
-                is Number -> rawTs.toLong()
-                else -> 0L
-            }
-
-            @Suppress("UNCHECKED_CAST")
-            val rawTv = snapshot.get("tvChannels") as? List<Map<String, Any?>> ?: emptyList()
-            val channels = rawTv.mapNotNull { item ->
-                val chName = item["strChannel"]?.toString()?.trim().orEmpty()
-                if (chName.isEmpty()) null else MatchTvBroadcaster(
-                    channelName = chName,
-                    country = item["strCountry"]?.toString()?.trim().orEmpty(),
-                    logoUrl = item["strLogo"]?.toString()?.trim().orEmpty()
-                )
-            }
-
-            val ttlMs = if (channels.isEmpty()) FIRESTORE_EMPTY_TV_TTL_MS else FIRESTORE_TV_TTL_MS
-            if (isStale(updatedAtMs, System.currentTimeMillis(), ttlMs)) {
-                return null
-            }
-
-            Log.d(TAG, "Firestore sports_radar_tv/$eventId cache HIT (${channels.size} broadcasters)")
-            channels
-        } catch (e: Exception) {
-            Log.w(TAG, "Firestore read failed for sports_radar_tv/$eventId: ${e.message}")
-            null
-        }
-    }
-
-    private fun writeTwoDaysToFirestoreAsync(
-        todayUtc: String,
-        tomorrowUtc: String,
-        matches: List<RadarMatch>,
-        provider: String
-    ) {
-        if (matches.isEmpty()) return
-        repoScope.launch {
-            if (!ensureFirebaseSignedIn()) return@launch
-            val byDate = matches.groupBy { it.dateEvent.trim() }
-            listOf(todayUtc, tomorrowUtc).forEach { dateUtc ->
-                val dayMatches = byDate[dateUtc].orEmpty().take(MAX_FIRESTORE_MATCHES_PER_DAY)
-                if (dayMatches.isNotEmpty()) {
-                    writeSingleDayToFirestore(dateUtc, dayMatches, provider)
-                }
-            }
-        }
-    }
-
-    private suspend fun writeSingleDayToFirestore(
-        dateUtc: String,
-        matches: List<RadarMatch>,
-        provider: String
-    ) {
-        try {
-            val serialized = matches.map { match ->
-                hashMapOf<String, Any>(
-                    "idEvent" to match.idEvent,
-                    "idLeague" to match.idLeague,
-                    "strLeague" to match.leagueName,
-                    "strLeagueBadge" to match.leagueBadgeUrl,
-                    "strHomeTeam" to match.homeTeam,
-                    "strAwayTeam" to match.awayTeam,
-                    "strHomeTeamBadge" to match.homeBadgeUrl,
-                    "strAwayTeamBadge" to match.awayBadgeUrl,
-                    "strTimestamp" to match.timestampUtc,
-                    "dateEvent" to match.dateEvent,
-                    "strTime" to match.timeUtc,
-                    "strStatus" to match.rawStatus,
-                    "intHomeScore" to match.homeScore,
-                    "intAwayScore" to match.awayScore,
-                    "strVenue" to match.venue,
-                    "tvChannels" to match.tvChannels.take(MAX_FIRESTORE_TV_CHANNELS).map { tv ->
-                        hashMapOf(
-                            "strChannel" to tv.channelName,
-                            "strCountry" to tv.country,
-                            "strLogo" to tv.logoUrl
-                        )
-                    }
-                )
-            }
-            val payload = hashMapOf<String, Any>(
-                "date" to dateUtc,
-                "provider" to provider,
-                "updated_at" to FieldValue.serverTimestamp(),
-                "match_count" to serialized.size,
-                "matches" to serialized
-            )
-            firestore.collection(COLLECTION_SPORTS_RADAR)
-                .document(dateUtc)
-                .set(payload)
-                .await()
-            Log.d(TAG, "Cached ${serialized.size} matches ($provider) into Firestore sports_radar/$dateUtc")
-        } catch (e: Exception) {
-            // Expected PERMISSION_DENIED if another user already wrote within the 15-min cooldown window
-            Log.d(TAG, "Skipped Firestore write for sports_radar/$dateUtc: ${e.message}")
-        }
-    }
-
-    private fun writeTvBroadcastersToFirestoreAsync(
-        eventId: String,
-        tvList: List<MatchTvBroadcaster>,
-        provider: String
-    ) {
-        if (!VALID_EVENT_ID_REGEX.matches(eventId)) return
-        repoScope.launch {
-            if (!ensureFirebaseSignedIn()) return@launch
-            try {
-                val serializedTv = tvList.take(MAX_FIRESTORE_TV_CHANNELS).map { tv ->
-                    hashMapOf(
-                        "strChannel" to tv.channelName,
-                        "strCountry" to tv.country,
-                        "strLogo" to tv.logoUrl
-                    )
-                }
-                val payload = hashMapOf<String, Any>(
-                    "idEvent" to eventId,
-                    "provider" to provider,
-                    "updated_at" to FieldValue.serverTimestamp(),
-                    "channel_count" to serializedTv.size,
-                    "tvChannels" to serializedTv
-                )
-                firestore.collection(COLLECTION_SPORTS_RADAR_TV)
-                    .document(eventId)
-                    .set(payload)
-                    .await()
-                Log.d(TAG, "Cached ${serializedTv.size} broadcasters ($provider) into Firestore sports_radar_tv/$eventId")
-            } catch (e: Exception) {
-                // Expected PERMISSION_DENIED if another user already cached this match recently
-                Log.d(TAG, "Skipped Firestore write for sports_radar_tv/$eventId: ${e.message}")
-            }
-        }
-    }
-
-    /**
-     * Fetches Today + Tomorrow fixtures using 100% pure TheSportsDB API v2 (`X-API-KEY`):
-     *  - `api/v2/json/schedule/previous/league/{id}` + `api/v2/json/schedule/next/league/{id}`
-     *    across all 15 whitelisted leagues (batched in parallel — avoids stale v1 `eventsday.php` CDN caches!)
-     *  - `api/v2/json/livescore/soccer` overlaid in real time for live goals, status, and match minute
-     * Official TV broadcasters are resolved via shared Firestore `sports_radar_tv` + API v2 in background & on click.
-     */
-    private suspend fun fetchTwoDaysFromTheSportsDbPremiumFast(
-        premiumKey: String,
-        todayUtc: String,
-        tomorrowUtc: String,
-        rangeKey: String,
-        nowMs: Long
-    ): SportsRadarResult? = coroutineScope {
-        try {
-            val targetDates = setOf(todayUtc, tomorrowUtc)
-            val liveScoresDef = async {
-                try {
-                    theSportsDbApi.getLiveSoccerScoresV2(apiKey = premiumKey)
-                        .livescore.orEmpty()
-                        .filter { !it.idEvent.isNullOrBlank() }
-                        .associateBy { it.idEvent!!.trim() }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    Log.w(TAG, "TheSportsDB v2 livescore/soccer failed: ${e.message}")
-                    emptyMap()
-                }
-            }
-
-            // Query v2 schedule/previous + schedule/next across all 15 whitelisted leagues
-            // in parallel batches of 5 leagues (10 concurrent requests per batch, well under 100/min limit)
-            val rawEvents = mutableListOf<TheSportsDbEventDto>()
-            WhitelistedLeague.entries.chunked(5).forEach { batch ->
-                val batchEvents = batch.flatMap { league ->
-                    listOf(
-                        async {
-                            try {
-                                theSportsDbApi.getPreviousLeagueScheduleV2(apiKey = premiumKey, leagueId = league.id)
-                                    .allEvents()
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (e: Exception) {
-                                Log.w(TAG, "v2 schedule/previous/league/${league.id} failed: ${e.message}")
-                                emptyList()
-                            }
-                        },
-                        async {
-                            try {
-                                theSportsDbApi.getNextLeagueScheduleV2(apiKey = premiumKey, leagueId = league.id)
-                                    .allEvents()
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (e: Exception) {
-                                Log.w(TAG, "v2 schedule/next/league/${league.id} failed: ${e.message}")
-                                emptyList()
-                            }
-                        }
-                    )
-                }.awaitAll().flatten()
-                rawEvents.addAll(batchEvents)
-            }
-
-            val liveByEventId = liveScoresDef.await()
-
-            // Deduplicate by idEvent while keeping only Today + Tomorrow events and preferring more progressed statuses
-            val dedupedByEventId = LinkedHashMap<String, TheSportsDbEventDto>()
-            for (dto in rawEvents) {
-                if (dto.idLeague !in WhitelistedLeague.ALL_IDS) continue
-                if (dto.dateEvent?.trim() !in targetDates) continue
-                val key = dto.idEvent?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: "${dto.dateEvent}_${dto.strHomeTeam}_${dto.strAwayTeam}"
-                val existing = dedupedByEventId[key]
-                dedupedByEventId[key] = if (existing == null) dto else pickMoreProgressedEvent(existing, dto)
-            }
-
-            val filteredEvents = dedupedByEventId.values.toList()
-            var liveOverlayHits = 0
-            Log.d(TAG, "TheSportsDB pure v2 2-day ($rangeKey): ${filteredEvents.size} whitelisted matches, ${liveByEventId.size} v2 live scores")
-            if (filteredEvents.isEmpty()) return@coroutineScope null
-
-            val matches = filteredEvents.map { dto ->
-                val eventId = dto.idEvent.orEmpty().trim()
-                val cachedTv = if (eventId.isNotBlank()) tvChannelsMemoryMap[eventId].orEmpty() else emptyList()
-                val baseMatch = dto.toRadarMatch(cachedTv)
-                val liveDto = liveByEventId[eventId]
-                if (liveDto != null) {
-                    liveOverlayHits++
-                    applyLivescoreOverlay(baseMatch, liveDto)
-                } else {
-                    baseMatch
-                }
-            }.sortedWith(matchComparator())
-
-            Log.d(TAG, "Applied v2 livescore/soccer real-time overlay to $liveOverlayHits matches")
-
-            SportsRadarResult(
-                dateUtc = rangeKey,
-                matches = matches,
-                source = SportsRadarSource.THESPORTSDB_V2_PREMIUM,
-                updatedAtEpochMs = nowMs
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "TheSportsDB pure v2 2-day fetch failed: ${e.message}")
-            null
-        }
-    }
-
-    private suspend fun fetchTvChannelsV2WithProvider(
-        premiumKey: String,
-        eventId: String
-    ): Pair<List<MatchTvBroadcaster>, String> {
-        return try {
-            val response = theSportsDbApi.lookupEventTvV2(apiKey = premiumKey, eventId = eventId)
-            val list = dedupeTvEvents(response.allTvEvents())
-            list to "thesportsdb_v2"
-        } catch (e: Exception) {
-            Log.w(TAG, "v2 lookup/event_tv/$eventId failed: ${e.message}")
-            emptyList<MatchTvBroadcaster>() to "thesportsdb_v2"
-        }
-    }
-
-    private suspend fun fetchTvChannelsV1(apiKey: String, eventId: String): List<MatchTvBroadcaster> {
-        return try {
-            val response = theSportsDbApi.lookupTvChannels(apiKey = apiKey, eventId = eventId)
-            dedupeTvEvents(response.tvEvents.orEmpty())
-        } catch (e: Exception) {
-            Log.w(TAG, "lookuptv.php failed for event $eventId: ${e.message}")
-            emptyList()
-        }
-    }
-
-    private fun dedupeTvEvents(events: List<TheSportsDbTvEventDto>): List<MatchTvBroadcaster> {
-        val seen = mutableSetOf<String>()
-        return events.mapNotNull { tv ->
-            val name = tv.strChannel?.trim().orEmpty()
-            if (name.isEmpty()) return@mapNotNull null
-            val key = "${name.lowercase(Locale.US)}|${tv.strCountry?.trim()?.lowercase(Locale.US).orEmpty()}"
-            if (!seen.add(key)) return@mapNotNull null
-            MatchTvBroadcaster(
-                channelName = name,
-                country = tv.strCountry?.trim().orEmpty(),
-                logoUrl = tv.strLogo?.trim().orEmpty()
-            )
         }
     }
 
@@ -1243,15 +769,31 @@ class SportsRadarRepository @Inject constructor(
         nowMs: Long
     ): SportsRadarResult? {
         return try {
-            val rangeParam = "${todayDate.format(ESPN_DATE_FORMAT)}-${tomorrowDate.format(ESPN_DATE_FORMAT)}"
-            var (matches, anySucceeded) = fetchEspnForDateRange(rangeParam)
+            val todayParam = todayDate.format(ESPN_DATE_FORMAT)
+            val tomorrowParam = tomorrowDate.format(ESPN_DATE_FORMAT)
+            val (todayMatches, todayOk) = fetchEspnForSingleDate(todayParam)
+            val (tomorrowMatches, tomorrowOk) = fetchEspnForSingleDate(tomorrowParam)
+            val anySucceeded = todayOk || tomorrowOk
 
-            // Only extend to +4 days if at least one league returned HTTP 200 (genuine off-day).
-            // If all calls errored (e.g. HTTP 400 / network error), skip firing another 15 failing requests!
+            var matches = (todayMatches + tomorrowMatches)
+                .distinctBy { it.idEvent }
+                .sortedWith(matchComparator())
+
             if (matches.isEmpty() && anySucceeded) {
-                val extParam = "${todayDate.format(ESPN_DATE_FORMAT)}-${todayDate.plusDays(4).format(ESPN_DATE_FORMAT)}"
-                Log.d(TAG, "ESPN returned 0 matches for $rangeParam; querying $extParam")
-                matches = fetchEspnForDateRange(extParam).first
+                Log.d(TAG, "ESPN returned 0 matches for $todayParam & $tomorrowParam; loading upcoming 7-day slate")
+                val (defaultMatches, _) = fetchEspnForSingleDate(datesParam = null)
+                val upcomingFromDefault = defaultMatches.filter { match ->
+                    isWithinUpcomingWindow(match.dateEvent, todayDate, maxDaysAhead = 7L)
+                }
+
+                matches = if (upcomingFromDefault.isNotEmpty()) {
+                    upcomingFromDefault.distinctBy { it.idEvent }.sortedWith(matchComparator())
+                } else {
+                    val probed = (2L..4L).flatMap { offset ->
+                        fetchEspnForSingleDate(todayDate.plusDays(offset).format(ESPN_DATE_FORMAT)).first
+                    }
+                    probed.distinctBy { it.idEvent }.sortedWith(matchComparator())
+                }
             }
 
             Log.d(TAG, "ESPN fallback returned ${matches.size} whitelisted matches for $rangeKey")
@@ -1261,16 +803,17 @@ class SportsRadarRepository @Inject constructor(
                 source = SportsRadarSource.ESPN_LIVE_FALLBACK,
                 updatedAtEpochMs = nowMs
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "ESPN fallback fetch failed: ${e.message}", e)
             null
         }
     }
 
-    private suspend fun fetchEspnForDateRange(datesParam: String): Pair<List<RadarMatch>, Boolean> = coroutineScope {
-        // Cap concurrent ESPN requests to 4 to avoid Retrofit.loadServiceMethod & socket thread storms on TV boot
-        val semaphore = Semaphore(4)
-        val perLeagueResults = WhitelistedLeague.entries.map { league ->
+    private suspend fun fetchEspnForSingleDate(datesParam: String?): Pair<List<RadarMatch>, Boolean> = coroutineScope {
+        val semaphore = Semaphore(6)
+        val perLeagueResults = espnSupportedLeagues().map { league ->
             async {
                 semaphore.withPermit {
                     try {
@@ -1282,8 +825,10 @@ class SportsRadarRepository @Inject constructor(
                             event.toRadarMatch(league)
                         }
                         parsed to true
+                    } catch (ce: CancellationException) {
+                        throw ce
                     } catch (e: Exception) {
-                        Log.w(TAG, "ESPN fetch failed for ${league.espnSlug} ($datesParam): ${e.message}")
+                        Log.w(TAG, "ESPN fetch failed for ${league.espnSlug} (${datesParam ?: "default"}): ${e.message}")
                         emptyList<RadarMatch>() to false
                     }
                 }
@@ -1401,64 +946,6 @@ class SportsRadarRepository @Inject constructor(
         }
     }
 
-    private fun parseFirestoreMatch(map: Map<String, Any?>): RadarMatch? {
-        val idEvent = map["idEvent"]?.toString().orEmpty()
-        val homeTeam = map["strHomeTeam"]?.toString().orEmpty()
-        val awayTeam = map["strAwayTeam"]?.toString().orEmpty()
-        if (homeTeam.isBlank() || awayTeam.isBlank()) return null
-
-        @Suppress("UNCHECKED_CAST")
-        val rawTv = map["tvChannels"] as? List<Map<String, Any?>> ?: emptyList()
-        val tvChannels = rawTv.mapNotNull { item ->
-            val chName = item["strChannel"]?.toString()?.trim().orEmpty()
-            if (chName.isEmpty()) null else MatchTvBroadcaster(
-                channelName = chName,
-                country = item["strCountry"]?.toString()?.trim().orEmpty(),
-                logoUrl = item["strLogo"]?.toString()?.trim().orEmpty()
-            )
-        }
-
-        return RadarMatch(
-            idEvent = idEvent,
-            idLeague = map["idLeague"]?.toString().orEmpty(),
-            leagueName = map["strLeague"]?.toString().orEmpty(),
-            leagueBadgeUrl = map["strLeagueBadge"]?.toString().orEmpty(),
-            homeTeam = homeTeam,
-            awayTeam = awayTeam,
-            homeBadgeUrl = map["strHomeTeamBadge"]?.toString().orEmpty(),
-            awayBadgeUrl = map["strAwayTeamBadge"]?.toString().orEmpty(),
-            timestampUtc = map["strTimestamp"]?.toString().orEmpty(),
-            dateEvent = map["dateEvent"]?.toString().orEmpty(),
-            timeUtc = map["strTime"]?.toString().orEmpty(),
-            rawStatus = map["strStatus"]?.toString().orEmpty().ifBlank { "NS" },
-            homeScore = map["intHomeScore"]?.toString().orEmpty(),
-            awayScore = map["intAwayScore"]?.toString().orEmpty(),
-            venue = map["strVenue"]?.toString().orEmpty(),
-            tvChannels = tvChannels
-        )
-    }
-
-    private fun TheSportsDbEventDto.toRadarMatch(tvChannels: List<MatchTvBroadcaster>): RadarMatch {
-        return RadarMatch(
-            idEvent = idEvent.orEmpty(),
-            idLeague = idLeague.orEmpty(),
-            leagueName = strLeague.orEmpty(),
-            leagueBadgeUrl = strLeagueBadge.orEmpty(),
-            homeTeam = strHomeTeam.orEmpty(),
-            awayTeam = strAwayTeam.orEmpty(),
-            homeBadgeUrl = strHomeTeamBadge.orEmpty(),
-            awayBadgeUrl = strAwayTeamBadge.orEmpty(),
-            timestampUtc = strTimestamp.orEmpty(),
-            dateEvent = dateEvent.orEmpty(),
-            timeUtc = strTime.orEmpty(),
-            rawStatus = strStatus.orEmpty().ifBlank { "NS" },
-            homeScore = intHomeScore.orEmpty(),
-            awayScore = intAwayScore.orEmpty(),
-            venue = strVenue.orEmpty(),
-            tvChannels = tvChannels
-        )
-    }
-
     private fun matchComparator(): Comparator<RadarMatch> {
         return compareBy<RadarMatch> { match ->
             when {
@@ -1466,7 +953,9 @@ class SportsRadarRepository @Inject constructor(
                 match.status == RadarMatchStatus.NOT_STARTED -> 1
                 else -> 2
             }
-        }.thenBy { it.timestampUtc }
+        }
+            .thenBy { it.leaguePriority }
+            .thenBy { it.timestampUtc }
     }
 
     internal fun isStale(updatedAtMs: Long, nowMs: Long, maxAgeMs: Long): Boolean {
@@ -1474,26 +963,47 @@ class SportsRadarRepository @Inject constructor(
         return (nowMs - updatedAtMs) > maxAgeMs
     }
 
+    private fun hasFreshLocalDiskCache(rangeKey: String, nowMs: Long, ttlMs: Long): Boolean {
+        val obRow = runCatching {
+            radarCacheBox.query()
+                .equal(SportsRadarCacheEntity_.dateRangeKey, rangeKey, StringOrder.CASE_INSENSITIVE)
+                .build().use { it.findFirst() }
+        }.getOrNull()
+        if (obRow != null && obRow.payloadJson.isNotBlank() && !isStale(obRow.updatedAtMs, nowMs, ttlMs)) {
+            return true
+        }
+        val cachedRange = prefs.getString(KEY_DATE_RANGE, null) ?: return false
+        if (cachedRange != rangeKey) return false
+        val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
+        if (isStale(updatedAt, nowMs, ttlMs)) return false
+        return !prefs.getString(KEY_MATCHES_JSON, null).isNullOrBlank()
+    }
+
     private fun readLocalFallbackCache(
         rangeKey: String,
         nowMs: Long,
         ignoreTtl: Boolean = false,
-        expectedProvider: String? = null,
         ttlMs: Long = activeScoreRefreshIntervalMs(nowMs)
     ): SportsRadarResult? {
-        val cachedRange = prefs.getString(KEY_DATE_RANGE, null) ?: return null
-        if (cachedRange != rangeKey) return null
-        if (expectedProvider != null) {
-            val cachedProvider = prefs.getString(KEY_PROVIDER, null)
-            if (cachedProvider != expectedProvider) return null
-        }
-        val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
-        if (!ignoreTtl && isStale(updatedAt, nowMs, ttlMs)) return null
+        // Primary local cache: ObjectBox SportsRadarCacheEntity
+        val obRow = runCatching {
+            radarCacheBox.query()
+                .equal(SportsRadarCacheEntity_.dateRangeKey, rangeKey, StringOrder.CASE_INSENSITIVE)
+                .build().use { it.findFirst() }
+        }.getOrNull()
 
-        val json = prefs.getString(KEY_MATCHES_JSON, null) ?: return null
+        val (json, updatedAt) = if (obRow != null && obRow.payloadJson.isNotBlank() && (ignoreTtl || !isStale(obRow.updatedAtMs, nowMs, ttlMs))) {
+            obRow.payloadJson to obRow.updatedAtMs
+        } else {
+            val cachedRange = prefs.getString(KEY_DATE_RANGE, null) ?: return null
+            if (cachedRange != rangeKey) return null
+            val prefsUpdatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
+            if (!ignoreTtl && isStale(prefsUpdatedAt, nowMs, ttlMs)) return null
+            val prefsJson = prefs.getString(KEY_MATCHES_JSON, null) ?: return null
+            prefsJson to prefsUpdatedAt
+        }
+
         return try {
-            // Deserialize via concrete Array class instead of TypeToken<List<...>> so R8
-            // generic erasure can never yield LinkedTreeMap instances at runtime.
             val rawArray: Array<RadarMatch>? = cacheGson.fromJson(json, Array<RadarMatch>::class.java)
             val matches: List<RadarMatch> = rawArray
                 ?.filter { match ->
@@ -1532,7 +1042,7 @@ class SportsRadarRepository @Inject constructor(
                 updatedAtEpochMs = updatedAt
             )
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to deserialize fallback cache: ${e.message}")
+            Log.w(TAG, "Failed to deserialize ObjectBox/local radar cache: ${e.message}")
             null
         }
     }
@@ -1546,6 +1056,21 @@ class SportsRadarRepository @Inject constructor(
         if (matches.isEmpty()) return
         try {
             val json = cacheGson.toJson(matches)
+            // Persist into ObjectBox SportsRadarCacheEntity (primary local cache)
+            val existing = runCatching {
+                radarCacheBox.query()
+                    .equal(SportsRadarCacheEntity_.dateRangeKey, rangeKey, StringOrder.CASE_INSENSITIVE)
+                    .build().use { it.findFirst() }
+            }.getOrNull()
+            val entity = (existing ?: SportsRadarCacheEntity(dateRangeKey = rangeKey)).copy(
+                dateRangeKey = rangeKey,
+                payloadJson = json,
+                provider = provider,
+                updatedAtMs = updatedAtMs
+            )
+            radarCacheBox.put(entity)
+
+            // Keep lightweight SharedPreferences mirror in sync for backwards compatibility
             prefs.edit()
                 .putString(KEY_DATE_RANGE, rangeKey)
                 .putLong(KEY_UPDATED_AT, updatedAtMs)
@@ -1553,7 +1078,7 @@ class SportsRadarRepository @Inject constructor(
                 .putString(KEY_PROVIDER, provider)
                 .apply()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to save local fallback cache: ${e.message}")
+            Log.w(TAG, "Failed to save ObjectBox/local radar cache: ${e.message}")
         }
     }
 }

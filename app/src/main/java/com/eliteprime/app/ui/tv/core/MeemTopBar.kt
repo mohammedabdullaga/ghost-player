@@ -42,6 +42,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Brush
@@ -135,7 +137,13 @@ fun MeemTvRailScaffold(
             content = content
         )
 
-        // Soft backdrop scrim behind expanded drawer for crisp visual separation
+        // Soft backdrop scrim behind expanded drawer for crisp visual separation (RTL-aware)
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val scrimColors = listOf(
+            AppColors.Canvas.copy(alpha = 0.84f),
+            AppColors.Canvas.copy(alpha = 0.40f),
+            Color.Transparent
+        )
         AnimatedVisibility(
             visible = railHasFocus,
             enter = fadeIn(tween(180)),
@@ -144,23 +152,23 @@ fun MeemTvRailScaffold(
                 .fillMaxSize()
                 .zIndex(8f)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                AppColors.Canvas.copy(alpha = 0.84f),
-                                AppColors.Canvas.copy(alpha = 0.40f),
-                                Color.Transparent
-                            ),
-                            endX = 560f
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(380.dp)
+                        .fillMaxHeight()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = if (isRtl) scrimColors.reversed() else scrimColors
+                            )
                         )
-                    )
-            )
+                )
+            }
         }
 
         // Floating glass collapsible left rail
+        val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
         Surface(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -170,11 +178,11 @@ fun MeemTvRailScaffold(
                 .fillMaxHeight()
                 .onFocusChanged { railHasFocus = it.hasFocus }
                 .focusGroup(),
-            shape = RoundedCornerShape(22.dp),
-            color = AppColors.CanvasElevated.copy(alpha = if (railHasFocus) 0.96f else 0.88f),
+            shape = brandStyle.railShape,
+            color = AppColors.CanvasElevated.copy(alpha = if (railHasFocus) 0.96f else 0.90f),
             border = BorderStroke(
-                width = 1.dp,
-                color = if (railHasFocus) AppColors.Brand.copy(alpha = 0.45f) else AppColors.Outline
+                width = if (railHasFocus) brandStyle.focusedBorderWidthDp * 0.75f else brandStyle.borderWidthDp,
+                color = if (railHasFocus) AppColors.Brand.copy(alpha = 0.65f) else AppColors.Outline
             ),
             tonalElevation = if (railHasFocus) 16.dp else 6.dp,
             shadowElevation = if (railHasFocus) 18.dp else 8.dp
@@ -199,9 +207,9 @@ fun MeemTvRailScaffold(
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(brandStyle.navItemShape)
                                 .background(AppColors.BrandMuted)
-                                .border(1.dp, AppColors.Brand.copy(alpha = 0.45f), RoundedCornerShape(11.dp)),
+                                .border(brandStyle.borderWidthDp, AppColors.Brand.copy(alpha = 0.55f), brandStyle.navItemShape),
                             contentAlignment = Alignment.Center
                         ) {
                             MeemLogo(modifier = Modifier.height(17.dp))
@@ -291,7 +299,8 @@ private fun MeemTvRailItem(
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "railItemScale"
     )
-    val shape = RoundedCornerShape(13.dp)
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
+    val shape = brandStyle.navItemShape
     val containerColor = when {
         isFocused -> AppColors.Brand
         isSelected -> AppColors.BrandMuted

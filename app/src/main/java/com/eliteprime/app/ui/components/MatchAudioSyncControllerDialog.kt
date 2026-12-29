@@ -45,13 +45,16 @@ import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.player.AutoSyncUiState
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.Job
+import com.eliteprime.app.domain.model.BrandCommentaryStudioConfig
+import com.eliteprime.app.ui.theme.LocalBrandConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun TimeshiftWelcomeStudioDialog(
     onReady: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    studioConfig: BrandCommentaryStudioConfig = LocalBrandConfig.current.commentaryStudio
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
     val readyButtonRequester = remember { FocusRequester() }
@@ -105,7 +108,7 @@ fun TimeshiftWelcomeStudioDialog(
                 }
 
                 Text(
-                    text = stringResource(R.string.match_sync_studio_title),
+                    text = studioConfig.resolvedTitle(stringResource(R.string.match_sync_studio_title)),
                     color = Color(0xFF00E5FF),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -113,7 +116,7 @@ fun TimeshiftWelcomeStudioDialog(
                 )
 
                 Text(
-                    text = stringResource(R.string.match_sync_studio_desc),
+                    text = studioConfig.resolvedWelcomeDescription(stringResource(R.string.match_sync_studio_desc)),
                     color = Color.White,
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,
@@ -279,17 +282,28 @@ fun MatchAudioSyncControllerOverlay(
     onApply: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    initialShowManualControls: Boolean = false
+    initialShowManualControls: Boolean = false,
+    studioConfig: BrandCommentaryStudioConfig = LocalBrandConfig.current.commentaryStudio
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
+    val managerStudioConfig = liveAudioInjectorManager?.studioConfig?.collectAsState()?.value
+    val effectiveStudioConfig = managerStudioConfig ?: studioConfig
     val activeHoldStatus = liveAudioInjectorManager?.activeHoldStatus?.collectAsState()?.value
     val autoSyncState = liveAudioInjectorManager?.autoSyncState?.collectAsState()?.value ?: AutoSyncUiState.Idle
     val isAutoSyncScanning = autoSyncState is AutoSyncUiState.Scanning
 
-    var showManualControls by remember { mutableStateOf(initialShowManualControls) }
+    var showManualControls by remember(effectiveStudioConfig.autoSyncEnabled) {
+        mutableStateOf(initialShowManualControls || !effectiveStudioConfig.autoSyncEnabled)
+    }
     var pendingDeltaMs by remember { mutableStateOf(0L) }
     val coroutineScope = rememberCoroutineScope()
     var debounceJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(effectiveStudioConfig.enabled) {
+        if (!effectiveStudioConfig.enabled) {
+            onClose()
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -308,6 +322,7 @@ fun MatchAudioSyncControllerOverlay(
     val initialFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
+        liveAudioInjectorManager?.refreshCommentarySourcesFromPanel(forceRefresh = true)
         if (isTv) {
             delay(150)
             try {
@@ -355,12 +370,16 @@ fun MatchAudioSyncControllerOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "MATCH AUDIO & VIDEO SYNC STUDIO",
+                                text = effectiveStudioConfig.resolvedTitle(
+                                    stringResource(R.string.match_sync_studio_title)
+                                ).uppercase(),
                                 color = Color(0xFF00E5FF),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             val headerStatusText: String? = when {
                                 activeHoldStatus != null -> activeHoldStatus
@@ -423,74 +442,76 @@ fun MatchAudioSyncControllerOverlay(
                             }
                         }
 
-                        // Sync Mode Selector: 2 clean options (Auto Sync vs Manual Sync)
+                        // Sync Mode Selector: Auto Sync (when enabled in Control Panel) + Manual Sync
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val canAutoSync = currentSelectedUrl.isNotBlank() && liveAudioInjectorManager != null
-                            var isAutoSyncFocused by remember { mutableStateOf(false) }
-                            Surface(
-                                onClick = {
-                                    if (pendingDeltaMs != 0L) {
-                                        val delta = pendingDeltaMs
-                                        pendingDeltaMs = 0L
-                                        debounceJob?.cancel()
-                                        onAdjustAudioSync(delta)
-                                    }
-                                    liveAudioInjectorManager?.toggleAutoSync()
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = when {
-                                    isAutoSyncFocused -> Color.White
-                                    isAutoSyncScanning -> Color(0xFF00D2C4)
-                                    canAutoSync -> Color(0xFF00C853)
-                                    else -> Color(0x22FFFFFF)
-                                },
-                                border = BorderStroke(
-                                    width = if (isAutoSyncFocused) 2.dp else 1.dp,
+                            if (effectiveStudioConfig.autoSyncEnabled) {
+                                val canAutoSync = currentSelectedUrl.isNotBlank() && liveAudioInjectorManager != null
+                                var isAutoSyncFocused by remember { mutableStateOf(false) }
+                                Surface(
+                                    onClick = {
+                                        if (pendingDeltaMs != 0L) {
+                                            val delta = pendingDeltaMs
+                                            pendingDeltaMs = 0L
+                                            debounceJob?.cancel()
+                                            onAdjustAudioSync(delta)
+                                        }
+                                        liveAudioInjectorManager?.toggleAutoSync()
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
                                     color = when {
-                                        isAutoSyncFocused -> Color.Yellow
-                                        isAutoSyncScanning -> Color(0xFF00E5FF)
-                                        canAutoSync -> Color(0xFF00E676)
-                                        else -> Color(0x44FFFFFF)
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(32.dp)
-                                    .onFocusChanged { isAutoSyncFocused = it.isFocused }
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (isAutoSyncScanning) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(12.dp),
-                                            strokeWidth = 1.8.dp,
-                                            color = if (isAutoSyncFocused) Color.Black else Color.White
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                    }
-                                    Text(
-                                        text = if (isAutoSyncScanning) {
-                                            stringResource(R.string.auto_sync_scanning_button)
-                                        } else {
-                                            stringResource(R.string.auto_sync_button)
-                                        },
+                                        isAutoSyncFocused -> Color.White
+                                        isAutoSyncScanning -> Color(0xFF00D2C4)
+                                        canAutoSync -> Color(0xFF00C853)
+                                        else -> Color(0x22FFFFFF)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isAutoSyncFocused) 2.dp else 1.dp,
                                         color = when {
-                                            isAutoSyncFocused -> Color.Black
-                                            isAutoSyncScanning -> Color.White
-                                            canAutoSync -> Color.Black
-                                            else -> Color(0xAAFFFFFF)
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black,
-                                        maxLines = 1
-                                    )
+                                            isAutoSyncFocused -> Color.Yellow
+                                            isAutoSyncScanning -> Color(0xFF00E5FF)
+                                            canAutoSync -> Color(0xFF00E676)
+                                            else -> Color(0x44FFFFFF)
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .onFocusChanged { isAutoSyncFocused = it.isFocused }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isAutoSyncScanning) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(12.dp),
+                                                strokeWidth = 1.8.dp,
+                                                color = if (isAutoSyncFocused) Color.Black else Color.White
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                        }
+                                        Text(
+                                            text = if (isAutoSyncScanning) {
+                                                stringResource(R.string.auto_sync_scanning_button)
+                                            } else {
+                                                stringResource(R.string.auto_sync_button)
+                                            },
+                                            color = when {
+                                                isAutoSyncFocused -> Color.Black
+                                                isAutoSyncScanning -> Color.White
+                                                canAutoSync -> Color.Black
+                                                else -> Color(0xAAFFFFFF)
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
 
@@ -589,10 +610,12 @@ fun MatchAudioSyncControllerOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val stepMs = effectiveStudioConfig.defaultDelayStepMs.toLong()
+                                        val stepSecondsLabel = formatDelayStepSeconds(stepMs)
                                         SmallStepButton(
-                                            label = "- 0.5s (Delay)",
+                                            label = "- ${stepSecondsLabel}s (Delay)",
                                             onClick = {
-                                                pendingDeltaMs -= 500L
+                                                pendingDeltaMs -= stepMs
                                                 debounceJob?.cancel()
                                                 debounceJob = coroutineScope.launch {
                                                     delay(500)
@@ -614,9 +637,9 @@ fun MatchAudioSyncControllerOverlay(
                                             }
                                         )
                                         SmallStepButton(
-                                            label = "+ 0.5s (Forward)",
+                                            label = "+ ${stepSecondsLabel}s (Forward)",
                                             onClick = {
-                                                pendingDeltaMs += 500L
+                                                pendingDeltaMs += stepMs
                                                 debounceJob?.cancel()
                                                 debounceJob = coroutineScope.launch {
                                                     delay(500)
@@ -774,7 +797,8 @@ fun MatchAudioSyncControllerDialog(
     liveAudioInjectorManager: com.eliteprime.app.player.LiveAudioInjectorManager? = null,
     onApply: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    studioConfig: BrandCommentaryStudioConfig = LocalBrandConfig.current.commentaryStudio
 ) {
     MatchAudioSyncControllerOverlay(
         currentSelectedUrl = currentSelectedUrl,
@@ -788,29 +812,37 @@ fun MatchAudioSyncControllerDialog(
         liveAudioInjectorManager = liveAudioInjectorManager,
         onApply = onApply,
         onClose = onClose,
-        modifier = modifier
+        modifier = modifier,
+        studioConfig = studioConfig
     )
+}
+
+private fun formatDelayStepSeconds(stepMs: Long): String {
+    val secs = stepMs / 1000f
+    return when {
+        stepMs % 1000L == 0L -> (stepMs / 1000L).toString()
+        stepMs % 100L == 0L -> String.format(java.util.Locale.US, "%.1f", secs)
+        else -> String.format(java.util.Locale.US, "%.2f", secs)
+    }
 }
 
 private fun getSourceDisplayName(source: CommentaryAudioSource): String {
     return when {
         source.isDefault -> "Original"
-        source.id == "208187" || source.id == "208189" -> "beIN 1"
-        source.id == "208190" -> "beIN 2"
-        source.id == "208191" -> "beIN 3"
-        source.id == "208192" -> "beIN 4"
-        source.id == "208193" -> "beIN 5"
-        source.id == "180321" -> "STARZ 1"
-        source.id == "180322" -> "STARZ 2"
+        source.shortLabel.isNotBlank() -> source.shortLabel.trim().take(12)
         source.name.contains("beIN", ignoreCase = true) -> {
             val num = Regex("\\d+").find(source.name)?.value ?: ""
-            if (num.isNotEmpty()) "beIN $num" else source.name.take(8)
+            if (num.isNotEmpty()) "beIN $num" else source.name.take(10)
         }
         source.name.contains("STARZ", ignoreCase = true) -> {
             val num = Regex("\\d+").find(source.name)?.value ?: ""
-            if (num.isNotEmpty()) "STARZ $num" else source.name.take(8)
+            if (num.isNotEmpty()) "STARZ $num" else source.name.take(10)
         }
-        else -> source.name.take(10)
+        source.name.contains("SSC", ignoreCase = true) -> {
+            val num = Regex("\\d+").find(source.name)?.value ?: ""
+            if (num.isNotEmpty()) "SSC $num" else source.name.take(10)
+        }
+        else -> source.name.take(12)
     }
 }
 
@@ -915,7 +947,7 @@ private fun SmallStepButton(
 @Composable
 private fun MatchAudioSyncStudioCleanPreview() {
     MatchAudioSyncControllerOverlay(
-        currentSelectedUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208189",
+        currentSelectedUrl = "",
         currentDelayMs = -2500L,
         onSourceSelected = {},
         onDelayChanged = {},
@@ -929,7 +961,7 @@ private fun MatchAudioSyncStudioCleanPreview() {
 @Composable
 private fun MatchAudioSyncStudioManualPreview() {
     MatchAudioSyncControllerOverlay(
-        currentSelectedUrl = "http://v-77.life/timeshiftaccount/timeshiftghost/208189",
+        currentSelectedUrl = "",
         currentDelayMs = -2500L,
         onSourceSelected = {},
         onDelayChanged = {},

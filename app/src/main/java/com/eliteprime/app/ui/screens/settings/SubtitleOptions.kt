@@ -49,3 +49,21 @@ fun formatDecoderModeLabel(mode: String, context: Context): String = when (mode)
     "SOFTWARE" -> context.getString(R.string.settings_decoder_software)
     else -> mode
 }
+
+fun formatLiveStreamFormatLabel(
+    mode: String,
+    panelDefault: com.eliteprime.app.domain.model.LiveStreamFormatMode,
+    context: Context
+): String {
+    val defaultShort = when (panelDefault) {
+        com.eliteprime.app.domain.model.LiveStreamFormatMode.M3U8 -> "M3U8"
+        com.eliteprime.app.domain.model.LiveStreamFormatMode.MPEG_TS -> "TS"
+        else -> "HLS"
+    }
+    return when (mode.trim().uppercase()) {
+        "HLS" -> context.getString(R.string.settings_live_format_hls)
+        "M3U8" -> context.getString(R.string.settings_live_format_m3u8)
+        "MPEG_TS", "TS" -> context.getString(R.string.settings_live_format_ts)
+        else -> context.getString(R.string.settings_live_format_auto, defaultShort)
+    }
+}

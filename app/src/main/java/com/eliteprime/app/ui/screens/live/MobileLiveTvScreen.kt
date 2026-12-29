@@ -56,8 +56,12 @@ import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.EPGProgram
 import com.eliteprime.app.data.local.entity.LiveStream
+import com.eliteprime.app.domain.model.BrandCardConfig
 import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerViewMode
+import com.eliteprime.app.ui.theme.LocalBrandConfig
+import com.eliteprime.app.ui.theme.LocalBrandPalette
+import com.eliteprime.app.ui.theme.LocalBrandShapes
 import com.eliteprime.app.ui.components.*
 import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.theme.AppColors
@@ -85,6 +89,7 @@ fun MobileLiveTvScreen(
     onNavigateToMovies: () -> Unit,
     onNavigateToSeries: () -> Unit,
     onPlayChannel: (channel: LiveStream, fromPortrait: Boolean) -> Unit,
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit = {},
     onNavigateToFavorites: () -> Unit = onNavigateToSearch,
     onNavigateToSettings: () -> Unit = onNavigateToSearch,
     viewModel: LiveViewModel = hiltViewModel()
@@ -95,6 +100,7 @@ fun MobileLiveTvScreen(
     if (isPortrait) {
         MobilePortraitLiveScreen(
             viewModel = viewModel,
+            onDynamicBrandCardClick = onDynamicBrandCardClick,
             onNavigate = { route ->
                 when (route) {
                     "home" -> onBack()
@@ -214,6 +220,48 @@ fun MobileLiveTvScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             )
+
+            val brandConfig = LocalBrandConfig.current
+    val studioConfig = brandConfig.commentaryStudio
+    val isStudioAvailable = studioConfig.isAvailableInApp()
+    val studioButtonLabel = studioConfig.resolvedButtonLabel(stringResource(R.string.player_audio_sync))
+    LaunchedEffect(isStudioAvailable) {
+        if (!isStudioAvailable) {
+            showTimeshiftWelcomeStudio = false
+            showAudioSyncDialog = false
+        }
+    }
+            val brandPalette = LocalBrandPalette.current
+            val brandShapes = LocalBrandShapes.current
+            val liveBrandCards = remember(brandConfig) { brandConfig.liveBrandCards() }
+            if (liveBrandCards.isNotEmpty()) {
+                androidx.compose.foundation.lazy.LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(liveBrandCards.size, key = { idx -> "live_chip_${liveBrandCards[idx].id}" }) { idx ->
+                        val card = liveBrandCards[idx]
+                        Surface(
+                            onClick = { onDynamicBrandCardClick(card) },
+                            shape = brandShapes.chipShape,
+                            color = brandPalette.surfaceElevated,
+                            border = BorderStroke(1.dp, brandPalette.divider)
+                        ) {
+                            Text(
+                                text = card.title,
+                                color = brandPalette.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier
@@ -540,7 +588,7 @@ fun MobileLiveTvScreen(
                                         }
                                     }
 
-                                    // Bottom action buttons: Fullscreen (Time-Shift Studio disabled)
+                                    // Bottom action buttons: Commentary Studio (panel-controlled) + Fullscreen
                                     Row(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
@@ -548,6 +596,42 @@ fun MobileLiveTvScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (isStudioAvailable) {
+                                            Surface(
+                                                onClick = {
+                                                    if (studioConfig.showWelcomeDialog) {
+                                                        showTimeshiftWelcomeStudio = true
+                                                    } else {
+                                                        showAudioSyncDialog = true
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color(0xFF131824).copy(alpha = 0.88f),
+                                                border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.55f)),
+                                                modifier = Modifier.height(34.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.GraphicEq,
+                                                        contentDescription = studioButtonLabel,
+                                                        tint = Color(0xFF00E5FF),
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = studioButtonLabel,
+                                                        color = Color.White,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
                                         IconButton(
                                             onClick = {
                                                 viewModel.confirmChannel(previewChannel!!)
@@ -1082,9 +1166,9 @@ private fun CategoryTabWithLongClick(
 @Composable
 private fun CategoryTabContent(category: Category, isActive: Boolean, isFocused: Boolean = false) {
     val contentColor = when {
-        isFocused -> Color.Black
-        isActive -> Color(0xFF00E5FF)
-        else -> Color.White.copy(alpha = 0.6f)
+        isFocused -> AppColors.Canvas
+        isActive -> AppColors.BrandStrong
+        else -> AppColors.TextSecondary
     }
     Row(
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1095,7 +1179,7 @@ private fun CategoryTabContent(category: Category, isActive: Boolean, isFocused:
                 .width(3.dp)
                 .height(18.dp)
                 .clip(CircleShape)
-                .background(if (isActive || isFocused) Color(0xFF00E5FF) else Color.Transparent)
+                .background(if (isActive || isFocused) AppColors.BrandStrong else Color.Transparent)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
@@ -1184,8 +1268,8 @@ private fun ChannelRowWithLongClick(
                         onLongPress = { onLongClick() }
                     )
                 },
-            color = if (isSelected) Color(0x2600E5FF) else Color.Transparent,
-            shape = RoundedCornerShape(12.dp)
+            color = if (isSelected) AppColors.BrandStrong.copy(alpha = 0.16f) else Color.Transparent,
+            shape = com.eliteprime.app.ui.theme.LocalBrandStyle.current.navItemShape
         ) {
             ChannelRowContent(channel, isSelected)
         }
@@ -1195,14 +1279,14 @@ private fun ChannelRowWithLongClick(
 @Composable
 private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused: Boolean = false) {
     val contentColor = when {
-        isFocused -> Color.Black
-        isActive -> Color.White
-        else -> Color.White.copy(alpha = 0.9f)
+        isFocused -> AppColors.Canvas
+        isActive -> AppColors.TextPrimary
+        else -> AppColors.TextPrimary.copy(alpha = 0.9f)
     }
     val secondaryContentColor = when {
-        isFocused -> Color.Black.copy(alpha = 0.6f)
-        isActive -> Color(0xFF00E5FF).copy(alpha = 0.8f)
-        else -> Color.White.copy(alpha = 0.4f)
+        isFocused -> AppColors.Canvas.copy(alpha = 0.6f)
+        isActive -> AppColors.BrandStrong.copy(alpha = 0.85f)
+        else -> AppColors.TextTertiary
     }
 
     Row(
@@ -1210,7 +1294,15 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, if (isActive) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
+            modifier = Modifier
+                .size(42.dp)
+                .clip(com.eliteprime.app.ui.theme.LocalBrandStyle.current.chipShape)
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(
+                    1.dp,
+                    if (isActive) AppColors.BrandStrong else AppColors.Outline,
+                    com.eliteprime.app.ui.theme.LocalBrandStyle.current.chipShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (!channel.streamIcon.isNullOrBlank()) {

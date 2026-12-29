@@ -243,13 +243,14 @@ fun MeemBottomNavigationBar(
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
+        val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(62.dp),
-            shape = RoundedCornerShape(22.dp),
+            shape = brandStyle.railShape,
             color = AppColors.CanvasElevated.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, AppColors.Outline),
+            border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline),
             shadowElevation = 10.dp
         ) {
             Row(
@@ -302,24 +303,25 @@ private fun MeemDockTabItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(brandStyle.navItemShape)
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(13.dp))
+                .clip(brandStyle.chipShape)
                 .background(if (selected) AppColors.BrandMuted else Color.Transparent)
                 .then(
                     if (selected) {
                         Modifier.border(
-                            width = 0.85.dp,
-                            color = AppColors.Brand.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(13.dp)
+                            width = brandStyle.borderWidthDp,
+                            color = AppColors.Brand.copy(alpha = 0.55f),
+                            shape = brandStyle.chipShape
                         )
                     } else {
                         Modifier

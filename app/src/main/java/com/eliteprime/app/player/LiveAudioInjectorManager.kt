@@ -23,6 +23,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.PlayerView
 import com.eliteprime.app.R
+import com.eliteprime.app.data.config.CloudflareConfigRepository
 import com.eliteprime.app.data.model.CommentaryAudioSource
 import com.eliteprime.app.player.sync.MatchClockAutoSyncEngine
 import com.eliteprime.app.player.sync.ScoreboardCorner
@@ -68,12 +69,11 @@ sealed class AutoSyncUiState {
 class LiveAudioInjectorManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playerEngine: PlayerEngine,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val cloudflareConfigRepository: CloudflareConfigRepository
 ) {
     companion object {
         private const val TAG = "LiveAudioInjector"
-        private const val PERIODIC_SILENT_RESYNC_INTERVAL_MS = 5L * 60L * 1000L // 5 minutes
-        private const val SILENT_DRIFT_APPLY_THRESHOLD_MS = 400L
         private const val MAX_SILENT_SINGLE_JUMP_MS = 180_000L
         private const val MAX_SECONDARY_ERROR_RETRIES = 3
         private const val SILENT_SURFACE_BIND_TIMEOUT_MS = 2_500L
@@ -149,9 +149,62 @@ class LiveAudioInjectorManager @Inject constructor(
     private val syncSessionCache = SyncSessionRamCache()
     private val commentaryRamDelayProcessor = CommentaryDelayAudioProcessor(maxBufferSeconds = 300)
 
+    private val _studioConfig = MutableStateFlow(com.eliteprime.app.domain.model.BrandCommentaryStudioConfig())
+    val studioConfig: StateFlow<com.eliteprime.app.domain.model.BrandCommentaryStudioConfig> = _studioConfig.asStateFlow()
+
+    private val _isCommentaryStudioEnabled = MutableStateFlow(true)
+    val isCommentaryStudioEnabled: StateFlow<Boolean> = _isCommentaryStudioEnabled.asStateFlow()
+
     init {
-        initSources(null)
+        applyCommentaryConfig(cloudflareConfigRepository.currentConfig())
+        observeCloudflareCommentaryConfig()
         observePrimaryPlaybackForBufferSync()
+    }
+
+    private fun observeCloudflareCommentaryConfig() {
+        managerScope.launch {
+            cloudflareConfigRepository.brandConfig.collect { config ->
+                applyCommentaryConfig(config)
+            }
+        }
+    }
+
+    private fun applyCommentaryConfig(config: com.eliteprime.app.domain.model.BrandConfig) {
+        val prevConfig = _studioConfig.value
+        val nextStudio = config.commentaryStudio.sanitized()
+        _studioConfig.value = nextStudio
+        _isCommentaryStudioEnabled.value = nextStudio.enabled
+        val updatedSources = CommentaryAudioSource.fromBrandConfig(config)
+        _availableSources.value = updatedSources
+
+        // Immediately stop active commentary injection if admin disables the Studio from the panel
+        if (!nextStudio.enabled && _isInjecting.value) {
+            Log.i(TAG, "Commentary Studio disabled from Control Panel — restoring original audio")
+            resetAudioToOriginal()
+            return
+        }
+
+        val currentSelected = _selectedSource.value
+        if (!currentSelected.isDefault) {
+            val matching = updatedSources.find { it.streamUrl == currentSelected.streamUrl }
+            if (matching != null && matching != currentSelected) {
+                _selectedSource.value = matching
+            }
+        }
+
+        if (_isInjecting.value &&
+            (prevConfig.periodicResyncMinutes != nextStudio.periodicResyncMinutes ||
+                prevConfig.autoSyncEnabled != nextStudio.autoSyncEnabled)
+        ) {
+            startPeriodicSilentSyncLoop()
+        }
+    }
+
+    fun refreshCommentarySourcesFromPanel(forceRefresh: Boolean = false) {
+        cloudflareConfigRepository.triggerBackgroundRefresh(
+            forceRefresh = forceRefresh,
+            ttlMs = CloudflareConfigRepository.FOREGROUND_REFRESH_TTL_MS
+        )
     }
 
     fun initSources(primaryStreamUrl: String?) {
@@ -161,10 +214,11 @@ class LiveAudioInjectorManager @Inject constructor(
             autoSyncEngine.clearCornerHint()
         }
         currentPrimaryStreamUrl = primaryStreamUrl
-        _availableSources.value = CommentaryAudioSource.createTestSources(primaryStreamUrl)
+        applyCommentaryConfig(cloudflareConfigRepository.currentConfig())
+        refreshCommentarySourcesFromPanel(forceRefresh = false)
 
         restoreCachedSessionJob?.cancel()
-        if (!primaryStreamUrl.isNullOrBlank()) {
+        if (!primaryStreamUrl.isNullOrBlank() && _isCommentaryStudioEnabled.value) {
             maybeRestoreCachedSession(primaryStreamUrl)
         }
     }
@@ -176,6 +230,9 @@ class LiveAudioInjectorManager @Inject constructor(
     private fun maybeRestoreCachedSession(primaryStreamUrl: String) {
         val cached = syncSessionCache.get(primaryStreamUrl, SystemClock.elapsedRealtime()) ?: return
         if (cached.commentaryUrl.isBlank()) return
+        if (!_isCommentaryStudioEnabled.value) return
+        val stillConfigured = _availableSources.value.any { !it.isDefault && it.streamUrl == cached.commentaryUrl }
+        if (!stillConfigured) return
 
         autoSyncEngine.setCornerHint(cached.primaryCorner)
         Log.i(
@@ -892,6 +949,7 @@ class LiveAudioInjectorManager @Inject constructor(
      * Toggles on-demand ML Kit match-clock Auto Sync.
      */
     fun toggleAutoSync() {
+        if (!_studioConfig.value.enabled || !_studioConfig.value.autoSyncEnabled) return
         if (autoSyncJob?.isActive == true) {
             cancelAutoSync()
             return
@@ -900,6 +958,7 @@ class LiveAudioInjectorManager @Inject constructor(
     }
 
     fun startAutoSync() {
+        if (!_studioConfig.value.enabled || !_studioConfig.value.autoSyncEnabled) return
         if (!_isInjecting.value || secondaryExoPlayer == null || boundPreviewView == null) {
             showTransientAutoSyncState(
                 AutoSyncUiState.Error(context.getString(R.string.auto_sync_select_channel_first))
@@ -1031,22 +1090,32 @@ class LiveAudioInjectorManager @Inject constructor(
     }
 
     /**
-     * Runs a periodic silent clock check every 5 minutes while commentary injection is active
-     * so long matches stay locked without manual intervention or UI banners.
+     * Runs a periodic silent clock check according to the Control Panel interval while
+     * commentary injection is active so long matches stay locked without manual intervention.
      */
     private fun startPeriodicSilentSyncLoop() {
         periodicSilentSyncJob?.cancel()
+        val config = _studioConfig.value
+        val intervalMinutes = config.periodicResyncMinutes
+        if (!config.enabled || !config.autoSyncEnabled || intervalMinutes <= 0) {
+            return
+        }
+        val intervalMs = intervalMinutes.toLong() * 60_000L
         periodicSilentSyncJob = managerScope.launch {
             while (isActive && _isInjecting.value) {
-                delay(PERIODIC_SILENT_RESYNC_INTERVAL_MS)
+                delay(intervalMs)
                 if (!isActive || !_isInjecting.value) break
-                runSilentAutoSync(reason = "periodic-5m")
+                val liveCfg = _studioConfig.value
+                if (!liveCfg.enabled || !liveCfg.autoSyncEnabled || liveCfg.periodicResyncMinutes <= 0) break
+                runSilentAutoSync(reason = "periodic-${liveCfg.periodicResyncMinutes}m")
             }
         }
     }
 
     private fun scheduleSilentResync(delayMs: Long, reason: String) {
         if (!_isInjecting.value) return
+        val cfg = _studioConfig.value
+        if (!cfg.enabled || !cfg.autoSyncEnabled) return
         postBufferResyncJob?.cancel()
         postBufferResyncJob = managerScope.launch {
             delay(delayMs)
@@ -1062,6 +1131,8 @@ class LiveAudioInjectorManager @Inject constructor(
      */
     private fun runSilentAutoSync(reason: String) {
         if (!_isInjecting.value || secondaryExoPlayer == null) return
+        val cfg = _studioConfig.value
+        if (!cfg.enabled || !cfg.autoSyncEnabled) return
         if (autoSyncJob?.isActive == true || silentSyncRunJob?.isActive == true) return
         if (hasActiveHold() || pausedSecondaryForPrimaryBuffer) return
         if (playerEngine.playbackState.value != PlaybackState.READY || !playerEngine.isPlaying.value) return
@@ -1112,10 +1183,11 @@ class LiveAudioInjectorManager @Inject constructor(
                     return@launch
                 }
 
+                val driftThresholdMs = _studioConfig.value.driftThresholdMs.toLong()
                 when (result) {
                     is SyncCalculationResult.Success -> {
                         val effectiveDeltaMs = result.deltaMs + commentaryRamDelayProcessor.getDelayMs()
-                        if (abs(effectiveDeltaMs) in SILENT_DRIFT_APPLY_THRESHOLD_MS..MAX_SILENT_SINGLE_JUMP_MS) {
+                        if (abs(effectiveDeltaMs) in driftThresholdMs..MAX_SILENT_SINGLE_JUMP_MS) {
                             Log.i(
                                 TAG,
                                 "Silent AutoSync ($reason): correcting drift by ${effectiveDeltaMs}ms " +

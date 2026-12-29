@@ -3,14 +3,12 @@ package com.eliteprime.app.ui.tv.core
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -26,7 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.theme.LocalBrandPalette
+import com.eliteprime.app.ui.theme.LocalBrandShapes
 
 @Composable
 fun NeonPrimaryTvButton(
@@ -36,6 +35,8 @@ fun NeonPrimaryTvButton(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null
 ) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
@@ -45,26 +46,28 @@ fun NeonPrimaryTvButton(
         label = "primaryPillScale"
     )
 
-    val shape = RoundedCornerShape(20.dp)
+    val shape = shapes.buttonShape
     val finalModifier = modifier
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .clip(shape)
-        .background(if (isFocused) AppColors.Focus else AppColors.Brand)
-        .border(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) AppColors.Brand else AppColors.BrandStrong,
-            shape = shape
-        )
         .clickable(
             interactionSource = interactionSource,
             indication = null,
             onClick = onClick
         )
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clip(shape)
+        .background(if (isFocused) palette.textPrimary else palette.primary)
+        .border(
+            width = if (isFocused) 2.dp else 1.dp,
+            color = if (isFocused) palette.primary else palette.primary.copy(alpha = 0.85f),
+            shape = shape
+        )
         .padding(horizontal = 20.dp, vertical = 10.dp)
+
+    val contentColor = if (isFocused) palette.onTextPrimary else palette.onPrimary
 
     Box(modifier = finalModifier, contentAlignment = Alignment.Center) {
         Row(
@@ -75,13 +78,13 @@ fun NeonPrimaryTvButton(
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    tint = AppColors.Canvas,
+                    tint = contentColor,
                     modifier = Modifier.size(18.dp)
                 )
             }
             Text(
                 text = text,
-                color = AppColors.Canvas,
+                color = contentColor,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -99,6 +102,8 @@ fun NeonSecondaryTvButton(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null
 ) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
@@ -108,24 +113,24 @@ fun NeonSecondaryTvButton(
         label = "secondaryPillScale"
     )
 
-    val shape = RoundedCornerShape(20.dp)
+    val shape = shapes.buttonShape
     val finalModifier = modifier
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick
+        )
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
         }
         .clip(shape)
-        .background(if (isFocused) AppColors.SurfaceEmphasis else AppColors.Surface)
+        .background(if (isFocused) palette.surfaceElevated else palette.surface)
         .border(
             width = if (isFocused) 1.8.dp else 1.dp,
-            color = if (isFocused) AppColors.Brand else AppColors.Outline,
+            color = if (isFocused) palette.primary else palette.divider,
             shape = shape
-        )
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = onClick
         )
         .padding(horizontal = 18.dp, vertical = 10.dp)
 
@@ -138,13 +143,13 @@ fun NeonSecondaryTvButton(
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    tint = if (isFocused) AppColors.Brand else AppColors.TextPrimary,
+                    tint = if (isFocused) palette.primary else palette.textPrimary,
                     modifier = Modifier.size(17.dp)
                 )
             }
             Text(
                 text = text,
-                color = if (isFocused) AppColors.TextPrimary else AppColors.TextSecondary,
+                color = if (isFocused) palette.textPrimary else palette.textSecondary,
                 fontSize = 13.sp,
                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
@@ -155,7 +160,7 @@ fun NeonSecondaryTvButton(
 }
 
 /**
- * Unified TV filter / action pill chip with 16dp corner radius and crisp focus ring.
+ * Unified TV filter / action pill chip adapting to Cloudflare button shape & active theme palette.
  */
 @Composable
 fun MeemTvPillChip(
@@ -167,6 +172,8 @@ fun MeemTvPillChip(
     badge: String? = null,
     focusRequester: FocusRequester? = null
 ) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
@@ -176,10 +183,15 @@ fun MeemTvPillChip(
         label = "tvChipScale"
     )
 
-    val shape = RoundedCornerShape(16.dp)
+    val shape = shapes.chipShape
     Box(
         modifier = modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -187,24 +199,19 @@ fun MeemTvPillChip(
             .clip(shape)
             .background(
                 when {
-                    isFocused -> AppColors.Brand
-                    selected -> AppColors.BrandMuted
-                    else -> AppColors.Surface
+                    isFocused -> palette.textPrimary
+                    selected -> Color.White.copy(alpha = 0.14f)
+                    else -> Color.White.copy(alpha = 0.05f)
                 }
             )
             .border(
-                width = if (isFocused || selected) 1.5.dp else 1.dp,
+                width = if (isFocused) 1.5.dp else 1.dp,
                 color = when {
-                    isFocused -> AppColors.Focus
-                    selected -> AppColors.Brand.copy(alpha = 0.65f)
-                    else -> AppColors.Outline
+                    isFocused -> palette.textPrimary
+                    selected -> palette.primary.copy(alpha = 0.80f)
+                    else -> Color.White.copy(alpha = 0.10f)
                 },
                 shape = shape
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
             )
             .padding(horizontal = 16.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
@@ -218,9 +225,9 @@ fun MeemTvPillChip(
                     imageVector = icon,
                     contentDescription = null,
                     tint = when {
-                        isFocused -> AppColors.Canvas
-                        selected -> AppColors.Brand
-                        else -> AppColors.TextSecondary
+                        isFocused -> palette.onTextPrimary
+                        selected -> palette.primary
+                        else -> palette.textSecondary
                     },
                     modifier = Modifier.size(16.dp)
                 )
@@ -228,9 +235,9 @@ fun MeemTvPillChip(
             Text(
                 text = label,
                 color = when {
-                    isFocused -> AppColors.Canvas
-                    selected -> AppColors.TextPrimary
-                    else -> AppColors.TextSecondary
+                    isFocused -> palette.onTextPrimary
+                    selected -> palette.textPrimary
+                    else -> palette.textSecondary
                 },
                 fontSize = 13.sp,
                 fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
@@ -238,22 +245,16 @@ fun MeemTvPillChip(
                 overflow = TextOverflow.Ellipsis
             )
             if (!badge.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isFocused) AppColors.Canvas.copy(alpha = 0.18f)
-                            else AppColors.CanvasElevated
-                        )
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = badge,
-                        color = if (isFocused) AppColors.Canvas else AppColors.Brand,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = badge,
+                    color = when {
+                        isFocused -> palette.onTextPrimary.copy(alpha = 0.70f)
+                        selected -> palette.secondary
+                        else -> palette.textSecondary.copy(alpha = 0.72f)
+                    },
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

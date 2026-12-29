@@ -4,6 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.personalization.TastePersonalizationRepository
+import com.eliteprime.app.data.repository.SimilarTitlesRepository
+import com.eliteprime.app.data.repository.TmdbLogoRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.DownloadContentType
 import com.eliteprime.app.domain.model.DownloadRequest
@@ -12,7 +15,6 @@ import com.eliteprime.app.domain.repository.DownloadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
-import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -22,7 +24,10 @@ import javax.inject.Inject
 class MovieDetailViewModel @Inject constructor(
     private val boxStore: BoxStore,
     private val xtreamRepository: XtreamRepository,
+    private val similarTitlesRepository: SimilarTitlesRepository,
+    private val tmdbLogoRepository: TmdbLogoRepository,
     private val downloadManager: DownloadManager,
+    private val tastePersonalizationRepository: TastePersonalizationRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -35,18 +40,35 @@ class MovieDetailViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val relatedMovies = movie.flatMapLatest { m ->
-        if (m == null) flowOf(emptyList())
-        else {
-            // Find other movies in the same category
-            movieBox.query()
-                .equal(Movie_.remoteCategoryId, m.remoteCategoryId ?: "", StringOrder.CASE_INSENSITIVE)
-                .notEqual(Movie_.id, m.id)
-                .build()
-                .flow()
-                .map { it.take(12) }
+    val tmdbLogoUrl: StateFlow<String?> = movie
+        .distinctUntilChangedBy { m -> m?.let { "${it.id}|${it.tmdbId}" } }
+        .mapLatest { m ->
+            if (m == null) null
+            else try {
+                tmdbLogoRepository.resolveLogoForMedia(
+                    streamId = m.id,
+                    rawTitle = m.name,
+                    isSeries = false,
+                    knownTmdbId = m.tmdbId.takeIf { it > 0L }?.toInt()
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val relatedMovies = movie
+        .distinctUntilChangedBy { m ->
+            m?.let { "${it.id}|${it.tmdbId}|${it.genre.orEmpty()}|${it.remoteCategoryId.orEmpty()}" }
+        }
+        .flatMapLatest { m ->
+            if (m == null) flowOf(emptyList())
+            else similarTitlesRepository.observeSimilarMovies(m)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         loadDetails()
@@ -72,6 +94,14 @@ class MovieDetailViewModel @Inject constructor(
             val current = movie.value ?: return@launch
             current.isFavorite = !current.isFavorite
             movieBox.put(current)
+            tastePersonalizationRepository.recordFavoriteSignalAsync(
+                streamId = current.id,
+                contentType = "movie",
+                title = current.name,
+                categoryName = current.category.target?.categoryName.orEmpty(),
+                rawGenre = current.genre.orEmpty(),
+                isFavorite = current.isFavorite
+            )
             _userMessage.emit(if (current.isFavorite) addedMsg else removedMsg)
         }
     }

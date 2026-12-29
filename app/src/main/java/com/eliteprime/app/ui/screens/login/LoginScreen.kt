@@ -1,13 +1,16 @@
 package com.eliteprime.app.ui.screens.login
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -15,23 +18,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import android.content.res.Configuration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,23 +42,24 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
+import coil3.compose.AsyncImage
+import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.R
 import com.eliteprime.app.pairing.ProviderQrPairingState
-import com.google.firebase.crashlytics.FirebaseCrashlytics
-import android.app.Activity
-import android.content.pm.ActivityInfo
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
-import com.eliteprime.app.ui.components.AppBackground
+import com.eliteprime.app.pairing.ProviderQrPairingStatus
 import com.eliteprime.app.ui.components.MeemLogo
+import com.eliteprime.app.ui.screens.settings.SettingsCapsuleToggle
+import com.eliteprime.app.ui.screens.settings.SettingsGroupCard
+import com.eliteprime.app.ui.screens.settings.SettingsGroupRow
+import com.eliteprime.app.ui.screens.settings.SettingsPalette
+import com.eliteprime.app.ui.screens.settings.SettingsPillBadge
 import com.eliteprime.app.ui.theme.LocalControlPlaneConfig
 import com.eliteprime.app.util.isTelevisionDevice
-import kotlinx.coroutines.delay
-
-private val MeemAccent = Color(0xFF00D2C4)
+import com.google.firebase.crashlytics.FirebaseCrashlytics
+import java.util.Locale
 
 @Composable
 fun LoginScreen(
@@ -85,7 +88,7 @@ fun LoginScreen(
         }
         onDispose { }
     }
-    
+
     LaunchedEffect(state) {
         if (state is LoginState.Success) {
             FirebaseCrashlytics.getInstance().log("Login success - navigating to home/hub")
@@ -102,80 +105,89 @@ fun LoginScreen(
     val controlConfig = LocalControlPlaneConfig.current
     val loginBannerUrl = controlConfig.resolvedLoginBannerUrl()
 
-    AppBackground {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (loginBannerUrl != null) {
-                AsyncImage(
-                    model = loginBannerUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(0.24f)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF0A1628).copy(alpha = 0.55f),
-                                    Color(0xFF0A1628).copy(alpha = 0.88f)
-                                )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SettingsPalette.CanvasBg)
+    ) {
+        // Subtle ambient top teal glow
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(340.dp)
+                .background(
+                    remember {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                SettingsPalette.Accent.copy(alpha = 0.14f),
+                                Color.Transparent
                             )
                         )
+                    }
                 )
-            }
-            Scaffold(
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0)
-            ) { paddingValues ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                if (isTv) {
-                    TvLoginLayout(
-                        state = state,
-                        syncProgress = syncProgress,
-                        pairingState = pairingState,
-                        user = user,
-                        onUserChange = { user = it },
-                        pass = pass,
-                        onPassChange = { pass = it },
-                        passwordVisible = passwordVisible,
-                        onTogglePasswordVisible = { passwordVisible = !passwordVisible },
-                        isSecureEnabled = isSecureEnabled,
-                        isByeDpiAvailable = isByeDpiAvailable,
-                        onSecureToggle = { viewModel.setSecureConnectionEnabled(it) },
-                        onSubmit = { viewModel.login(user, pass) }
+        )
+
+        if (loginBannerUrl != null) {
+            AsyncImage(
+                model = loginBannerUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(0.16f)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                SettingsPalette.CanvasBg.copy(alpha = 0.65f),
+                                SettingsPalette.CanvasBg.copy(alpha = 0.94f)
+                            )
+                        )
                     )
-                } else {
-                    MobileLoginLayout(
-                        state = state,
-                        syncProgress = syncProgress,
-                        user = user,
-                        onUserChange = { user = it },
-                        pass = pass,
-                        onPassChange = { pass = it },
-                        passwordVisible = passwordVisible,
-                        onTogglePasswordVisible = { passwordVisible = !passwordVisible },
-                        isSecureEnabled = isSecureEnabled,
-                        isByeDpiAvailable = isByeDpiAvailable,
-                        onSecureToggle = { viewModel.setSecureConnectionEnabled(it) },
-                        onSubmit = { viewModel.login(user, pass) }
-                    )
-                }
-            }
+            )
         }
+
+        if (isTv) {
+            TvFallbackLoginLayout(
+                state = state,
+                syncProgress = syncProgress,
+                pairingState = pairingState,
+                user = user,
+                onUserChange = { user = it },
+                pass = pass,
+                onPassChange = { pass = it },
+                passwordVisible = passwordVisible,
+                onTogglePasswordVisible = { passwordVisible = !passwordVisible },
+                isSecureEnabled = isSecureEnabled,
+                isByeDpiAvailable = isByeDpiAvailable,
+                onSecureToggle = { viewModel.setSecureConnectionEnabled(it) },
+                onSubmit = { viewModel.login(user, pass) }
+            )
+        } else {
+            MobileEditorialLoginLayout(
+                state = state,
+                syncProgress = syncProgress,
+                user = user,
+                onUserChange = { user = it },
+                pass = pass,
+                onPassChange = { pass = it },
+                passwordVisible = passwordVisible,
+                onTogglePasswordVisible = { passwordVisible = !passwordVisible },
+                isSecureEnabled = isSecureEnabled,
+                isByeDpiAvailable = isByeDpiAvailable,
+                onSecureToggle = { viewModel.setSecureConnectionEnabled(it) },
+                onSubmit = { viewModel.login(user, pass) }
+            )
         }
     }
 }
 
 @Composable
-private fun TvLoginLayout(
+private fun TvFallbackLoginLayout(
     state: LoginState,
     syncProgress: SyncProgress,
     pairingState: ProviderQrPairingState,
@@ -190,181 +202,212 @@ private fun TvLoginLayout(
     onSecureToggle: (Boolean) -> Unit,
     onSubmit: () -> Unit
 ) {
-    val isArabicLocale = (AppCompatDelegate.getApplicationLocales()[0]?.language ?: Locale.getDefault().language).equals("ar", ignoreCase = true)
+    val isArabicLocale = (AppCompatDelegate.getApplicationLocales()[0]?.language ?: Locale.getDefault().language)
+        .equals("ar", ignoreCase = true)
+
     CompositionLocalProvider(LocalLayoutDirection provides if (isArabicLocale) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        Surface(
-            modifier = Modifier.widthIn(max = 940.dp),
-            color = Color.Black.copy(alpha = 0.65f),
-            shape = RoundedCornerShape(28.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
-        ) {
-            Row(
-                modifier = Modifier.padding(48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(64.dp)
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Left Form Stage
+            Box(
+                modifier = Modifier
+                    .weight(0.56f)
+                    .fillMaxHeight()
+                    .padding(horizontal = 48.dp, vertical = 32.dp),
+                contentAlignment = Alignment.Center
             ) {
-                // Manual Login Form
-                Box(modifier = Modifier.weight(1.1f)) {
-                    if (state is LoginState.Loading) {
-                        SyncProgressView(syncProgress)
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                MeemLogo(textSize = 24.sp)
-                                
-                                Text(
-                                    text = stringResource(R.string.login_title),
-                                    color = MeemAccent,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 18.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        
+                if (state is LoginState.Loading) {
+                    EditorialSyncProgressView(
+                        progress = syncProgress,
+                        modifier = Modifier.widthIn(max = 460.dp)
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.widthIn(max = 440.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        MeemLogo(textSize = 24.sp)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = stringResource(R.string.login_title),
+                                color = SettingsPalette.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 26.sp
+                            )
+                            Text(
+                                text = stringResource(R.string.login_subtitle),
+                                color = SettingsPalette.TextSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
+
                         OutlinedTextField(
                             value = user,
                             onValueChange = onUserChange,
                             label = { Text(stringResource(R.string.login_username)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Person, null, tint = SettingsPalette.TextMuted, modifier = Modifier.size(19.dp))
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            colors = loginFieldColors()
+                            shape = RoundedCornerShape(14.dp),
+                            colors = editorialLoginFieldColors()
                         )
-                        
+
                         OutlinedTextField(
                             value = pass,
                             onValueChange = onPassChange,
                             label = { Text(stringResource(R.string.login_password)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            colors = loginFieldColors()
-                        )
-                        
-                        Button(
-                            onClick = onSubmit,
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MeemAccent)
-                        ) {
-                            Text(stringResource(R.string.login_btn), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-
-                        // Subscription info banner
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MeemAccent.copy(alpha = 0.08f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MeemAccent.copy(alpha = 0.28f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(MeemAccent.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                            leadingIcon = {
+                                Icon(Icons.Default.Lock, null, tint = SettingsPalette.TextMuted, modifier = Modifier.size(19.dp))
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = onTogglePasswordVisible) {
                                     Icon(
-                                        imageVector = Icons.Default.ShoppingCart,
+                                        if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                         contentDescription = null,
-                                        tint = MeemAccent,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = SettingsPalette.TextMuted
                                     )
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.login_no_subscription),
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            colors = editorialLoginFieldColors()
+                        )
+
+                        Button(
+                            onClick = onSubmit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SettingsPalette.Accent,
+                                contentColor = SettingsPalette.InkOnAccent
+                            )
+                        ) {
+                            Text(stringResource(R.string.login_btn), fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                        }
+
+                        SettingsGroupCard(cornerRadius = 16.dp) {
+                            SettingsGroupRow(
+                                title = stringResource(R.string.login_vpn_title),
+                                subtitle = when {
+                                    !isByeDpiAvailable -> stringResource(R.string.login_vpn_unavailable)
+                                    isSecureEnabled -> stringResource(R.string.login_vpn_enabled)
+                                    else -> stringResource(R.string.login_vpn_disabled)
+                                },
+                                icon = if (isSecureEnabled && isByeDpiAvailable) Icons.Default.Shield else Icons.Default.ShieldMoon,
+                                enabled = isByeDpiAvailable,
+                                isTv = false,
+                                onClick = { if (isByeDpiAvailable) onSecureToggle(!isSecureEnabled) },
+                                trailing = {
+                                    SettingsCapsuleToggle(
+                                        checked = isSecureEnabled && isByeDpiAvailable,
+                                        enabled = isByeDpiAvailable
                                     )
-                                    Text(
-                                        text = stringResource(R.string.login_get_subscription),
-                                        color = Color.White.copy(alpha = 0.7f),
-                                        fontSize = 11.sp
+                                }
+                            )
+                        }
+
+                        if (state is LoginState.Error) {
+                            EditorialErrorBanner(state.message)
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(SettingsPalette.Hairline)
+            )
+
+            // Right Obsidian QR Stage
+            Box(
+                modifier = Modifier
+                    .weight(0.44f)
+                    .fillMaxHeight()
+                    .background(SettingsPalette.RailBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    val isReceiving = pairingState.status == ProviderQrPairingStatus.RECEIVING
+                    SettingsPillBadge(
+                        text = if (isReceiving) "Receiving from phone…" else stringResource(R.string.login_qr_title),
+                        textColor = if (isReceiving) SettingsPalette.AccentBright else SettingsPalette.Success,
+                        containerColor = if (isReceiving) SettingsPalette.AccentSoft else SettingsPalette.SuccessSoft,
+                        dotColor = if (isReceiving) SettingsPalette.AccentBright else SettingsPalette.Success
+                    )
+
+                    Spacer(Modifier.height(20.dp))
+
+                    pairingState.qrBitmap?.let { bitmap ->
+                        Box(
+                            modifier = Modifier
+                                .size(204.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(SettingsPalette.GroupBg)
+                                .border(1.dp, SettingsPalette.AccentBorder, RoundedCornerShape(24.dp))
+                                .padding(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color.White,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Box(modifier = Modifier.padding(10.dp)) {
+                                    Image(
+                                        bitmap = bitmap.asImageBitmap(),
+                                        contentDescription = "QR Code",
+                                        modifier = Modifier.fillMaxSize()
                                     )
                                 }
                             }
                         }
 
-                        if (state is LoginState.Error) {
-                            ErrorBanner(state.message)
-                        }
-                    }
-                }
-            }
+                        Spacer(Modifier.height(18.dp))
 
-            // Separator
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(260.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = 0.1f), Color.Transparent)
+                        Text(
+                            text = stringResource(R.string.login_qr_msg),
+                            color = SettingsPalette.TextSecondary,
+                            textAlign = TextAlign.Center,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.widthIn(max = 260.dp)
                         )
-                    )
-            )
 
-            // RIGHT SIDE: QR Code
-            Column(
-                modifier = Modifier.weight(0.9f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                pairingState.qrBitmap?.let { bitmap ->
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.White,
-                        modifier = Modifier.size(200.dp)
-                    ) {
-                        Box(modifier = Modifier.padding(14.dp)) {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "QR Code",
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        Spacer(Modifier.height(12.dp))
+
+                        Text(
+                            text = stringResource(R.string.login_qr_footer),
+                            color = SettingsPalette.Accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } ?: run {
+                        CircularProgressIndicator(color = SettingsPalette.Accent)
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = stringResource(R.string.login_qr_generating),
+                            color = SettingsPalette.TextMuted,
+                            fontSize = 12.sp
+                        )
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Text(
-                        text = stringResource(R.string.login_qr_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = stringResource(R.string.login_qr_msg),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.5f),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.login_qr_footer),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MeemAccent.copy(alpha = 0.8f),
-                        fontWeight = FontWeight.Bold
-                    )
-                } ?: run {
-                    CircularProgressIndicator(color = MeemAccent)
-                    Text(stringResource(R.string.login_qr_generating), color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(top = 16.dp))
                 }
             }
         }
     }
-    }
 }
 
 @Composable
-private fun MobileLoginLayout(
+private fun MobileEditorialLoginLayout(
     state: LoginState,
     syncProgress: SyncProgress,
     user: String,
@@ -382,414 +425,371 @@ private fun MobileLoginLayout(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    val isArabicLocale = (AppCompatDelegate.getApplicationLocales()[0]?.language ?: Locale.getDefault().language).equals("ar", ignoreCase = true)
+    val isArabicLocale = (AppCompatDelegate.getApplicationLocales()[0]?.language ?: Locale.getDefault().language)
+        .equals("ar", ignoreCase = true)
+
     CompositionLocalProvider(LocalLayoutDirection provides if (isArabicLocale) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (isLandscape) 32.dp else 20.dp, vertical = 16.dp),
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = if (isLandscape) 32.dp else 20.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .widthIn(max = if (isLandscape) 580.dp else 420.dp)
+                    .widthIn(max = if (isLandscape) 520.dp else 420.dp)
                     .verticalScroll(scrollState)
                     .imePadding()
+                    .padding(vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                Spacer(modifier = Modifier.height(12.dp))
-
-                MeemLogo(textSize = 28.sp)
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Surface(
+                // Top Brand Bar (directly on dark editorial canvas)
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    color = Color.Black.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    MeemLogo(textSize = 24.sp)
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        color = SettingsPalette.TextMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                if (state is LoginState.Loading) {
+                    SettingsGroupCard(cornerRadius = 22.dp) {
+                        Box(modifier = Modifier.padding(22.dp)) {
+                            EditorialSyncProgressView(progress = syncProgress)
+                        }
+                    }
+                } else {
+                    // Editorial Headline & Subtitle
                     Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (state is LoginState.Loading) {
-                            SyncProgressView(syncProgress)
-                        } else {
-                            // 1. Header: Centered Sign In
-                            Column(
+                        Text(
+                            text = stringResource(R.string.login_title),
+                            color = SettingsPalette.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp,
+                            letterSpacing = (-0.4).sp
+                        )
+                        Text(
+                            text = stringResource(R.string.login_subtitle),
+                            color = SettingsPalette.TextSecondary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp
+                        )
+                    }
+
+                    // Primary Credentials Card
+                    SettingsGroupCard(cornerRadius = 22.dp) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = user,
+                                onValueChange = onUserChange,
+                                label = { Text(stringResource(R.string.login_username), fontSize = 13.sp) },
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.login_title),
-                                    color = MeemAccent,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 19.sp,
-                                    letterSpacing = 0.5.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = stringResource(R.string.login_subtitle),
-                                    color = Color.White.copy(alpha = 0.6f),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = SettingsPalette.Accent,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                },
+                                textStyle = LocalTextStyle.current.copy(
+                                    fontSize = 15.sp,
+                                    textAlign = TextAlign.Start,
+                                    textDirection = TextDirection.Content
+                                ),
+                                colors = editorialLoginFieldColors()
+                            )
 
-                            // 2. Input Fields: RTL text & labels
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                OutlinedTextField(
-                                    value = user,
-                                    onValueChange = onUserChange,
-                                    label = { Text(stringResource(R.string.login_username), fontSize = 13.sp) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    leadingIcon = {
+                            OutlinedTextField(
+                                value = pass,
+                                onValueChange = onPassChange,
+                                label = { Text(stringResource(R.string.login_password), fontSize = 13.sp) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = SettingsPalette.Accent,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = onTogglePasswordVisible) {
                                         Icon(
-                                            imageVector = Icons.Default.Person,
+                                            imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                             contentDescription = null,
-                                            tint = MeemAccent.copy(alpha = 0.8f),
+                                            tint = SettingsPalette.TextMuted,
                                             modifier = Modifier.size(20.dp)
                                         )
-                                    },
-                                    textStyle = LocalTextStyle.current.copy(
-                                        textAlign = TextAlign.Start,
-                                        textDirection = TextDirection.Content
-                                    ),
-                                    colors = loginFieldColors()
-                                )
+                                    }
+                                },
+                                textStyle = LocalTextStyle.current.copy(
+                                    fontSize = 15.sp,
+                                    textAlign = TextAlign.Start,
+                                    textDirection = TextDirection.Content
+                                ),
+                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                colors = editorialLoginFieldColors()
+                            )
 
-                                OutlinedTextField(
-                                    value = pass,
-                                    onValueChange = onPassChange,
-                                    label = { Text(stringResource(R.string.login_password), fontSize = 13.sp) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Lock,
-                                            contentDescription = null,
-                                            tint = MeemAccent.copy(alpha = 0.8f),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        IconButton(onClick = onTogglePasswordVisible) {
-                                            Icon(
-                                                imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                                contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.45f),
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    },
-                                    textStyle = LocalTextStyle.current.copy(
-                                        textAlign = TextAlign.Start,
-                                        textDirection = TextDirection.Content
-                                    ),
-                                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                    colors = loginFieldColors()
-                                )
-                            }
+                            Spacer(Modifier.height(2.dp))
 
-                            // 3. Centered Full-Width Login Button
                             Button(
                                 onClick = onSubmit,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MeemAccent)
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SettingsPalette.Accent,
+                                    contentColor = SettingsPalette.InkOnAccent
+                                )
                             ) {
                                 Text(
                                     text = stringResource(R.string.login_btn),
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 16.sp,
-                                    letterSpacing = 0.5.sp,
-                                    color = Color.White
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.5.sp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
+                        }
+                    }
 
-                            // 4. Dedicated Redesigned VPN Toggle Card
-                            Surface(
-                                onClick = { if (isByeDpiAvailable) onSecureToggle(!isSecureEnabled) },
-                                color = if (isSecureEnabled && isByeDpiAvailable) MeemAccent.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .alpha(if (isByeDpiAvailable) 1f else 0.5f),
-                                border = BorderStroke(1.dp, if (isSecureEnabled && isByeDpiAvailable) MeemAccent else Color.White.copy(alpha = 0.10f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .background(
-                                                    if (isSecureEnabled && isByeDpiAvailable) MeemAccent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
-                                                    RoundedCornerShape(8.dp)
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isSecureEnabled && isByeDpiAvailable) Icons.Default.Shield else Icons.Default.ShieldMoon,
-                                                contentDescription = null,
-                                                tint = if (isSecureEnabled && isByeDpiAvailable) MeemAccent else Color.White.copy(alpha = 0.5f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Column {
-                                            Text(
-                                                text = stringResource(R.string.login_vpn_title),
-                                                color = Color.White,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = when {
-                                                    !isByeDpiAvailable -> stringResource(R.string.login_vpn_unavailable)
-                                                    isSecureEnabled -> stringResource(R.string.login_vpn_enabled)
-                                                    else -> stringResource(R.string.login_vpn_disabled)
-                                                },
-                                                color = if (isSecureEnabled && isByeDpiAvailable) MeemAccent else Color.White.copy(alpha = 0.5f),
-                                                fontSize = 10.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Switch(
-                                        checked = isSecureEnabled && isByeDpiAvailable,
-                                        onCheckedChange = null,
-                                        enabled = isByeDpiAvailable,
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = MeemAccent,
-                                            uncheckedThumbColor = Color.White.copy(alpha = 0.6f),
-                                            uncheckedTrackColor = Color.White.copy(alpha = 0.15f),
-                                            disabledCheckedTrackColor = MeemAccent.copy(alpha = 0.5f),
-                                            disabledUncheckedTrackColor = Color.White.copy(alpha = 0.05f)
-                                        )
-                                    )
-                                }
+                    // Error Banner
+                    if (state is LoginState.Error) {
+                        EditorialErrorBanner(state.message)
+                    }
+
+                    // Secure Connection / VPN Toggle Card (Capsule Switch)
+                    SettingsGroupCard(
+                        cornerRadius = 18.dp,
+                        borderColor = if (isSecureEnabled && isByeDpiAvailable) SettingsPalette.AccentBorder else SettingsPalette.Hairline
+                    ) {
+                        SettingsGroupRow(
+                            title = stringResource(R.string.login_vpn_title),
+                            subtitle = when {
+                                !isByeDpiAvailable -> stringResource(R.string.login_vpn_unavailable)
+                                isSecureEnabled -> stringResource(R.string.login_vpn_enabled)
+                                else -> stringResource(R.string.login_vpn_disabled)
+                            },
+                            icon = if (isSecureEnabled && isByeDpiAvailable) Icons.Default.Shield else Icons.Default.ShieldMoon,
+                            iconTint = if (isSecureEnabled && isByeDpiAvailable) SettingsPalette.Accent else SettingsPalette.TextMuted,
+                            enabled = isByeDpiAvailable,
+                            isTv = false,
+                            onClick = { if (isByeDpiAvailable) onSecureToggle(!isSecureEnabled) },
+                            trailing = {
+                                SettingsCapsuleToggle(
+                                    checked = isSecureEnabled && isByeDpiAvailable,
+                                    enabled = isByeDpiAvailable
+                                )
                             }
+                        )
+                    }
 
-                            // 5. Subscription Info Card
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = MeemAccent.copy(alpha = 0.08f),
-                                border = BorderStroke(1.dp, MeemAccent.copy(alpha = 0.28f))
+                    // Quiet Subscription Notice Card
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = SettingsPalette.RailBg.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, SettingsPalette.Hairline)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SettingsPalette.AccentSoft),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .background(MeemAccent.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.ShoppingCart,
-                                            contentDescription = null,
-                                            tint = MeemAccent,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.login_no_subscription),
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.login_get_subscription),
-                                            color = Color.White.copy(alpha = 0.7f),
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = SettingsPalette.Accent,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.login_no_subscription),
+                                    color = SettingsPalette.TextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = stringResource(R.string.login_get_subscription),
+                                    color = SettingsPalette.TextMuted,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                )
                             }
                         }
                     }
                 }
-
-                if (state is LoginState.Error) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    ErrorBanner(state.message)
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
             }
         }
     }
 }
 
 @Composable
-private fun loginFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedBorderColor = MeemAccent,
-    unfocusedBorderColor = Color.White.copy(alpha = 0.1f),
-    focusedContainerColor = Color.White.copy(alpha = 0.05f),
-    unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-    cursorColor = MeemAccent
+private fun editorialLoginFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = SettingsPalette.TextPrimary,
+    unfocusedTextColor = SettingsPalette.TextPrimary,
+    focusedBorderColor = SettingsPalette.Accent,
+    unfocusedBorderColor = SettingsPalette.Hairline,
+    focusedContainerColor = SettingsPalette.SegmentedTrack,
+    unfocusedContainerColor = SettingsPalette.SegmentedTrack,
+    focusedLabelColor = SettingsPalette.Accent,
+    unfocusedLabelColor = SettingsPalette.TextMuted,
+    cursorColor = SettingsPalette.Accent
 )
 
 @Composable
-private fun ErrorBanner(text: String) {
+private fun EditorialErrorBanner(text: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFFEF5350).copy(alpha = 0.12f),
-        shape = RoundedCornerShape(10.dp)
+        color = SettingsPalette.DangerSoft,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, SettingsPalette.Danger.copy(alpha = 0.35f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = Color(0xFFEF5350), modifier = Modifier.size(18.dp))
-            Text(text = text, color = Color(0xFFEF5350), fontSize = 13.sp, textAlign = TextAlign.Start)
+            Icon(
+                Icons.Default.ErrorOutline,
+                contentDescription = null,
+                tint = SettingsPalette.Danger,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = text,
+                color = SettingsPalette.Danger,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Start
+            )
         }
     }
 }
 
 @Composable
-private fun SyncProgressView(progress: SyncProgress) {
+private fun EditorialSyncProgressView(
+    progress: SyncProgress,
+    modifier: Modifier = Modifier
+) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.progressPercent.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
         label = "syncProgressAnimation"
     )
-
     val minutes = progress.elapsedSeconds / 60
     val seconds = progress.elapsedSeconds % 60
     val formattedTime = String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = modifier.fillMaxWidth()
     ) {
-        // 1. Central Ring with Glowing Progress & Percentage
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(112.dp)
+            modifier = Modifier.size(116.dp)
         ) {
-            // Ambient Radial Glow
             Box(
                 modifier = Modifier
                     .size(90.dp)
                     .background(
                         Brush.radialGradient(
-                            listOf(MeemAccent.copy(alpha = 0.22f), Color.Transparent)
+                            listOf(SettingsPalette.Accent.copy(alpha = 0.2f), Color.Transparent)
                         ),
                         CircleShape
                     )
             )
-
-            // Background Track
             CircularProgressIndicator(
                 progress = { 1f },
-                color = Color.White.copy(alpha = 0.08f),
+                color = SettingsPalette.GroupElevated,
                 strokeWidth = 6.dp,
                 modifier = Modifier.fillMaxSize()
             )
-
-            // Active Progress Ring
             CircularProgressIndicator(
                 progress = { animatedProgress },
-                color = MeemAccent,
+                color = SettingsPalette.Accent,
                 strokeWidth = 6.dp,
                 strokeCap = StrokeCap.Round,
                 modifier = Modifier.fillMaxSize()
             )
-
-            // Center Content: Percentage
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "${(animatedProgress * 100).toInt()}%",
-                    color = Color.White,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 22.sp,
-                    letterSpacing = 0.5.sp
+                    color = SettingsPalette.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 23.sp
                 )
                 Text(
-                    text = if (animatedProgress >= 1f) stringResource(R.string.sync_completed) else stringResource(R.string.sync_in_progress),
-                    color = MeemAccent,
-                    fontWeight = FontWeight.Bold,
+                    text = if (animatedProgress >= 1f) {
+                        stringResource(R.string.sync_completed)
+                    } else {
+                        stringResource(R.string.sync_in_progress)
+                    },
+                    color = SettingsPalette.Accent,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp
                 )
             }
         }
 
-        // 2. Status message & Elapsed Time Pill
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = progress.statusMessage.ifEmpty { stringResource(R.string.sync_processing_fallback) },
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.5.sp,
+                color = SettingsPalette.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
                 textAlign = TextAlign.Center
             )
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color.White.copy(alpha = 0.06f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccessTime,
-                        contentDescription = null,
-                        tint = MeemAccent,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.sync_elapsed_time, formattedTime),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+            SettingsPillBadge(
+                text = stringResource(R.string.sync_elapsed_time, formattedTime),
+                textColor = SettingsPalette.TextSecondary,
+                containerColor = SettingsPalette.SegmentedTrack,
+                borderColor = SettingsPalette.Hairline,
+                dotColor = SettingsPalette.Accent
+            )
         }
 
-        // 3. Stage Stepper Bar (4 Stages: Categories, Live, Movies, Series)
         val stageChevron = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
             Icons.Default.ChevronLeft
         } else {
@@ -797,59 +797,66 @@ private fun SyncProgressView(progress: SyncProgress) {
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = Color.White.copy(alpha = 0.04f),
+            color = SettingsPalette.SegmentedTrack,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.07f))
+            border = BorderStroke(1.dp, SettingsPalette.Hairline)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SyncStagePill(stringResource(R.string.sync_stage_categories), progress.stage >= SyncStage.LIVE_CHANNELS, progress.stage == SyncStage.CATEGORIES)
-                Icon(stageChevron, null, tint = Color.White.copy(alpha = 0.2f), modifier = Modifier.size(14.dp))
-                SyncStagePill(stringResource(R.string.sync_stage_live), progress.stage >= SyncStage.MOVIES, progress.stage == SyncStage.LIVE_CHANNELS)
-                Icon(stageChevron, null, tint = Color.White.copy(alpha = 0.2f), modifier = Modifier.size(14.dp))
-                SyncStagePill(stringResource(R.string.sync_stage_movies), progress.stage >= SyncStage.SERIES, progress.stage == SyncStage.MOVIES)
-                Icon(stageChevron, null, tint = Color.White.copy(alpha = 0.2f), modifier = Modifier.size(14.dp))
-                SyncStagePill(stringResource(R.string.sync_stage_series), progress.stage >= SyncStage.FINALIZING, progress.stage == SyncStage.SERIES)
+                MobileStageDotLabel(stringResource(R.string.sync_stage_categories), progress.stage >= SyncStage.LIVE_CHANNELS, progress.stage == SyncStage.CATEGORIES)
+                Icon(stageChevron, null, tint = SettingsPalette.TextMuted.copy(alpha = 0.4f), modifier = Modifier.size(13.dp))
+                MobileStageDotLabel(stringResource(R.string.sync_stage_live), progress.stage >= SyncStage.MOVIES, progress.stage == SyncStage.LIVE_CHANNELS)
+                Icon(stageChevron, null, tint = SettingsPalette.TextMuted.copy(alpha = 0.4f), modifier = Modifier.size(13.dp))
+                MobileStageDotLabel(stringResource(R.string.sync_stage_movies), progress.stage >= SyncStage.SERIES, progress.stage == SyncStage.MOVIES)
+                Icon(stageChevron, null, tint = SettingsPalette.TextMuted.copy(alpha = 0.4f), modifier = Modifier.size(13.dp))
+                MobileStageDotLabel(stringResource(R.string.sync_stage_series), progress.stage >= SyncStage.FINALIZING, progress.stage == SyncStage.SERIES)
             }
         }
 
-        // 4. Live Counters in 3 Sleek Cards
-        Row(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            color = SettingsPalette.SegmentedTrack,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, SettingsPalette.Hairline)
         ) {
-            SyncCounterCard(
-                title = stringResource(R.string.login_count_live),
-                count = progress.liveCount,
-                icon = Icons.Default.Tv,
-                isActive = progress.stage == SyncStage.LIVE_CHANNELS,
-                modifier = Modifier.weight(1f)
-            )
-            SyncCounterCard(
-                title = stringResource(R.string.login_count_movies),
-                count = progress.movieCount,
-                icon = Icons.Default.Movie,
-                isActive = progress.stage == SyncStage.MOVIES,
-                modifier = Modifier.weight(1f)
-            )
-            SyncCounterCard(
-                title = stringResource(R.string.login_count_series),
-                count = progress.seriesCount,
-                icon = Icons.Default.VideoLibrary,
-                isActive = progress.stage == SyncStage.SERIES,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MobileSyncStripCell(
+                    title = stringResource(R.string.login_count_live),
+                    count = progress.liveCount,
+                    isActive = progress.stage == SyncStage.LIVE_CHANNELS,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(modifier = Modifier.width(1.dp).height(26.dp).background(SettingsPalette.HairlineDivider))
+                MobileSyncStripCell(
+                    title = stringResource(R.string.login_count_movies),
+                    count = progress.movieCount,
+                    isActive = progress.stage == SyncStage.MOVIES,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(modifier = Modifier.width(1.dp).height(26.dp).background(SettingsPalette.HairlineDivider))
+                MobileSyncStripCell(
+                    title = stringResource(R.string.login_count_series),
+                    count = progress.seriesCount,
+                    isActive = progress.stage == SyncStage.SERIES,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SyncStagePill(
+private fun MobileStageDotLabel(
     label: String,
     isDone: Boolean,
     isActive: Boolean
@@ -860,25 +867,25 @@ private fun SyncStagePill(
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.dp)
+                .clip(CircleShape)
                 .background(
                     when {
-                        isDone -> Color(0xFF4CAF50)
-                        isActive -> MeemAccent
-                        else -> Color.White.copy(alpha = 0.2f)
-                    },
-                    CircleShape
+                        isDone -> SettingsPalette.Success
+                        isActive -> SettingsPalette.Accent
+                        else -> SettingsPalette.TextMuted.copy(alpha = 0.35f)
+                    }
                 )
         )
         Text(
             text = label,
             color = when {
-                isDone -> Color.White.copy(alpha = 0.9f)
-                isActive -> MeemAccent
-                else -> Color.White.copy(alpha = 0.4f)
+                isDone -> SettingsPalette.TextPrimary
+                isActive -> SettingsPalette.Accent
+                else -> SettingsPalette.TextMuted
             },
             fontSize = 10.sp,
-            fontWeight = if (isActive) FontWeight.Black else FontWeight.SemiBold,
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -886,47 +893,30 @@ private fun SyncStagePill(
 }
 
 @Composable
-private fun SyncCounterCard(
+private fun MobileSyncStripCell(
     title: String,
     count: Int,
-    icon: ImageVector,
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        color = if (isActive) MeemAccent.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(
-            1.dp,
-            if (isActive) MeemAccent.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f)
-        )
+    Column(
+        modifier = modifier.padding(horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isActive) MeemAccent else Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = String.format(Locale.getDefault(), "%,d", count),
-                color = Color.White,
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp
-            )
-            Text(
-                text = title,
-                color = if (isActive) MeemAccent else Color.White.copy(alpha = 0.5f),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = String.format(Locale.getDefault(), "%,d", count),
+            color = if (isActive) SettingsPalette.AccentBright else SettingsPalette.TextPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp
+        )
+        Text(
+            text = title,
+            color = if (isActive) SettingsPalette.Accent else SettingsPalette.TextMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

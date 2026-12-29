@@ -61,6 +61,7 @@ interface PlayerEngine {
     val renderSurfaceType: StateFlow<PlayerRenderSurfaceType>
     val prepareStatus: StateFlow<StreamInfo?>
 
+    fun warmUpPlayer() {}
     fun prepare(streamInfo: StreamInfo)
     fun play()
     fun pause()
@@ -134,6 +135,7 @@ sealed class PlayerError(val message: String) {
     class NetworkError(message: String) : PlayerError(message)
     class SourceError(message: String) : PlayerError(message)
     class DecoderError(message: String) : PlayerError(message)
+    class ProviderLimitError(message: String) : PlayerError(message)
     class UnknownError(message: String) : PlayerError(message)
 
     companion object {
@@ -144,6 +146,8 @@ sealed class PlayerError(val message: String) {
             val msg = when {
                 chain.any { it.message?.contains("None of the available extractors", ignoreCase = true) == true } ->
                     "Server returned an empty or unsupported media stream."
+                category == PlaybackErrorCategory.PROVIDER_LIMIT ->
+                    "Account in use on another device (max connections reached)."
                 category == PlaybackErrorCategory.NETWORK -> buildNetworkErrorMessage(chain)
                 category == PlaybackErrorCategory.HTTP_AUTH -> "Access denied (HTTP 401/403)."
                 category == PlaybackErrorCategory.HTTP_SERVER -> "Server error."
@@ -152,6 +156,7 @@ sealed class PlayerError(val message: String) {
                 else -> e.message ?: "Unknown playback error"
             }
             return when (category) {
+                PlaybackErrorCategory.PROVIDER_LIMIT -> ProviderLimitError(msg)
                 PlaybackErrorCategory.NETWORK,
                 PlaybackErrorCategory.HTTP_SERVER,
                 PlaybackErrorCategory.HTTP_AUTH -> NetworkError(msg)

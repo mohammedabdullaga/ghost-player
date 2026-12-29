@@ -56,10 +56,10 @@ import com.eliteprime.app.ui.screens.movies.MovieViewModel
 import com.eliteprime.app.ui.tv.core.TvSurfaceCard
 
 private object CategoryDetailTheme {
-    val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark
-    val PrimaryTeal = Color(0xFF00D2C4)         // Primary Teal Focus
-    val TextWhite = Color(0xFFFFFFFF)           // High Contrast White
-    val TextMuted = Color(0xFFA0A5B5)           // Muted Gray
+    val Background: Color get() = com.eliteprime.app.ui.theme.AppColors.Canvas
+    val PrimaryTeal: Color get() = com.eliteprime.app.ui.theme.AppColors.Brand
+    val TextWhite: Color get() = com.eliteprime.app.ui.theme.AppColors.TextPrimary
+    val TextMuted: Color get() = com.eliteprime.app.ui.theme.AppColors.TextSecondary
 }
 
 @Composable
@@ -453,7 +453,7 @@ private fun CategoryDetailMoviePosterCard(
             // Static Language Tag anchored to bottom-start corner with inverted curvature
             if (languageTag != null) {
                 Surface(
-                    color = Color(0xFF00D2C4),
+                    color = CategoryDetailTheme.PrimaryTeal,
                     shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
                 ) {

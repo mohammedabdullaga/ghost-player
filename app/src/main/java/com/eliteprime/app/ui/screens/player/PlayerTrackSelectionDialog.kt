@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -30,6 +31,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,19 +58,26 @@ fun PlayerTrackSelectionDialog(
     onResetDelay: () -> Unit = {}
 ) {
     val isTv = LocalContext.current.isTelevisionDevice()
+    val layoutDirection = LocalLayoutDirection.current
     val initialFocusRequester = remember { FocusRequester() }
     val syncFocusRequester = remember { FocusRequester() }
+    val footerCloseFocusRequester = remember { FocusRequester() }
     val resolvedSyncLabel = syncTabLabel ?: stringResource(R.string.player_subs_sync)
-    
+
     val isAnyTrackSelected = remember(tracks) { tracks.any { it.isSelected && it.id != "none" } }
+    val initialTrackTarget = remember(tracks) { tracks.firstOrNull { it.isSelected } ?: tracks.firstOrNull() }
     var currentTab by remember { mutableStateOf(0) } // 0 = Tracks, 1 = Sync
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(currentTab, tracks.isEmpty()) {
         if (isTv) {
-            delay(200)
-            try {
-                initialFocusRequester.requestFocus()
-            } catch (_: Exception) {}
+            delay(150)
+            runCatching {
+                when {
+                    currentTab == 1 && showSyncController && isAnyTrackSelected -> syncFocusRequester.requestFocus()
+                    currentTab == 0 && tracks.isNotEmpty() -> initialFocusRequester.requestFocus()
+                    else -> footerCloseFocusRequester.requestFocus()
+                }
+            }
         }
     }
 
@@ -76,267 +85,318 @@ fun PlayerTrackSelectionDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .widthIn(min = 300.dp, max = 460.dp)
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 520.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF0C101B),
-            border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.4f)),
-            tonalElevation = 24.dp
-        ) {
-            Column(
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            Surface(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .widthIn(min = 300.dp, max = 460.dp)
+                    .fillMaxWidth(0.92f)
+                    .heightIn(max = 520.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF0C101B),
+                border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.4f)),
+                tonalElevation = 24.dp
             ) {
-                // Header with Icon & Title & Close
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Header with Icon & Title & Close
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color(0xFF00E5FF).copy(alpha = 0.15f), CircleShape)
-                                .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), CircleShape),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = Color(0xFF00E5FF),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Text(
-                            text = title,
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onDismissRequest,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.generic_close),
-                            tint = Color.White.copy(alpha = 0.8f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
-
-                // Optional Tabs when Sync controller is available (Audio or Subtitles)
-                if (showSyncController) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF131824))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Tracks Tab
-                        Surface(
-                            onClick = { currentTab = 0 },
-                            modifier = Modifier.weight(1f).height(36.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (currentTab == 0) Color(0xFF00E5FF) else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(Color(0xFF00E5FF).copy(alpha = 0.15f), CircleShape)
+                                    .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), CircleShape),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
-                                    tint = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.player_subs_tracks),
-                                    color = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
+                                    tint = Color(0xFF00E5FF),
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
+                            Text(
+                                text = title,
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            )
                         }
 
-                        // Sync Tab
-                        Surface(
-                            onClick = { currentTab = 1 },
-                            modifier = Modifier.weight(1f).height(36.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (currentTab == 1) Color(0xFF00E5FF) else Color.Transparent
+                        var isCloseIconFocused by remember { mutableStateOf(false) }
+                        IconButton(
+                            onClick = onDismissRequest,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .onFocusChanged { isCloseIconFocused = it.isFocused }
+                                .background(
+                                    if (isCloseIconFocused) Color(0xFF00E5FF).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f),
+                                    CircleShape
+                                )
+                                .border(
+                                    width = if (isCloseIconFocused) 1.5.dp else 0.dp,
+                                    color = if (isCloseIconFocused) Color(0xFF00E5FF) else Color.Transparent,
+                                    shape = CircleShape
+                                )
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Sync,
-                                    contentDescription = null,
-                                    tint = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = resolvedSyncLabel + if (currentDelayMs != 0L) " (${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms)" else "",
-                                    color = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.generic_close),
+                                tint = if (isCloseIconFocused) Color.White else Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
-                }
 
-                // Main Content Area with Bounded Weight & Smooth Scrolling
-                val isAudioSyncMode = icon == Icons.Default.Audiotrack
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                ) {
-                    if (currentTab == 0 || !showSyncController) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                    HorizontalDivider(color = Color(0xFF00E5FF).copy(alpha = 0.2f))
+
+                    // Optional Tabs when Sync controller is available (Audio or Subtitles)
+                    if (showSyncController) {
+                        var isTracksTabFocused by remember { mutableStateOf(false) }
+                        var isSyncTabFocused by remember { mutableStateOf(false) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF131824))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            // Tracks Tab
+                            Surface(
+                                onClick = { currentTab = 0 },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 280.dp)
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .onFocusChanged { isTracksTabFocused = it.isFocused },
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (currentTab == 0) Color(0xFF00E5FF) else if (isTracksTabFocused) Color.White.copy(alpha = 0.12f) else Color.Transparent,
+                                border = if (isTracksTabFocused) BorderStroke(1.5.dp, Color.White) else null
                             ) {
-                                items(tracks) { track ->
-                                    val isFirst = tracks.firstOrNull() == track
-                                    TrackItem(
-                                        track = track,
-                                        modifier = if (isFirst) Modifier.focusRequester(initialFocusRequester) else Modifier,
-                                        onClick = {
-                                            onTrackSelected(track)
-                                            onDismissRequest()
-                                        }
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(
+                                            if (icon == Icons.Default.Audiotrack) {
+                                                R.string.player_audio_tracks
+                                            } else {
+                                                R.string.player_subs_tracks
+                                            }
+                                        ),
+                                        color = if (currentTab == 0) Color.Black else Color.White.copy(alpha = 0.7f),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
 
-                            // Quick link to sync if tracks are active
-                            if (showSyncController && isAnyTrackSelected) {
-                                Surface(
-                                    onClick = { currentTab = 1 },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFF131824),
-                                    border = BorderStroke(1.dp, Color(0x3300E5FF)),
-                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                            // Sync Tab
+                            Surface(
+                                onClick = { currentTab = 1 },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .onFocusChanged { isSyncTabFocused = it.isFocused },
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (currentTab == 1) Color(0xFF00E5FF) else if (isSyncTabFocused) Color.White.copy(alpha = 0.12f) else Color.Transparent,
+                                border = if (isSyncTabFocused) BorderStroke(1.5.dp, Color.White) else null
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    Icon(
+                                        imageVector = Icons.Default.Sync,
+                                        contentDescription = null,
+                                        tint = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = resolvedSyncLabel + if (currentDelayMs != 0L) " (${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms)" else "",
+                                        color = if (currentTab == 1) Color.Black else Color.White.copy(alpha = 0.7f),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Main Content Area with Bounded Weight & Smooth Scrolling
+                    val isAudioSyncMode = icon == Icons.Default.Audiotrack
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                    ) {
+                        if (currentTab == 0 || !showSyncController) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 280.dp)
+                                ) {
+                                    items(tracks) { track ->
+                                        val isInitial = initialTrackTarget == track
+                                        TrackItem(
+                                            track = track,
+                                            modifier = if (isInitial) Modifier.focusRequester(initialFocusRequester) else Modifier,
+                                            onClick = {
+                                                onTrackSelected(track)
+                                                onDismissRequest()
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // Quick link to sync if tracks are active
+                                if (showSyncController && isAnyTrackSelected) {
+                                    var isQuickSyncFocused by remember { mutableStateOf(false) }
+                                    Surface(
+                                        onClick = { currentTab = 1 },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isQuickSyncFocused) Color(0xFF00E5FF).copy(alpha = 0.16f) else Color(0xFF131824),
+                                        border = BorderStroke(
+                                            width = if (isQuickSyncFocused) 1.5.dp else 1.dp,
+                                            color = if (isQuickSyncFocused) Color(0xFF00E5FF) else Color(0x3300E5FF)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(36.dp)
+                                            .onFocusChanged { isQuickSyncFocused = it.isFocused }
                                     ) {
                                         Row(
+                                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Icon(
-                                                Icons.Default.Sync,
-                                                contentDescription = null,
-                                                tint = Color(0xFF00E5FF),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Text(
-                                                resolvedSyncLabel,
-                                                color = Color(0xFF00E5FF),
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Sync,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF00E5FF),
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Text(
+                                                    resolvedSyncLabel,
+                                                    color = Color(0xFF00E5FF),
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms",
+                                                    color = Color.White.copy(alpha = 0.7f),
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.7f),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                         }
+                                    }
+                                }
+                            }
+                        } else {
+                            // Sync Controller tab (Audio or Subtitle)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SubtitleSyncController(
+                                    currentDelayMs = currentDelayMs,
+                                    isEnabled = isAnyTrackSelected,
+                                    isAudioSync = isAudioSyncMode,
+                                    onAdjustDelay = onAdjustDelay,
+                                    onResetDelay = onResetDelay,
+                                    focusRequester = syncFocusRequester
+                                )
+
+                                if (!isAnyTrackSelected) {
+                                    Surface(
+                                        color = Color(0x1AEF5350),
+                                        border = BorderStroke(1.dp, Color(0x40EF5350)),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         Text(
-                                            text = "${if (currentDelayMs > 0) "+" else ""}${currentDelayMs}ms  ›",
-                                            color = Color.White.copy(alpha = 0.7f),
+                                            text = stringResource(R.string.subs_select_first_sync),
+                                            color = Color(0xFFEF5350),
                                             fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Medium,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
                                         )
                                     }
                                 }
                             }
                         }
-                    } else {
-                        // Sync Controller tab (Audio or Subtitle)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            SubtitleSyncController(
-                                currentDelayMs = currentDelayMs,
-                                isEnabled = isAnyTrackSelected,
-                                isAudioSync = isAudioSyncMode,
-                                onAdjustDelay = onAdjustDelay,
-                                onResetDelay = onResetDelay,
-                                focusRequester = syncFocusRequester
-                            )
-
-                            if (!isAnyTrackSelected) {
-                                Surface(
-                                    color = Color(0x1AEF5350),
-                                    border = BorderStroke(1.dp, Color(0x40EF5350)),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.subs_select_first_sync),
-                                        color = Color(0xFFEF5350),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
-                                    )
-                                }
-                            }
-                        }
                     }
-                }
 
-                // Footer button
-                Button(
-                    onClick = onDismissRequest,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White.copy(alpha = 0.08f),
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.generic_close).uppercase(),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
+                    // Footer button
+                    var isFooterCloseFocused by remember { mutableStateOf(false) }
+                    Button(
+                        onClick = onDismissRequest,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isFooterCloseFocused) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.08f),
+                            contentColor = if (isFooterCloseFocused) Color.Black else Color.White
+                        ),
+                        border = if (isFooterCloseFocused) BorderStroke(1.5.dp, Color.White) else null,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .focusRequester(footerCloseFocusRequester)
+                            .onFocusChanged { isFooterCloseFocused = it.isFocused }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.generic_close).uppercase(),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
         }

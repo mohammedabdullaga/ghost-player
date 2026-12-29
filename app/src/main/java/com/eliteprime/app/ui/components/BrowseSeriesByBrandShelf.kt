@@ -139,7 +139,7 @@ fun SeriesBrandCard(
     val scale by animateFloatAsState(
         targetValue = when {
             isPressed -> 0.96f
-            isFocused -> if (isTv) 1.07f else 1.03f
+            isFocused -> if (isTv) 1.04f else 1.03f
             else -> 1.0f
         },
         animationSpec = spring(
@@ -149,11 +149,12 @@ fun SeriesBrandCard(
         label = "seriesBrandCardScale"
     )
 
-    val shape = RoundedCornerShape(16.dp)
-    val borderWidth = if (isFocused) 2.4.dp else 1.dp
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
+    val shape = brandStyle.cardShape
+    val borderWidth = if (isFocused) brandStyle.focusedBorderWidthDp else brandStyle.borderWidthDp
     val borderColor = when {
-        isFocused -> primaryColor
-        isPressed -> primaryColor.copy(alpha = 0.78f)
+        isFocused -> AppColors.Brand
+        isPressed -> AppColors.Brand.copy(alpha = 0.78f)
         else -> primaryColor.copy(alpha = 0.28f)
     }
 
@@ -170,6 +171,12 @@ fun SeriesBrandCard(
         modifier = modifier
             .aspectRatio(16f / 9f)
             .zIndex(if (isFocused) 2f else 0f)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -183,12 +190,6 @@ fun SeriesBrandCard(
             .clip(shape)
             .background(surfaceColor)
             .border(width = borderWidth, color = borderColor, shape = shape)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
     ) {
         if (drawableRes != null) {
             val context = LocalContext.current

@@ -46,11 +46,17 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
+import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.data.model.MatchedRadarChannel
+import com.eliteprime.app.domain.model.BrandCardConfig
+import com.eliteprime.app.domain.model.HomeShelfId
 import com.eliteprime.app.ui.components.*
+import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.theme.LocalBrandConfig
+import com.eliteprime.app.ui.theme.LocalBrandPalette
 import com.eliteprime.app.ui.screens.dashboard.DashboardViewModel
 import com.eliteprime.app.ui.screens.dashboard.TrendingItem
 import com.eliteprime.app.ui.screens.radar.CompactRadarMatchCard
@@ -66,10 +72,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 private object MobileTheme {
-    val Background = Color(0xFF0B0E14)          // Deep Dark
-    val PrimaryTeal = Color(0xFF00D2C4)         // Primary Teal
-    val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan
-    val TextMuted = Color(0xFFA0A5B5)           // Muted Gray
+    val Background: Color get() = AppColors.Canvas
+    val PrimaryTeal: Color get() = AppColors.Brand
+    val AccentCyan: Color get() = AppColors.BrandStrong
+    val TextMuted: Color get() = AppColors.TextSecondary
 }
 
 private data class MobileHeroDetails(
@@ -181,11 +187,14 @@ fun HomeScreen(
     onNavigateToContinueWatching: () -> Unit,
     onMovieClick: (Movie) -> Unit = {},
     onSeriesClick: (Series) -> Unit = {},
+    onChannelClick: (LiveStream) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
     onSearchTeam: (String) -> Unit = {},
     onBrandClick: (String) -> Unit = {},
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit = {},
+    onNavigateToRegionalHub: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -205,11 +214,14 @@ fun HomeScreen(
             onNavigateToContinueWatching = onNavigateToContinueWatching,
             onMovieClick = onMovieClick,
             onSeriesClick = onSeriesClick,
+            onChannelClick = onChannelClick,
             onCategoryClick = onCategoryClick,
             onResumeHistoryItem = onResumeHistoryItem,
             onPlayMatchChannel = onPlayMatchChannel,
             onSearchTeam = onSearchTeam,
             onBrandClick = onBrandClick,
+            onDynamicBrandCardClick = onDynamicBrandCardClick,
+            onNavigateToRegionalHub = onNavigateToRegionalHub,
             viewModel = viewModel
         )
     } else {
@@ -224,14 +236,18 @@ fun HomeScreen(
                 onNavigateToSeries = onNavigateToSeries,
                 onNavigateToTrending = onNavigateToTrending,
                 onNavigateToDownloads = onNavigateToDownloads,
+                onNavigateToFavorites = onNavigateToFavorites,
                 onNavigateToContinueWatching = onNavigateToContinueWatching,
                 onMovieClick = onMovieClick,
                 onSeriesClick = onSeriesClick,
+                onChannelClick = onChannelClick,
                 onCategoryClick = onCategoryClick,
                 onResumeHistoryItem = onResumeHistoryItem,
                 onPlayMatchChannel = onPlayMatchChannel,
                 onSearchTeam = onSearchTeam,
                 onBrandClick = onBrandClick,
+                onDynamicBrandCardClick = onDynamicBrandCardClick,
+                onNavigateToRegionalHub = onNavigateToRegionalHub,
                 viewModel = viewModel
             )
         } else {
@@ -249,11 +265,14 @@ fun HomeScreen(
                 onNavigateToContinueWatching = onNavigateToContinueWatching,
                 onMovieClick = onMovieClick,
                 onSeriesClick = onSeriesClick,
+                onChannelClick = onChannelClick,
                 onCategoryClick = onCategoryClick,
                 onResumeHistoryItem = onResumeHistoryItem,
                 onPlayMatchChannel = onPlayMatchChannel,
                 onSearchTeam = onSearchTeam,
                 onBrandClick = onBrandClick,
+                onDynamicBrandCardClick = onDynamicBrandCardClick,
+                onNavigateToRegionalHub = onNavigateToRegionalHub,
                 viewModel = viewModel
             )
         }
@@ -275,11 +294,14 @@ private fun MobileHomeScreenContent(
     onNavigateToContinueWatching: () -> Unit,
     onMovieClick: (Movie) -> Unit = {},
     onSeriesClick: (Series) -> Unit = {},
+    onChannelClick: (LiveStream) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String, type: String) -> Unit = { _, _, _ -> },
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     onPlayMatchChannel: (MatchedRadarChannel) -> Unit = {},
     onSearchTeam: (String) -> Unit = {},
     onBrandClick: (String) -> Unit = {},
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit = {},
+    onNavigateToRegionalHub: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -342,280 +364,664 @@ private fun MobileHomeScreenContent(
     }
 
     val isSyncing by viewModel.isSyncing.collectAsState()
+    val brandConfig = LocalBrandConfig.current
+    val isVelvetRose = LocalBrandPalette.current.isVelvetRose
+    val homeBrandCards = remember(brandConfig) { brandConfig.resolvedHomeBrandCards() }
+    val enabledShelves = remember(uiState.homeShelves) {
+        uiState.homeShelves.filter { it.enabled }.map { it.id }
+    }
+    val orderedHomeRows = remember(brandConfig.ui.homeRowOrder, enabledShelves, uiState.hasCustomHomeShelves) {
+        resolveOrderedHomeRows(
+            remoteRowOrder = brandConfig.ui.homeRowOrder,
+            enabledLocalShelves = enabledShelves,
+            hasCustomLocalOrder = uiState.hasCustomHomeShelves
+        )
+    }
 
-    MeemMobileRailScaffold(
-        activeTab = MobileNavTab.HOME,
-        onTabSelected = { tab ->
-            when (tab) {
-                MobileNavTab.HOME -> {}
-                MobileNavTab.LIVE -> onNavigateToLiveTv()
-                MobileNavTab.RADAR -> onNavigateToRadar()
-                MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
-                MobileNavTab.MOVIES -> onNavigateToMovies()
-                MobileNavTab.SERIES -> onNavigateToSeries()
-                MobileNavTab.MY_AREA -> onNavigateToFavorites()
-                MobileNavTab.SEARCH -> onNavigateToSearch()
-            }
-        },
-        onNavigateToSearch = onNavigateToSearch,
-        onNavigateToSettings = onNavigateToSettings,
-        onSyncClick = {
-            Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
-            viewModel.syncCatalog { success ->
-                Toast.makeText(
-                    context,
-                    if (success) syncSuccessMsg else syncFailedMsg,
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        },
-        isSyncing = isSyncing
-    ) {
+    val homeContent: @Composable (Modifier) -> Unit = { listModifier ->
         LazyColumn(
             state = scrollState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
+            modifier = listModifier,
+            contentPadding = PaddingValues(top = if (isVelvetRose) 6.dp else 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-
-        // 1. SCROLLABLE ASYMMETRIC SPLIT EDITORIAL HERO CAROUSEL
-        if (eligibleHeroItems.isNotEmpty()) {
-            item(key = "home_hero_carousel") {
-                MeemPortraitHeroCarousel(
-                    items = eligibleHeroItems,
-                    horizontalPadding = 16.dp,
-                    key = { "${it.type}_${it.id}_${it.cleanTitle}" }
-                ) { hero ->
-                    MeemEditorialHeroStage(
-                        title = hero.cleanTitle,
-                        overview = hero.overview,
-                        posterUrl = hero.posterUrl,
-                        backdropUrl = hero.backdropUrl,
-                        rating = hero.voteAverage,
-                        qualityTag = hero.qualityTag,
-                        year = hero.year,
-                        genre = hero.genre,
-                        eyebrow = if (hero.type == "series") stringResource(R.string.nav_series) else stringResource(R.string.nav_movies),
-                        currentIndex = 0,
-                        totalCount = 0,
-                        isCompact = true
-                    ) {
-                        MobilePrimaryButton(
-                            text = stringResource(R.string.action_play_now),
-                            icon = Icons.Default.PlayArrow,
-                            onClick = {
-                                when (val item = hero.originalItem) {
-                                    is Movie -> onMovieClick(item)
-                                    is Series -> onSeriesClick(item)
+            orderedHomeRows.forEach { rowKey ->
+                when (rowKey) {
+                    "hero_stage" -> {
+                        if (brandConfig.heroBanner.isActive()) {
+                            item(key = "home_custom_hero_banner") {
+                                MeemCustomHeroBannerSection(
+                                    heroBanner = brandConfig.heroBanner,
+                                    isTv = false,
+                                    heroHeight = 232.dp,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        } else if (eligibleHeroItems.isNotEmpty()) {
+                            item(key = "home_hero_carousel") {
+                                MeemPortraitHeroCarousel(
+                                    items = eligibleHeroItems,
+                                    horizontalPadding = 16.dp,
+                                    key = { "${it.type}_${it.id}_${it.cleanTitle}" }
+                                ) { hero ->
+                                    val openHero: () -> Unit = {
+                                        when (val item = hero.originalItem) {
+                                            is Movie -> onMovieClick(item)
+                                            is Series -> onSeriesClick(item)
+                                            is PlaybackHistory -> onResumeHistoryItem(item)
+                                            is TrendingItem<*> -> {
+                                                if (item.localMatch is Movie) onMovieClick(item.localMatch)
+                                                else if (item.localMatch is Series) onSeriesClick(item.localMatch)
+                                            }
+                                        }
+                                    }
+                                    val heroKey = "${hero.type}:${hero.id}"
+                                    LaunchedEffect(heroKey, brandConfig.ui.heroLogoEnabled) {
+                                        if (!brandConfig.ui.heroLogoEnabled) return@LaunchedEffect
+                                        val knownTmdbId = when (val orig = hero.originalItem) {
+                                            is Movie -> orig.tmdbId.toInt().takeIf { it > 0 }
+                                            is Series -> orig.tmdbId.toInt().takeIf { it > 0 }
+                                            is TrendingItem<*> -> orig.tmdbId.takeIf { it > 0 }
+                                            else -> null
+                                        }
+                                        viewModel.resolveHeroLogo(
+                                            heroKey = heroKey,
+                                            streamId = hero.id,
+                                            rawTitle = hero.rawTitle,
+                                            isSeries = hero.type == "series",
+                                            knownTmdbId = knownTmdbId
+                                        )
+                                    }
+                                    val initialFav = when (val item = hero.originalItem) {
+                                        is Movie -> item.isFavorite
+                                        is Series -> item.isFavorite
+                                        is TrendingItem<*> -> (item.localMatch as? Movie)?.isFavorite
+                                            ?: (item.localMatch as? Series)?.isFavorite
+                                            ?: false
+                                        else -> false
+                                    }
+                                    var localWatchlistOverride by remember(heroKey) { mutableStateOf<Boolean?>(null) }
+                                    val isInWatchlist = localWatchlistOverride
+                                        ?: uiState.favoriteVod.any { fav ->
+                                            when (fav) {
+                                                is Movie -> hero.type == "movie" && fav.id == hero.id
+                                                is Series -> hero.type == "series" && fav.id == hero.id
+                                                else -> false
+                                            }
+                                        }
+                                        || initialFav
+                                    val toggleWatchlist: () -> Unit = {
+                                        val nextState = !isInWatchlist
+                                        when (val item = hero.originalItem) {
+                                            is Movie -> {
+                                                localWatchlistOverride = nextState
+                                                viewModel.toggleFavorite(item)
+                                            }
+                                            is Series -> {
+                                                localWatchlistOverride = nextState
+                                                viewModel.toggleFavorite(item)
+                                            }
+                                            is TrendingItem<*> -> {
+                                                when (val local = item.localMatch) {
+                                                    is Movie -> {
+                                                        localWatchlistOverride = nextState
+                                                        viewModel.toggleFavorite(local)
+                                                    }
+                                                    is Series -> {
+                                                        localWatchlistOverride = nextState
+                                                        viewModel.toggleFavorite(local)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    MeemDynamicHeroSection(
+                                        title = hero.cleanTitle,
+                                        backdropUrl = hero.backdropUrl ?: hero.posterUrl,
+                                        statusBadge = if (hero.type == "series") {
+                                            stringResource(R.string.hero_badge_new_episode)
+                                        } else {
+                                            stringResource(R.string.hero_badge_featured)
+                                        },
+                                        subtitle = hero.overview,
+                                        tmdbLogoUrl = uiState.heroLogoUrls[heroKey],
+                                        isInWatchlist = isInWatchlist,
+                                        onWatchNow = openHero,
+                                        onToggleWatchlist = toggleWatchlist,
+                                        onDetails = openHero,
+                                        isTv = false,
+                                        heroHeight = 290.dp,
+                                        rating = hero.voteAverage,
+                                        year = hero.year,
+                                        qualityTag = hero.qualityTag,
+                                        genre = hero.genre
+                                    )
                                 }
                             }
-                        )
+                        }
+                    }
 
-                        MobileSecondaryButton(
-                            text = stringResource(R.string.action_details),
-                            icon = Icons.Default.Info,
-                            onClick = {
-                                when (val item = hero.originalItem) {
-                                    is Movie -> onMovieClick(item)
-                                    is Series -> onSeriesClick(item)
+                    "brand_cards" -> {
+                        if (homeBrandCards.isNotEmpty()) {
+                            item(key = "home_cf_brand_cards_row") {
+                                DynamicBrandCardsRow(
+                                    cards = homeBrandCards,
+                                    onCardClick = onDynamicBrandCardClick,
+                                    title = stringResource(R.string.home_explore_by_brand),
+                                    isTv = false,
+                                    horizontalPadding = 16.dp,
+                                    cardWidth = 176.dp
+                                )
+                            }
+                        } else {
+                            item(key = "home_explore_by_brand_row") {
+                                ExploreByBrandShelf(
+                                    onBrandClick = onBrandClick,
+                                    isTv = false,
+                                    horizontalPadding = 16.dp,
+                                    cardWidth = 176.dp
+                                )
+                            }
+                        }
+                    }
+
+                    "trending_turkish" -> {
+                        if (uiState.turkishItems.isNotEmpty()) {
+                            item(key = "home_turkish_row") {
+                                CuratedMediaShelfRow(
+                                    title = stringResource(R.string.home_trending_turkish),
+                                    items = uiState.turkishItems,
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    isTv = false,
+                                    actionLabel = stringResource(R.string.action_see_more),
+                                    onActionClick = { onNavigateToRegionalHub("turkish") }
+                                )
+                            }
+                        }
+                    }
+
+                    "arabic_drama" -> {
+                        if (uiState.arabicDramaItems.isNotEmpty()) {
+                            item(key = "home_arabic_drama_row") {
+                                CuratedMediaShelfRow(
+                                    title = stringResource(R.string.home_arabic_drama),
+                                    items = uiState.arabicDramaItems,
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    isTv = false,
+                                    actionLabel = stringResource(R.string.action_see_more),
+                                    onActionClick = { onNavigateToRegionalHub("khaliji_shahid") }
+                                )
+                            }
+                        }
+                    }
+
+                    "top_matches" -> {
+                        if (uiState.topTeamMatches.isNotEmpty()) {
+                            item(key = "home_top_matches_row") {
+                                MobileSectionHeader(
+                                    title = stringResource(R.string.home_top_matches_title),
+                                    onClick = onNavigateToRadar
+                                ) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 20.dp)
+                                    ) {
+                                        items(
+                                            uiState.topTeamMatches,
+                                            key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                                        ) { match ->
+                                            CompactRadarMatchCard(
+                                                match = match,
+                                                width = 232.dp,
+                                                showLeagueLabel = true,
+                                                onClick = { viewModel.onMatchClicked(match) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        )
+                        }
+                    }
+
+                    "trending_now" -> {
+                        if (uiState.appTrendingItems.isNotEmpty()) {
+                            item(key = "home_app_trending_row") {
+                                MobileSectionHeader(title = stringResource(R.string.trending_row_home_title)) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp)
+                                    ) {
+                                        itemsIndexed(uiState.appTrendingItems, key = { idx, entry ->
+                                            when (val media = entry.media) {
+                                                is Movie -> "trend_m_${media.id}"
+                                                is Series -> "trend_s_${media.id}"
+                                                else -> "trend_$idx"
+                                            }
+                                        }) { _, entry ->
+                                            val item = entry.media
+                                            val title = when (item) {
+                                                is Movie -> item.name
+                                                is Series -> item.name
+                                                else -> ""
+                                            }
+                                            val artworkUrl = when (item) {
+                                                is Movie -> item.streamIcon?.takeIf { it.isNotBlank() } ?: item.backdropUrl
+                                                is Series -> item.cover?.takeIf { it.isNotBlank() } ?: item.backdropUrl
+                                                else -> null
+                                            }
+                                            val rating = when (item) {
+                                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                                                else -> null
+                                            }
+                                            val isFav = when (item) {
+                                                is Movie -> item.isFavorite
+                                                is Series -> item.isFavorite
+                                                else -> false
+                                            }
+
+                                            MeemMobileEditorialLandscapeCard(
+                                                rawTitle = title,
+                                                artworkUrl = artworkUrl,
+                                                rating = rating,
+                                                trendingViewsCount = entry.viewsCount,
+                                                isFavorite = isFav,
+                                                onClick = {
+                                                    when (item) {
+                                                        is Movie -> onMovieClick(item)
+                                                        is Series -> onSeriesClick(item)
+                                                    }
+                                                },
+                                                onToggleFavorite = {
+                                                    when (item) {
+                                                        is Movie -> viewModel.toggleFavorite(item)
+                                                        is Series -> viewModel.toggleFavorite(item)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "continue_watching" -> {
+                        if (uiState.continueWatching.isNotEmpty()) {
+                            item(key = "home_continue_watching_row") {
+                                MobileSectionHeader(
+                                    title = stringResource(R.string.home_continue_watching),
+                                    onClick = onNavigateToContinueWatching
+                                ) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 20.dp)
+                                    ) {
+                                        itemsIndexed(uiState.continueWatching, key = { _, h -> "cw_${h.id}" }) { _, history ->
+                                            MobileContinueWatchingCard(
+                                                history = history,
+                                                onClick = { onResumeHistoryItem(history) },
+                                                onRemove = {
+                                                    viewModel.removeFromHistory(history)
+                                                    Toast.makeText(context, cwRemovedMsg, Toast.LENGTH_SHORT).show()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "because_you_watched" -> {
+                        val personalizedItems = uiState.becauseYouWatched.ifEmpty { uiState.recentlyAdded }
+                        if (personalizedItems.isNotEmpty()) {
+                            item(key = "home_because_you_watched_row") {
+                                val rowTitle = if (uiState.becauseYouWatched.isNotEmpty()) {
+                                    uiState.becauseYouWatchedAnchor?.takeIf { it.isNotBlank() }?.let {
+                                        stringResource(R.string.home_because_you_watched, it)
+                                    } ?: stringResource(R.string.home_picked_for_you)
+                                } else {
+                                    stringResource(R.string.home_recently_added)
+                                }
+                                MobileHomePosterShelf(
+                                    title = rowTitle,
+                                    items = personalizedItems,
+                                    keyPrefix = "byw",
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    onToggleFavorite = { item ->
+                                        when (item) {
+                                            is Movie -> viewModel.toggleFavorite(item)
+                                            is Series -> viewModel.toggleFavorite(item)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    "favorite_channels" -> {
+                        if (uiState.favoriteChannels.isNotEmpty()) {
+                            item(key = "home_fav_channels_row") {
+                                MobileSectionHeader(
+                                    title = stringResource(R.string.home_shelf_favorite_channels),
+                                    onClick = onNavigateToFavorites
+                                ) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 20.dp)
+                                    ) {
+                                        items(uiState.favoriteChannels, key = { "fav_ch_${it.id}" }) { channel ->
+                                            MobileFavoriteChannelHomeCard(
+                                                channel = channel,
+                                                onClick = { onChannelClick(channel) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "favorite_vod" -> {
+                        if (uiState.favoriteVod.isNotEmpty()) {
+                            item(key = "home_fav_vod_row") {
+                                MobileHomePosterShelf(
+                                    title = stringResource(R.string.home_shelf_favorite_vod),
+                                    items = uiState.favoriteVod,
+                                    keyPrefix = "fav_vod",
+                                    onHeaderClick = onNavigateToFavorites,
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    onToggleFavorite = { item ->
+                                        when (item) {
+                                            is Movie -> viewModel.toggleFavorite(item)
+                                            is Series -> viewModel.toggleFavorite(item)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    "top_rated_movies" -> {
+                        if (uiState.topRatedMovies.isNotEmpty()) {
+                            item(key = "home_top_rated_movies_row") {
+                                MobileHomePosterShelf(
+                                    title = stringResource(R.string.home_shelf_top_rated_movies),
+                                    items = uiState.topRatedMovies,
+                                    keyPrefix = "top_m",
+                                    onHeaderClick = onNavigateToMovies,
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    onToggleFavorite = { item ->
+                                        if (item is Movie) viewModel.toggleFavorite(item)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    "top_rated_series" -> {
+                        if (uiState.topRatedSeries.isNotEmpty()) {
+                            item(key = "home_top_rated_series_row") {
+                                MobileHomePosterShelf(
+                                    title = stringResource(R.string.home_shelf_top_rated_series),
+                                    items = uiState.topRatedSeries,
+                                    keyPrefix = "top_s",
+                                    onHeaderClick = onNavigateToSeries,
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    onToggleFavorite = { item ->
+                                        if (item is Series) viewModel.toggleFavorite(item)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    "movies" -> {
+                        if (uiState.recentlyAddedMovies.isNotEmpty()) {
+                            item(key = "home_recent_movies_row") {
+                                MobileHomePosterShelf(
+                                    title = stringResource(R.string.home_shelf_recent_movies),
+                                    items = uiState.recentlyAddedMovies,
+                                    keyPrefix = "rec_m",
+                                    onHeaderClick = onNavigateToMovies,
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    onToggleFavorite = { item ->
+                                        if (item is Movie) viewModel.toggleFavorite(item)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    "recently_added_series" -> {
+                        if (uiState.recentlyAddedSeries.isNotEmpty()) {
+                            item(key = "home_recent_series_row") {
+                                MobileHomePosterShelf(
+                                    title = stringResource(R.string.home_shelf_recent_series),
+                                    items = uiState.recentlyAddedSeries,
+                                    keyPrefix = "rec_s",
+                                    onHeaderClick = onNavigateToSeries,
+                                    onMovieClick = onMovieClick,
+                                    onSeriesClick = onSeriesClick,
+                                    onToggleFavorite = { item ->
+                                        if (item is Series) viewModel.toggleFavorite(item)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
 
-        // 2. EXPLORE BY BRAND SHELF (16:9 Artwork Cards)
-        item(key = "home_explore_by_brand_row") {
-            ExploreByBrandShelf(
-                onBrandClick = onBrandClick,
+    if (isVelvetRose) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            MeemSmartNavbar(
+                activePill = SmartNavPill.HOME,
+                onSelectPill = { pill ->
+                    when (pill) {
+                        SmartNavPill.HOME -> {}
+                        SmartNavPill.TURKISH -> onNavigateToRegionalHub("turkish")
+                        SmartNavPill.KHALIJI_SHAHID -> onNavigateToRegionalHub("khaliji_shahid")
+                        SmartNavPill.SERIES -> onNavigateToSeries()
+                        SmartNavPill.MOVIES -> onNavigateToMovies()
+                        SmartNavPill.LIVE_TV -> onNavigateToLiveTv()
+                    }
+                },
+                onOpenSearch = onNavigateToSearch,
+                onOpenMyArea = onNavigateToFavorites,
+                onOpenSettings = onNavigateToSettings,
                 isTv = false,
-                horizontalPadding = 16.dp,
-                cardWidth = 176.dp
+                isCompactPortrait = false
             )
+            homeContent(Modifier.weight(1f).fillMaxWidth())
         }
-
-        // 3.2 TOP EUROPEAN CLUBS MATCHES (Today & Tomorrow)
-        if (uiState.topTeamMatches.isNotEmpty()) {
-            item(key = "home_top_matches_row") {
-                MobileSectionHeader(
-                    title = stringResource(R.string.home_top_matches_title),
-                    onClick = onNavigateToRadar
-                ) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        items(
-                            uiState.topTeamMatches,
-                            key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
-                        ) { match ->
-                            CompactRadarMatchCard(
-                                match = match,
-                                width = 232.dp,
-                                showLeagueLabel = true,
-                                onClick = { viewModel.onMatchClicked(match) }
-                            )
-                        }
-                    }
+    } else {
+        MeemMobileRailScaffold(
+            activeTab = MobileNavTab.HOME,
+            onTabSelected = { tab ->
+                when (tab) {
+                    MobileNavTab.HOME -> {}
+                    MobileNavTab.LIVE -> onNavigateToLiveTv()
+                    MobileNavTab.RADAR -> onNavigateToRadar()
+                    MobileNavTab.CATCH_UP -> onNavigateToCatchUp()
+                    MobileNavTab.MOVIES -> onNavigateToMovies()
+                    MobileNavTab.SERIES -> onNavigateToSeries()
+                    MobileNavTab.MY_AREA -> onNavigateToFavorites()
+                    MobileNavTab.SEARCH -> onNavigateToSearch()
                 }
+            },
+            onNavigateToSearch = onNavigateToSearch,
+            onNavigateToSettings = onNavigateToSettings,
+            onSyncClick = {
+                Toast.makeText(context, syncStartedMsg, Toast.LENGTH_SHORT).show()
+                viewModel.syncCatalog { success ->
+                    Toast.makeText(
+                        context,
+                        if (success) syncSuccessMsg else syncFailedMsg,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            isSyncing = isSyncing
+        ) {
+            homeContent(Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun MobileHomePosterShelf(
+    title: String,
+    items: List<Any>,
+    keyPrefix: String,
+    onHeaderClick: (() -> Unit)? = null,
+    onMovieClick: (Movie) -> Unit,
+    onSeriesClick: (Series) -> Unit,
+    onToggleFavorite: (Any) -> Unit
+) {
+    MobileSectionHeader(title = title, onClick = onHeaderClick) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp)
+        ) {
+            itemsIndexed(items, key = { idx, item ->
+                when (item) {
+                    is Movie -> "${keyPrefix}_m_${item.id}"
+                    is Series -> "${keyPrefix}_s_${item.id}"
+                    else -> "${keyPrefix}_$idx"
+                }
+            }) { _, item ->
+                val rawTitle = when (item) {
+                    is Movie -> item.name
+                    is Series -> item.name
+                    else -> ""
+                }
+                val posterUrl = when (item) {
+                    is Movie -> item.streamIcon ?: item.backdropUrl
+                    is Series -> item.cover ?: item.backdropUrl
+                    else -> null
+                }
+                val rating = when (item) {
+                    is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                    is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
+                    else -> null
+                }
+                val year = when (item) {
+                    is Movie -> item.releaseDate?.take(4)
+                    is Series -> item.releaseDate?.take(4)
+                    else -> null
+                }
+                val isFav = when (item) {
+                    is Movie -> item.isFavorite
+                    is Series -> item.isFavorite
+                    else -> false
+                }
+
+                MobilePosterCardWithTag(
+                    title = rawTitle,
+                    posterUrl = posterUrl,
+                    rating = rating,
+                    year = year,
+                    onClick = {
+                        when (item) {
+                            is Movie -> onMovieClick(item)
+                            is Series -> onSeriesClick(item)
+                        }
+                    },
+                    isFavorite = isFav,
+                    onToggleFavorite = { onToggleFavorite(item) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MobileFavoriteChannelHomeCard(
+    channel: LiveStream,
+    onClick: () -> Unit,
+    width: Dp = 152.dp
+) {
+    val cleanName = remember(channel.name) { resolveCardDisplayTitle(channel.name) }
+    val qualityTag = remember(channel.name) { extractQualityTag(channel.name) }
+    val iconUrl = remember(channel.streamIcon) { channel.streamIcon?.takeIf { it.isNotBlank() } }
+
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
+    Column(
+        modifier = Modifier
+            .width(width)
+            .clip(brandStyle.cardShape)
+            .background(AppColors.CanvasElevated)
+            .border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.cardShape)
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(78.dp)
+                .background(AppColors.Surface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (iconUrl != null) {
+                SubcomposeAsyncImage(
+                    model = iconUrl,
+                    contentDescription = cleanName,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    contentScale = ContentScale.Fit,
+                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
+                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f) }
+                )
+            } else {
+                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f)
+            }
+
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+                color = Color(0xFFD32F2F),
+                shape = RoundedCornerShape(5.dp)
+            ) {
+                Text(
+                    text = "LIVE",
+                    color = Color.White,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                )
             }
         }
 
-        // 3.5 WEEKLY TRENDING ON APP SHELF (Varied 16:9 Editorial Landscape Cards)
-        if (uiState.appTrendingItems.isNotEmpty()) {
-            item(key = "home_app_trending_row") {
-                MobileSectionHeader(title = stringResource(R.string.trending_row_home_title)) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        itemsIndexed(uiState.appTrendingItems, key = { idx, entry ->
-                            when (val media = entry.media) {
-                                is Movie -> "trend_m_${media.id}"
-                                is Series -> "trend_s_${media.id}"
-                                else -> "trend_$idx"
-                            }
-                        }) { _, entry ->
-                            val item = entry.media
-                            val title = when (item) {
-                                is Movie -> item.name
-                                is Series -> item.name
-                                else -> ""
-                            }
-                            val artworkUrl = when (item) {
-                                is Movie -> item.streamIcon?.takeIf { it.isNotBlank() } ?: item.backdropUrl
-                                is Series -> item.cover?.takeIf { it.isNotBlank() } ?: item.backdropUrl
-                                else -> null
-                            }
-                            val rating = when (item) {
-                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                else -> null
-                            }
-                            val isFav = when (item) {
-                                is Movie -> item.isFavorite
-                                is Series -> item.isFavorite
-                                else -> false
-                            }
-
-                            MeemMobileEditorialLandscapeCard(
-                                rawTitle = title,
-                                artworkUrl = artworkUrl,
-                                rating = rating,
-                                trendingViewsCount = entry.viewsCount,
-                                isFavorite = isFav,
-                                onClick = {
-                                    when (item) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
-                                },
-                                onToggleFavorite = {
-                                    when (item) {
-                                        is Movie -> viewModel.toggleFavorite(item)
-                                        is Series -> viewModel.toggleFavorite(item)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = cleanName,
+                color = AppColors.TextPrimary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (qualityTag != null) {
+                InlineMetaPill(text = qualityTag, inverted = false)
             }
-        }
-
-        // 4. RECENTLY ADDED SHELF WITH TITLE TAGS
-        if (uiState.recentlyAdded.isNotEmpty()) {
-            item {
-                MobileSectionHeader(title = stringResource(R.string.home_recently_added)) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        itemsIndexed(uiState.recentlyAdded, key = { _, item ->
-                            when (item) {
-                                is Movie -> item.id
-                                is Series -> item.id
-                                else -> 0L
-                            }
-                        }) { _, item ->
-                            val title = when (item) {
-                                is Movie -> item.name
-                                is Series -> item.name
-                                else -> ""
-                            }
-                            val posterUrl = when (item) {
-                                is Movie -> item.streamIcon ?: item.backdropUrl
-                                is Series -> item.cover ?: item.backdropUrl
-                                else -> null
-                            }
-                            val rating = when (item) {
-                                is Movie -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                is Series -> if (item.rating > 0) String.format("%.1f", item.rating) else null
-                                else -> null
-                            }
-                            val year = when (item) {
-                                is Movie -> item.releaseDate?.take(4)
-                                is Series -> item.releaseDate?.take(4)
-                                else -> null
-                            }
-                            val isFav = when (item) {
-                                is Movie -> item.isFavorite
-                                is Series -> item.isFavorite
-                                else -> false
-                            }
-
-                            MobilePosterCardWithTag(
-                                title = title,
-                                posterUrl = posterUrl,
-                                rating = rating,
-                                year = year,
-                                onClick = {
-                                    when (item) {
-                                        is Movie -> onMovieClick(item)
-                                        is Series -> onSeriesClick(item)
-                                    }
-                                },
-                                isFavorite = isFav,
-                                onToggleFavorite = {
-                                    when (item) {
-                                        is Movie -> viewModel.toggleFavorite(item)
-                                        is Series -> viewModel.toggleFavorite(item)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. CONTINUE WATCHING
-        if (uiState.continueWatching.isNotEmpty()) {
-            item {
-                MobileSectionHeader(
-                    title = stringResource(R.string.home_continue_watching),
-                    onClick = onNavigateToContinueWatching
-                ) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        itemsIndexed(uiState.continueWatching, key = { _, h -> h.id }) { _, history ->
-                            MobileContinueWatchingCard(
-                                history = history,
-                                onClick = { onResumeHistoryItem(history) },
-                                onRemove = {
-                                    viewModel.removeFromHistory(history)
-                                    Toast.makeText(context, cwRemovedMsg, Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
         }
     }
 }
@@ -731,13 +1137,14 @@ fun MobilePosterCardWithTag(
     val qualityTag = remember(title) { extractQualityTag(title) }
     val validPosterUrl = remember(posterUrl) { posterUrl?.takeIf { it.isNotBlank() } }
 
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     Box(modifier = modifier) {
         Column(
             modifier = Modifier
                 .width(106.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(brandStyle.posterShape)
                 .background(com.eliteprime.app.ui.theme.AppColors.CanvasElevated)
-                .border(1.dp, com.eliteprime.app.ui.theme.AppColors.Outline, RoundedCornerShape(14.dp))
+                .border(brandStyle.borderWidthDp, com.eliteprime.app.ui.theme.AppColors.Outline, brandStyle.posterShape)
                 .pointerInput(title, isFavorite, onToggleFavorite) {
                     detectTapGestures(
                         onTap = { onClick() },
@@ -866,16 +1273,17 @@ fun MobileSeeMorePosterCard(
     onClick: () -> Unit
 ) {
     val resolvedTitle = title ?: stringResource(R.string.action_see_more)
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     Column(
         modifier = Modifier
             .width(width)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(brandStyle.posterShape)
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF1A2332), Color(0xFF131822))
+                    listOf(AppColors.SurfaceEmphasis, AppColors.CanvasElevated)
                 )
             )
-            .border(1.dp, Color(0xFF00D2C4).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .border(brandStyle.borderWidthDp, AppColors.Brand.copy(alpha = 0.35f), brandStyle.posterShape)
             .clickable { onClick() }
     ) {
         Box(
@@ -889,7 +1297,7 @@ fun MobileSeeMorePosterCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    color = Color(0xFF00D2C4).copy(alpha = 0.18f),
+                    color = AppColors.Brand.copy(alpha = 0.18f),
                     shape = CircleShape,
                     modifier = Modifier.size(38.dp)
                 ) {
@@ -897,14 +1305,14 @@ fun MobileSeeMorePosterCard(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = resolvedTitle,
-                            tint = Color(0xFF00D2C4),
+                            tint = AppColors.Brand,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
                 Text(
                     text = resolvedTitle,
-                    color = Color(0xFF00D2C4),
+                    color = AppColors.Brand,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -949,12 +1357,13 @@ private fun MobileContinueWatchingCard(
     val progress = if (history.durationMs > 0) (history.lastPositionMs.toFloat() / history.durationMs).coerceIn(0.02f, 1f) else 0f
     var showMenu by remember { mutableStateOf(false) }
 
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     Column(
         modifier = Modifier
             .width(196.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(brandStyle.cardShape)
             .background(com.eliteprime.app.ui.theme.AppColors.CanvasElevated)
-            .border(1.dp, com.eliteprime.app.ui.theme.AppColors.Outline, RoundedCornerShape(16.dp))
+            .border(brandStyle.borderWidthDp, com.eliteprime.app.ui.theme.AppColors.Outline, brandStyle.cardShape)
             .clickable { onClick() }
     ) {
         Box(

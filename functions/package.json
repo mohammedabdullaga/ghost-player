@@ -1,11 +1,12 @@
 {
-  "name": "elitprime-sports-radar-functions",
-  "description": "Cloud Functions v2 scheduled sync for Sports Radar (TheSportsDB -> Cloud Firestore)",
+  "name": "meem-tv-sports-radar-functions",
+  "description": "Cloud Functions v2 scheduled sync for Sports Radar (API-Football v3 -> Cloud Firestore on meem-tv-control)",
   "scripts": {
     "serve": "firebase emulators:start --only functions",
     "shell": "firebase functions:shell",
-    "deploy": "firebase deploy --only functions",
-    "logs": "firebase functions:log"
+    "deploy": "firebase deploy --config ../firebase.control.json --project meem-tv-control --only functions",
+    "logs": "firebase functions:log",
+    "test": "node --test apiFootballRadar.test.js"
   },
   "engines": {
     "node": "20"

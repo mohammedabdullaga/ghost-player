@@ -76,14 +76,18 @@ fun MatchChannelsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 520.dp)
                 .heightIn(max = 640.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = if (isFinished) Color(0xFF141923) else Color(0xFF121620),
-            border = BorderStroke(1.dp, if (isFinished) Color(0x26FFFFFF) else Color(0x4000D2C4)),
+            shape = brandStyle.heroShape,
+            color = if (isFinished) com.eliteprime.app.ui.theme.AppColors.Surface else com.eliteprime.app.ui.theme.AppColors.CanvasElevated,
+            border = BorderStroke(
+                brandStyle.borderWidthDp,
+                if (isFinished) com.eliteprime.app.ui.theme.AppColors.Outline else com.eliteprime.app.ui.theme.AppColors.Brand.copy(alpha = 0.32f)
+            ),
             tonalElevation = 12.dp
         ) {
             Column(
@@ -151,7 +155,7 @@ fun MatchChannelsDialog(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     CircularProgressIndicator(
-                                        color = Color(0xFF00D2C4),
+                                        color = com.eliteprime.app.ui.theme.AppColors.Brand,
                                         strokeWidth = 2.5.dp,
                                         modifier = Modifier.size(26.dp)
                                     )

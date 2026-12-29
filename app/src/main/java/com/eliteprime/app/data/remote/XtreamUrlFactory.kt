@@ -1,10 +1,19 @@
 package com.eliteprime.app.data.remote
 
+import com.eliteprime.app.domain.model.LiveStreamFormatMode
+import com.eliteprime.app.domain.model.StreamType
 import java.net.URLDecoder
 import java.net.URLEncoder
 
 object XtreamUrlFactory {
     private const val UTF_8 = "UTF-8"
+
+    data class LivePlaybackPlan(
+        val primaryUrl: String,
+        val streamType: StreamType,
+        val formatMode: LiveStreamFormatMode,
+        val fallbackUrls: List<String>
+    )
 
     fun encode(value: String): String {
         return URLEncoder.encode(value, UTF_8).replace("+", "%20")
@@ -30,6 +39,55 @@ object XtreamUrlFactory {
             encode(username) + "/" +
             encode(password) + "/" +
             streamId.toString() + "." + ext
+    }
+
+    /**
+     * Builds the ordered primary URL, [StreamType], and cross-host + cross-format fallbacks for Live TV.
+     * - [LiveStreamFormatMode.HLS] / [LiveStreamFormatMode.M3U8]: tries `.m3u8` on primary host,
+     *   then `.m3u8` on alternate active hosts, then `.ts` on primary and alternate hosts.
+     * - [LiveStreamFormatMode.MPEG_TS]: tries `.ts` on primary host,
+     *   then `.ts` on alternate active hosts, then `.m3u8` on primary and alternate hosts.
+     */
+    fun buildLivePlaybackPlan(
+        serverUrl: String,
+        username: String,
+        password: String,
+        streamId: Long,
+        formatMode: LiveStreamFormatMode,
+        alternateHostUrls: List<String> = emptyList()
+    ): LivePlaybackPlan {
+        val effectiveMode = if (formatMode == LiveStreamFormatMode.AUTO) {
+            LiveStreamFormatMode.HLS
+        } else {
+            formatMode
+        }
+        val primaryExt = if (effectiveMode == LiveStreamFormatMode.MPEG_TS) "ts" else "m3u8"
+        val secondaryExt = if (primaryExt == "m3u8") "ts" else "m3u8"
+        val primaryStreamType = if (primaryExt == "m3u8") StreamType.HLS else StreamType.MPEG_TS
+
+        val primaryBase = serverUrl.trimEnd('/')
+        val otherBases = alternateHostUrls
+            .map { it.trim().trimEnd('/') }
+            .filter { it.isNotBlank() && !it.equals(primaryBase, ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+
+        val primaryUrl = buildPlaybackUrl(primaryBase, username, password, "live", streamId, primaryExt)
+        val fallbacks = buildList {
+            otherBases.forEach { hostBase ->
+                add(buildPlaybackUrl(hostBase, username, password, "live", streamId, primaryExt))
+            }
+            add(buildPlaybackUrl(primaryBase, username, password, "live", streamId, secondaryExt))
+            otherBases.forEach { hostBase ->
+                add(buildPlaybackUrl(hostBase, username, password, "live", streamId, secondaryExt))
+            }
+        }.distinct().filter { it != primaryUrl }
+
+        return LivePlaybackPlan(
+            primaryUrl = primaryUrl,
+            streamType = primaryStreamType,
+            formatMode = effectiveMode,
+            fallbackUrls = fallbacks
+        )
     }
 
     /**

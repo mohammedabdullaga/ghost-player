@@ -14,7 +14,7 @@ interface EspnScoreboardApiService {
     @GET("apis/site/v2/sports/soccer/{leagueSlug}/scoreboard")
     suspend fun getLeagueScoreboard(
         @Path("leagueSlug") leagueSlug: String,
-        @Query("dates") dates: String
+        @Query("dates") dates: String? = null
     ): EspnScoreboardResponse
 }
 

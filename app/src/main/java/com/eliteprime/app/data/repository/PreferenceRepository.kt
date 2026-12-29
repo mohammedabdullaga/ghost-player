@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import com.eliteprime.app.domain.model.HomeShelfConfigManager
+import com.eliteprime.app.domain.model.HomeShelfId
+import com.eliteprime.app.domain.model.HomeShelfItemConfig
 import com.eliteprime.app.player.PlayerSubtitleStyle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,11 +56,61 @@ class PreferenceRepository @Inject constructor(
     private val _playerEngineMode = MutableStateFlow(prefs.getString("player_engine_mode", "EXO") ?: "EXO")
     val playerEngineMode: StateFlow<String> = _playerEngineMode
 
+    private val _liveStreamFormatMode = MutableStateFlow(
+        normalizeLiveStreamFormatPref(prefs.getString("live_stream_format_mode", "AUTO"))
+    )
+    val liveStreamFormatMode: StateFlow<String> = _liveStreamFormatMode
+
     private val _preferredOrientation = MutableStateFlow(prefs.getString("preferred_orientation", "PORTRAIT") ?: "PORTRAIT")
     val preferredOrientation: StateFlow<String> = _preferredOrientation
 
     private val _hideNonArContent = MutableStateFlow(prefs.getBoolean("hide_non_ar_content", true))
     val hideNonArContent: StateFlow<Boolean> = _hideNonArContent
+
+    private val _homeShelves = MutableStateFlow(
+        HomeShelfConfigManager.deserialize(prefs.getString("home_shelves_config", null))
+    )
+    val homeShelves: StateFlow<List<HomeShelfItemConfig>> = _homeShelves
+
+    private val _hasCustomHomeShelves = MutableStateFlow(prefs.contains("home_shelves_config"))
+    val hasCustomHomeShelves: StateFlow<Boolean> = _hasCustomHomeShelves
+
+    private val _userThemePreset = MutableStateFlow(prefs.getString("user_theme_preset", null))
+    val userThemePreset: StateFlow<String?> = _userThemePreset
+
+    fun setUserThemePreset(preset: String?) {
+        val normalized = preset?.trim()?.lowercase()?.takeIf {
+            it == "meem_classic" || it == "midnight_navy" || it == "velvet_rose" || it == "custom"
+        }
+        prefs.edit().apply {
+            if (normalized == null) remove("user_theme_preset") else putString("user_theme_preset", normalized)
+        }.apply()
+        _userThemePreset.value = normalized
+    }
+
+    fun setHomeShelves(shelves: List<HomeShelfItemConfig>) {
+        prefs.edit().putString("home_shelves_config", HomeShelfConfigManager.serialize(shelves)).apply()
+        _homeShelves.value = shelves
+        _hasCustomHomeShelves.value = true
+    }
+
+    fun toggleHomeShelf(id: HomeShelfId) {
+        setHomeShelves(HomeShelfConfigManager.toggle(_homeShelves.value, id))
+    }
+
+    fun moveHomeShelfUp(id: HomeShelfId) {
+        setHomeShelves(HomeShelfConfigManager.moveUp(_homeShelves.value, id))
+    }
+
+    fun moveHomeShelfDown(id: HomeShelfId) {
+        setHomeShelves(HomeShelfConfigManager.moveDown(_homeShelves.value, id))
+    }
+
+    fun resetHomeShelvesToDefault() {
+        prefs.edit().remove("home_shelves_config").apply()
+        _homeShelves.value = HomeShelfConfigManager.defaultShelves()
+        _hasCustomHomeShelves.value = false
+    }
 
     fun setHideNonArContent(hide: Boolean) {
         prefs.edit().putBoolean("hide_non_ar_content", hide).apply()
@@ -170,6 +223,19 @@ class PreferenceRepository @Inject constructor(
     fun setPlayerEngineMode(mode: String) {
         prefs.edit().putString("player_engine_mode", mode).apply()
         _playerEngineMode.value = mode
+    }
+
+    fun setLiveStreamFormatMode(mode: String) {
+        val normalized = normalizeLiveStreamFormatPref(mode)
+        prefs.edit().putString("live_stream_format_mode", normalized).apply()
+        _liveStreamFormatMode.value = normalized
+    }
+
+    private fun normalizeLiveStreamFormatPref(raw: String?): String = when (raw?.trim()?.uppercase()) {
+        "HLS" -> "HLS"
+        "M3U8" -> "M3U8"
+        "MPEG_TS", "TS" -> "MPEG_TS"
+        else -> "AUTO"
     }
 
     fun getLastUpdateCheckTimestamp(): Long = prefs.getLong("last_update_check_timestamp", 0L)

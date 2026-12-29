@@ -14,7 +14,6 @@ import com.eliteprime.app.data.model.BrandChannelQualityParser
 import com.eliteprime.app.data.model.BrandQualityFilter
 import com.eliteprime.app.data.model.BrandQualityPriority
 import com.eliteprime.app.data.model.BrandResolvedChannel
-import com.eliteprime.app.data.remote.XtreamUrlFactory
 import com.eliteprime.app.data.repository.BrandCatalogRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.StreamInfo
@@ -24,6 +23,7 @@ import com.eliteprime.app.player.PlaybackState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerViewMode
+import com.eliteprime.app.ui.navigation.LastDestinationStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,7 +61,8 @@ class BrandCatalogViewModel @Inject constructor(
     private val repository: BrandCatalogRepository,
     private val xtreamRepository: XtreamRepository,
     val playerEngine: PlayerEngine,
-    val globalPlayerState: GlobalPlayerState
+    val globalPlayerState: GlobalPlayerState,
+    private val lastDestinationStore: LastDestinationStore
 ) : ViewModel() {
 
     private val initialBrandKey: String =
@@ -87,13 +88,18 @@ class BrandCatalogViewModel @Inject constructor(
     var lastDirectoryBrandKey: String? = null
 
     init {
+        val suppressInitialAutoPreview = lastDestinationStore.consumeSuppressAutoPreview()
         viewModelScope.launch {
             val counts = repository.getBrandCounts()
             _uiState.update { it.copy(brandCounts = counts) }
             if (initialBrandKey == BrandCatalogRegistry.KEY_EXPLORE_ALL) {
                 _uiState.update { it.copy(isDirectoryMode = true, isLoading = false) }
             } else {
-                loadBrandChannels(brandKey = initialBrandKey, fromDirectory = false)
+                loadBrandChannels(
+                    brandKey = initialBrandKey,
+                    fromDirectory = false,
+                    autoPreview = !suppressInitialAutoPreview
+                )
             }
         }
     }
@@ -109,13 +115,21 @@ class BrandCatalogViewModel @Inject constructor(
             lastDirectoryBrandKey = normalized
         }
         lastFocusedListKey = null
-        loadBrandChannels(brandKey = normalized, fromDirectory = fromDir)
+        lastDestinationStore.recordInScreenRoute(
+            route = "brand_catalog/${LastDestinationStore.encodeRouteSegment(normalized)}",
+            isBack = false
+        )
+        loadBrandChannels(brandKey = normalized, fromDirectory = fromDir, autoPreview = true)
     }
 
     fun openAllBrandsDirectory() {
         loadBrandJob?.cancel()
         filterJob?.cancel()
         clearPreview()
+        lastDestinationStore.recordInScreenRoute(
+            route = "brand_catalog/${BrandCatalogRegistry.KEY_EXPLORE_ALL}",
+            isBack = true
+        )
         _uiState.update {
             it.copy(
                 isDirectoryMode = true,
@@ -225,21 +239,16 @@ class BrandCatalogViewModel @Inject constructor(
 
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
-            val account = xtreamRepository.getAccount() ?: return@launch
-            val url = XtreamUrlFactory.buildPlaybackUrl(
-                serverUrl = account.serverUrl,
-                username = account.username,
-                password = account.password,
-                kind = "live",
-                streamId = channel.streamId
-            )
+            val plan = xtreamRepository.buildLivePlaybackPlan(channel.streamId) ?: return@launch
             playerEngine.prepare(
                 StreamInfo(
-                    channel.streamId,
-                    channel.displayName,
-                    url,
-                    StreamType.MPEG_TS,
-                    isLive = true
+                    streamId = channel.streamId,
+                    name = channel.displayName,
+                    url = plan.primaryUrl,
+                    streamType = plan.streamType,
+                    isLive = true,
+                    fallbackUrls = plan.fallbackUrls,
+                    liveFormatMode = plan.formatMode
                 )
             )
             playerEngine.play()
@@ -354,7 +363,11 @@ class BrandCatalogViewModel @Inject constructor(
         }
     }
 
-    private fun loadBrandChannels(brandKey: String, fromDirectory: Boolean) {
+    private fun loadBrandChannels(
+        brandKey: String,
+        fromDirectory: Boolean,
+        autoPreview: Boolean = true
+    ) {
         loadBrandJob?.cancel()
         filterJob?.cancel()
         clearPreview()
@@ -405,7 +418,7 @@ class BrandCatalogViewModel @Inject constructor(
                     beinTabCounts = beinCounts
                 )
             }
-            recomputeFilteredAndGrouped(autoPreviewIfNone = true)
+            recomputeFilteredAndGrouped(autoPreviewIfNone = autoPreview)
         }
     }
 

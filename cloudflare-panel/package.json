@@ -1,0 +1,23 @@
+{
+  "name": "meem-control-panel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-tenant Cloudflare Workers + D1 + R2 Control Panel for MeeM TV and future white-label brands",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js",
+    "db:migrate:local": "wrangler d1 execute meem-control-db --local --file=./migrations/0001_init.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0002_ui_controls.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0003_sports_radar_meta.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0004_card_surfaces.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0005_intro_and_custom_theme.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0006_brand_xtream_and_item_order.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0007_hero_banner.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0008_commentary_channels.sql && wrangler d1 execute meem-control-db --local --file=./migrations/0009_commentary_studio_tuning.sql",
+    "db:migrate:remote": "wrangler d1 execute meem-control-db --remote --file=./migrations/0001_init.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0002_ui_controls.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0003_sports_radar_meta.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0004_card_surfaces.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0005_intro_and_custom_theme.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0006_brand_xtream_and_item_order.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0007_hero_banner.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0008_commentary_channels.sql && wrangler d1 execute meem-control-db --remote --file=./migrations/0009_commentary_studio_tuning.sql",
+    "db:migrate:0005:remote": "wrangler d1 execute meem-control-db --remote --file=./migrations/0005_intro_and_custom_theme.sql",
+    "db:migrate:0006:remote": "wrangler d1 execute meem-control-db --remote --file=./migrations/0006_brand_xtream_and_item_order.sql",
+    "db:migrate:0007:remote": "wrangler d1 execute meem-control-db --remote --file=./migrations/0007_hero_banner.sql",
+    "db:migrate:0008:remote": "wrangler d1 execute meem-control-db --remote --file=./migrations/0008_commentary_channels.sql",
+    "db:migrate:0009:remote": "wrangler d1 execute meem-control-db --remote --file=./migrations/0009_commentary_studio_tuning.sql",
+    "sync:catalog": "node scripts/sync-brand-catalog.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

@@ -9,6 +9,7 @@ import com.eliteprime.app.data.remote.XtreamApi
 import com.eliteprime.app.data.remote.XtreamSeasonResponse
 import com.eliteprime.app.data.remote.XtreamStreamParser
 import com.eliteprime.app.data.remote.XtreamUrlFactory
+import com.eliteprime.app.domain.model.LiveStreamFormatMode
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import io.objectbox.BoxStore
 import kotlinx.coroutines.CancellationException
@@ -49,7 +50,6 @@ class XtreamRepository @Inject constructor(
 ) {
     private val TAG = "XtreamRepository"
     private val livePruneMutex = Mutex()
-    private val TMDB_API_KEY = "77db3c693088e47469e0df1feebb4a4c"
     private val accountBox = boxStore.boxFor(XtreamAccount::class.java)
     private val categoryBox = boxStore.boxFor(Category::class.java)
     private val liveBox = boxStore.boxFor(LiveStream::class.java)
@@ -58,9 +58,10 @@ class XtreamRepository @Inject constructor(
     private val epgBox = boxStore.boxFor(EPGProgram::class.java)
     private val checkedArtworkMovieIds = ConcurrentHashMap.newKeySet<Long>()
     private val checkedArtworkSeriesIds = ConcurrentHashMap.newKeySet<Long>()
+    private val urlProbeCache = UrlProbeCache()
 
-    private fun resolveTmdbApiKey(): String {
-        return configRepository.getTmdbApiKey()?.takeIf { it.isNotBlank() } ?: TMDB_API_KEY
+    private suspend fun resolveTmdbApiKey(): String? {
+        return configRepository.ensureTmdbApiKey()
     }
 
     private fun buildCleanTmdbQuery(rawTitle: String): Pair<String, Int?> {
@@ -101,7 +102,7 @@ class XtreamRepository @Inject constructor(
                     boxStore.runInTx {
                         accountBox.removeAll()
                         accountBox.put(XtreamAccount(
-                            name = "MeeM TV",
+                            name = configRepository.currentAppName(),
                             serverUrl = baseUrl,
                             username = user,
                             password = pass,
@@ -153,7 +154,7 @@ class XtreamRepository @Inject constructor(
             .map { if (it.url.endsWith("/")) it.url else "${it.url}/" }
 
         // If the saved serverUrl is still in active config AND working, use it
-        if (activeHosts.contains(account.serverUrl) && isUrlWorking("${account.serverUrl}player_api.php")) {
+        if (activeHosts.contains(account.serverUrl) && isUrlWorking("${account.serverUrl}player_api.php", useCache = false)) {
             return account
         }
 
@@ -162,7 +163,7 @@ class XtreamRepository @Inject constructor(
             if (baseUrl == account.serverUrl) continue // already tried above
 
             val probeUrl = "${baseUrl}player_api.php?username=${account.username}&password=${account.password}&action=get_live_categories"
-            if (isUrlWorking(probeUrl)) {
+            if (isUrlWorking(probeUrl, useCache = false)) {
                 Log.i(TAG, "Failover successful! Switching from ${account.serverUrl} to $baseUrl")
                 account.serverUrl = baseUrl
                 accountBox.put(account)
@@ -207,7 +208,7 @@ class XtreamRepository @Inject constructor(
             suspend fun probeHost(hostUrl: String): Boolean {
                 if (hostUrl.isBlank()) return false
                 val probeUrl = "${hostUrl}player_api.php?username=${account.username}&password=${account.password}&action=get_live_categories"
-                return isUrlWorking(probeUrl)
+                return isUrlWorking(probeUrl, useCache = false)
             }
 
             val isCurrentWorking = currentHost.isNotBlank() &&
@@ -260,11 +261,48 @@ class XtreamRepository @Inject constructor(
         }
     }
 
+    /**
+     * Resolves the effective Live TV stream format:
+     * user override from Settings if explicitly set (HLS, M3U8, MPEG_TS),
+     * otherwise the Cloudflare Control Panel brand default (defaults to HLS).
+     */
+    fun resolveEffectiveLiveStreamFormat(): LiveStreamFormatMode {
+        val userPref = LiveStreamFormatMode.fromPreference(preferenceRepository.liveStreamFormatMode.value)
+        return if (userPref == LiveStreamFormatMode.AUTO) {
+            configRepository.getDefaultLiveStreamFormat()
+        } else {
+            userPref
+        }
+    }
+
+    /**
+     * Builds the ordered primary URL, [com.eliteprime.app.domain.model.StreamType], format mode,
+     * and cross-host + cross-format fallbacks for a Live TV channel.
+     */
+    suspend fun buildLivePlaybackPlan(streamId: Long): XtreamUrlFactory.LivePlaybackPlan? {
+        val account = getAccount() ?: return null
+        val effectiveFormat = resolveEffectiveLiveStreamFormat()
+        return XtreamUrlFactory.buildLivePlaybackPlan(
+            serverUrl = account.serverUrl,
+            username = account.username,
+            password = account.password,
+            streamId = streamId,
+            formatMode = effectiveFormat,
+            alternateHostUrls = getActiveHostUrls()
+        )
+    }
+
     suspend fun getPlaybackUrlCandidates(
         kind: String,
         streamId: Long,
         extension: String? = null
     ): List<String> {
+        if (kind == "live" && extension.isNullOrBlank()) {
+            val plan = buildLivePlaybackPlan(streamId) ?: return emptyList()
+            val urls = listOf(plan.primaryUrl) + plan.fallbackUrls
+            Log.i(TAG, "Live playback candidates (${plan.formatMode.wireValue}) for live/$streamId: ${urls.size} URLs")
+            return urls
+        }
         val account = getAccount() ?: return emptyList()
         val allHosts = configRepository.getActiveHosts()
         val urls = mutableListOf<String>()
@@ -287,7 +325,7 @@ class XtreamRepository @Inject constructor(
         return urls
     }
 
-    private suspend fun isUrlWorking(url: String?): Boolean {
+    private suspend fun isUrlWorking(url: String?, useCache: Boolean = true): Boolean {
         val trimmed = url?.trim()
         if (trimmed.isNullOrBlank()) return false
         if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
@@ -296,6 +334,14 @@ class XtreamRepository @Inject constructor(
         if (trimmed.contains("image.tmdb.org", ignoreCase = true)) {
             return true
         }
+        return if (useCache) {
+            urlProbeCache.getOrProbe(trimmed) { executeUrlProbe(trimmed) }
+        } else {
+            executeUrlProbe(trimmed)
+        }
+    }
+
+    private suspend fun executeUrlProbe(trimmed: String): Boolean {
         return withContext(Dispatchers.IO) {
             try {
                 // Fast lightweight HEAD probe first to avoid downloading full poster bytes
@@ -469,6 +515,9 @@ class XtreamRepository @Inject constructor(
         sportsChannelMatcher.invalidateCache()
         sportsRadarRepository.clearInMemoryCaches()
         trendingMediaRepository.invalidateMemoryCache(clearPersistedSnapshot = true)
+        checkedArtworkMovieIds.clear()
+        checkedArtworkSeriesIds.clear()
+        urlProbeCache.clear()
         userCloudSyncRepository.onAccountClearedOrSwitched()
     }
 
@@ -912,7 +961,7 @@ class XtreamRepository @Inject constructor(
                     try {
                         val apiKey = resolveTmdbApiKey()
                         val (cleanQuery, year) = buildCleanTmdbQuery(series.name)
-                        val result = if (cleanQuery.length >= 2) {
+                        val result = if (!apiKey.isNullOrBlank() && cleanQuery.length >= 2) {
                             tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                                 ?: tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                         } else null
@@ -958,9 +1007,44 @@ class XtreamRepository @Inject constructor(
             }
             
             boxStore.runInTx {
-                // 1. Snapshot existing progress for all episodes of this series
+                // 1. Snapshot existing progress for all episodes of this series + cloud-synced PlaybackHistory
                 val existingEpisodes = episodeBox.query().equal(Episode_.seriesId, series.id).build().use { it.find() }
-                val progressMap = existingEpisodes.associate { it.id to Triple(it.watchProgress, it.totalDuration, it.lastWatchedAt) }
+                val progressByEpId = HashMap<Long, Triple<Long, Long, Long>>()
+                val progressBySeasonEp = HashMap<Pair<Int, Int>, Triple<Long, Long, Long>>()
+
+                existingEpisodes.forEach { ep ->
+                    progressByEpId[ep.id] = Triple(ep.watchProgress, ep.totalDuration, ep.lastWatchedAt)
+                    if (ep.seasonNumber > 0 && ep.episodeNumber > 0) {
+                        progressBySeasonEp[ep.seasonNumber to ep.episodeNumber] =
+                            Triple(ep.watchProgress, ep.totalDuration, ep.lastWatchedAt)
+                    }
+                }
+
+                // Overlay cloud-synced PlaybackHistory progress (covers newly switched devices with 0 cached episodes)
+                val historyBox = boxStore.boxFor(PlaybackHistory::class.java)
+                val syncedHistory = historyBox.query()
+                    .equal(PlaybackHistory_.seriesId, series.id)
+                    .build().use { it.find() }
+                syncedHistory.forEach { h ->
+                    val candidate = Triple(h.lastPositionMs, h.durationMs, h.lastPlayedAt)
+                    val prevById = progressByEpId[h.streamId]
+                    if (prevById == null || candidate.third > prevById.third ||
+                        (candidate.third == prevById.third && candidate.first > prevById.first)
+                    ) {
+                        progressByEpId[h.streamId] = candidate
+                    }
+                    val sn = h.seasonNumber ?: 0
+                    val en = h.episodeNumber ?: 0
+                    if (sn > 0 && en > 0) {
+                        val key = sn to en
+                        val prevBySE = progressBySeasonEp[key]
+                        if (prevBySE == null || candidate.third > prevBySE.third ||
+                            (candidate.third == prevBySE.third && candidate.first > prevBySE.first)
+                        ) {
+                            progressBySeasonEp[key] = candidate
+                        }
+                    }
+                }
 
                 // 2. Clear old seasons/episodes for this series
                 val oldSeasons = seasonBox.query().equal(Season_.seriesId, series.id).build().use { it.find() }
@@ -986,13 +1070,14 @@ class XtreamRepository @Inject constructor(
                     
                     response.episodes?.get(s.seasonNumber.toString())?.forEach { eDto ->
                         val epId = eDto.id?.toLongOrNull() ?: 0L
-                        val progress = progressMap[epId]
+                        val resolvedSeasonNum = if (eDto.season > 0) eDto.season else s.seasonNumber
+                        val progress = progressByEpId[epId] ?: progressBySeasonEp[resolvedSeasonNum to eDto.episodeNum]
 
                         val episode = Episode(
                             id = epId,
                             title = eDto.title ?: eDto.infoMetadata?.name ?: "Episode ${eDto.episodeNum}",
                             containerExtension = eDto.containerExtension,
-                            seasonNumber = if (eDto.season > 0) eDto.season else s.seasonNumber,
+                            seasonNumber = resolvedSeasonNum,
                             episodeNumber = eDto.episodeNum,
                             duration = eDto.infoMetadata?.duration,
                             plot = eDto.infoMetadata?.plot,
@@ -1042,7 +1127,7 @@ class XtreamRepository @Inject constructor(
                     try {
                         val apiKey = resolveTmdbApiKey()
                         val (cleanQuery, year) = buildCleanTmdbQuery(movie.name)
-                        val result = if (cleanQuery.length >= 2) {
+                        val result = if (!apiKey.isNullOrBlank() && cleanQuery.length >= 2) {
                             tmdbApi.searchMovie(apiKey, cleanQuery, year = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                                 ?: tmdbApi.searchMovie(apiKey, cleanQuery, year = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                         } else null
@@ -1156,7 +1241,7 @@ class XtreamRepository @Inject constructor(
                             try {
                                 val apiKey = resolveTmdbApiKey()
                                 val (cleanQuery, year) = buildCleanTmdbQuery(refreshed.name)
-                                val result = if (cleanQuery.length >= 2) {
+                                val result = if (!apiKey.isNullOrBlank() && cleanQuery.length >= 2) {
                                     tmdbApi.searchMovie(apiKey, cleanQuery, year = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                                         ?: tmdbApi.searchMovie(apiKey, cleanQuery, year = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                                 } else null
@@ -1231,7 +1316,7 @@ class XtreamRepository @Inject constructor(
                             try {
                                 val apiKey = resolveTmdbApiKey()
                                 val (cleanQuery, year) = buildCleanTmdbQuery(refreshed.name)
-                                val result = if (cleanQuery.length >= 2) {
+                                val result = if (!apiKey.isNullOrBlank() && cleanQuery.length >= 2) {
                                     tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = year).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                                         ?: tmdbApi.searchTv(apiKey, cleanQuery, firstAirDateYear = null).results.firstOrNull { !it.poster_path.isNullOrBlank() }
                                 } else null

@@ -48,6 +48,7 @@ import com.eliteprime.app.util.formatPositionMs
 @Composable
 fun MobilePortraitSeriesDetailScreen(
     series: Series,
+    tmdbLogoUrl: String? = null,
     seasons: List<SeasonWithEpisodes> = emptyList(),
     selectedSeason: SeasonWithEpisodes? = null,
     resumeEpisode: Episode?,
@@ -264,14 +265,14 @@ fun MobilePortraitSeriesDetailScreen(
                                     )
                                 }
 
-                                Text(
-                                    text = cleanTitle,
-                                    color = AppColors.TextPrimary,
+                                DetailTitleOrLogo(
+                                    title = cleanTitle,
+                                    logoUrl = tmdbLogoUrl,
+                                    logoMaxHeight = 46.dp,
+                                    logoMaxWidth = 200.dp,
                                     fontSize = 19.sp,
                                     lineHeight = 23.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 3
                                 )
 
                                 Row(

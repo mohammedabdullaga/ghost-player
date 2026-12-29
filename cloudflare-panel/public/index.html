@@ -1,0 +1,1646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MeeM Multi-Brand Control Panel</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Login Gate -->
+  <div id="login-view" class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-badge">CLOUDFLARE WORKERS • D1 • R2</div>
+      <h1>Multi-Brand Control Panel</h1>
+      <p class="muted">
+        Sign in with your Worker <code>ADMIN_TOKEN</code> secret to manage Home, Movies, Series, themes, and failover hosts.
+      </p>
+      <form id="login-form" autocomplete="off">
+        <label class="field">
+          <span>Admin Token</span>
+          <input
+            id="login-token-input"
+            type="password"
+            placeholder="Paste ADMIN_TOKEN secret"
+            required
+            autocomplete="off"
+          />
+        </label>
+        <div id="login-error" class="inline-error hidden"></div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary btn-full">
+          Unlock Control Panel
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Dashboard -->
+  <div id="app-view" class="app-layout hidden">
+    <!-- Left Sidebar Navigation -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">
+          <img id="sidebar-brand-logo" class="sidebar-logo-img hidden" alt="" />
+          <span id="sidebar-brand-dot" class="dot"></span>
+          <div>
+            <div id="sidebar-brand-name" class="topbar-title">MeeM TV</div>
+            <div class="topbar-sub">Edge Control Panel</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-switcher">
+        <label for="brand-selector" class="sidebar-label">Active Brand</label>
+        <select id="brand-selector" class="select-input"></select>
+        <button id="add-brand-btn" type="button" class="btn btn-secondary btn-full small-btn">+ Add New Brand</button>
+      </div>
+
+      <nav class="sidebar-nav" role="tablist" aria-label="Control Panel Pages">
+        <div class="nav-group-label">App Pages</div>
+        <button class="nav-item active" data-page="home" role="tab" aria-selected="true">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">🏠</span>
+            <span>Home</span>
+          </span>
+          <span id="nav-count-home" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-page="live" role="tab" aria-selected="false">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">📡</span>
+            <span>Live TV</span>
+          </span>
+          <span id="nav-count-live" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-page="movies" role="tab" aria-selected="false">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">🎬</span>
+            <span>Movies</span>
+          </span>
+          <span id="nav-count-movies" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-page="series" role="tab" aria-selected="false">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">📺</span>
+            <span>Series</span>
+          </span>
+          <span id="nav-count-series" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-page="commentary" role="tab" aria-selected="false">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">🎙️</span>
+            <span>Commentary Studio</span>
+          </span>
+          <span id="nav-count-commentary" class="nav-count">0</span>
+        </button>
+
+        <div class="nav-group-label">App Settings</div>
+        <button class="nav-item" data-page="catalog" role="tab" aria-selected="false">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">🔗</span>
+            <span>Media Server</span>
+          </span>
+          <span id="nav-catalog-status" class="nav-count">Off</span>
+        </button>
+        <button class="nav-item" data-page="branding" role="tab" aria-selected="false">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">🎨</span>
+            <span>Branding &amp; Theme</span>
+          </span>
+        </button>
+        <button class="nav-item" data-page="hosts" role="tab" aria-selected="false">
+          <span class="nav-item-main">
+            <span class="nav-icon" aria-hidden="true">🌐</span>
+            <span>Hosts &amp; Updates</span>
+          </span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a id="public-config-link" class="endpoint-pill" target="_blank" rel="noopener noreferrer">
+          /api/v1/config/meem_tv
+        </a>
+        <button id="logout-btn" type="button" class="btn btn-ghost btn-full small-btn">Sign Out</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <header class="workspace-header">
+        <div>
+          <h1 id="page-heading">Home Page</h1>
+          <p id="page-subheading" class="muted">
+            Control Home shelves, Live TV brand cards, and top-level layout shown when users open the app.
+          </p>
+        </div>
+        <div class="workspace-meta">
+          <span id="global-updated-at" class="muted small"></span>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- PAGE 1: HOME PAGE -->
+        <section id="page-home" class="page-panel active">
+          <div class="stats-row">
+            <div class="stat-box">
+              <span class="stat-label">Pinned to Home</span>
+              <strong id="stat-home-total" class="stat-value">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Visible on Home</span>
+              <strong id="stat-home-visible" class="stat-value text-success">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Hidden</span>
+              <strong id="stat-home-hidden" class="stat-value text-muted">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Home Shelves</span>
+              <strong id="stat-home-rows" class="stat-value">6</strong>
+            </div>
+          </div>
+
+          <!-- Custom Hero Banner (Image & Message) -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Custom Hero Banner (Image &amp; Message)</h2>
+                <p class="muted">
+                  Display your own custom announcement image and/or message in the Home screen Hero section. Leave Title &amp; Message empty to show a clean, unobstructed banner image so users can read text inside the graphic.
+                </p>
+              </div>
+              <label class="toggle-row" style="margin: 0;">
+                <input id="hero-banner-enabled-toggle" type="checkbox" />
+                <span><strong>Enable Custom Hero</strong></span>
+              </label>
+            </div>
+
+            <div class="grid-two">
+              <div>
+                <div class="field-with-upload">
+                  <label class="field flex-1">
+                    <span>Hero Banner Image URL (HTTPS)</span>
+                    <input
+                      id="hero-banner-image-url-input"
+                      type="url"
+                      placeholder="https://.../heroes/banner.png (recommended 16:9 PNG/WebP/JPG)"
+                    />
+                  </label>
+                  <label class="btn btn-secondary upload-btn">
+                    Upload Image to R2
+                    <input
+                      id="hero-banner-upload-file"
+                      type="file"
+                      accept="image/png,image/webp,image/jpeg,image/gif"
+                      hidden
+                    />
+                  </label>
+                </div>
+
+                <div class="grid-two">
+                  <label class="field">
+                    <span>Badge Pill (Optional, max 40 chars)</span>
+                    <input
+                      id="hero-banner-badge-input"
+                      type="text"
+                      maxlength="40"
+                      placeholder="e.g. ANNOUNCEMENT or NEW"
+                    />
+                  </label>
+                  <label class="field">
+                    <span>Headline Title (Optional, max 120 chars)</span>
+                    <input
+                      id="hero-banner-title-input"
+                      type="text"
+                      maxlength="120"
+                      placeholder="e.g. Welcome to MeeM TV"
+                    />
+                  </label>
+                </div>
+
+                <label class="field">
+                  <span>Message / Body (Optional, max 400 chars — Arabic &amp; English supported)</span>
+                  <textarea
+                    id="hero-banner-message-input"
+                    rows="3"
+                    maxlength="400"
+                    placeholder="Write a readable announcement or feature highlight for your users..."
+                  ></textarea>
+                </label>
+              </div>
+
+              <div class="hero-banner-preview-col">
+                <div class="hero-banner-preview-label">
+                  <span class="muted small">Live Home Hero Preview</span>
+                  <span id="hero-banner-status-pill" class="badge badge-muted">Disabled</span>
+                </div>
+                <div id="hero-banner-preview-stage" class="hero-banner-preview-stage">
+                  <img id="hero-banner-preview-img" class="hidden" alt="Custom Hero Banner Preview" />
+                  <div id="hero-banner-preview-scrim" class="hero-banner-preview-scrim hidden"></div>
+                  <div id="hero-banner-preview-copy" class="hero-banner-preview-copy hidden">
+                    <span id="hero-banner-preview-badge" class="hero-banner-preview-badge hidden"></span>
+                    <h3 id="hero-banner-preview-title" class="hero-banner-preview-title hidden"></h3>
+                    <p id="hero-banner-preview-message" class="hero-banner-preview-message hidden"></p>
+                  </div>
+                  <span id="hero-banner-preview-placeholder" class="muted small">
+                    Upload an image or type a message to preview your custom Hero Banner
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card-footer">
+              <div class="row-actions-inline">
+                <button id="clear-hero-banner-btn" type="button" class="btn btn-ghost small-btn">Clear Fields</button>
+                <span class="muted small">Disable to automatically restore the dynamic Movies/Series hero carousel.</span>
+              </div>
+              <button id="save-hero-banner-btn" type="button" class="btn btn-primary">Save Hero Banner</button>
+            </div>
+          </div>
+
+          <!-- Home Featured / Campaign Cards ONLY -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Home Featured &amp; Campaign Cards</h2>
+                <p class="muted">
+                  Only cards explicitly pinned to <strong>Home</strong> (e.g., <strong>Ramadan</strong> or seasonal campaigns) appear on the Home feed. Live TV, Movies, and Series catalog cards stay on their own tabs unless you toggle <strong>Show on Home</strong>.
+                </p>
+              </div>
+              <button type="button" class="btn btn-primary" data-add-card-surface="home">+ Add Home Campaign Card</button>
+            </div>
+
+            <div class="section-toolbar">
+              <input
+                id="search-cards-home"
+                type="search"
+                class="text-input toolbar-search"
+                placeholder="Search Home-pinned cards by title or category ID..."
+              />
+              <div class="filter-pills" data-filter-group="home">
+                <button type="button" class="filter-pill active" data-filter-value="all">All</button>
+                <button type="button" class="filter-pill" data-filter-value="enabled">Visible</button>
+                <button type="button" class="filter-pill" data-filter-value="disabled">Hidden</button>
+              </div>
+            </div>
+
+            <div id="cards-grid-home" class="cards-grid"></div>
+          </div>
+
+          <!-- Home Screen Layout & Row Order -->
+          <div class="grid-two">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Home Shelf Order</h2>
+                  <p class="muted">
+                    Arrange the exact vertical order of rows on the Android Home screen.
+                  </p>
+                </div>
+                <div class="row-actions-inline">
+                  <button id="reset-row-order-btn" type="button" class="btn btn-ghost small-btn">Reset</button>
+                  <button id="save-row-order-btn" type="button" class="btn btn-primary small-btn">Save Order</button>
+                </div>
+              </div>
+              <div id="home-row-order-list" class="hosts-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Home Display Toggles</h2>
+                  <p class="muted">
+                    Quick controls for the Home hero banner and top navigation bar.
+                  </p>
+                </div>
+              </div>
+              <div class="ui-toggles-grid">
+                <label class="toggle-row">
+                  <input id="home-hero-logo-toggle" type="checkbox" checked />
+                  <span>Show TMDB Hero Title Logo Overlay</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="home-navbar-labels-toggle" type="checkbox" checked />
+                  <span>Show Smart Navbar Pill Labels</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="home-allow-theme-switch-toggle" type="checkbox" checked />
+                  <span>Allow Users to Switch Theme in Settings</span>
+                </label>
+              </div>
+              <div class="card-footer">
+                <span class="muted small">Synced with Branding &amp; Theme</span>
+                <button id="save-home-toggles-btn" type="button" class="btn btn-primary small-btn">Save Display Toggles</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 2: LIVE TV PAGE -->
+        <section id="page-live" class="page-panel hidden">
+          <div class="stats-row stats-row-3">
+            <div class="stat-box">
+              <span class="stat-label">Live TV Cards</span>
+              <strong id="stat-live-total" class="stat-value">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Visible in App</span>
+              <strong id="stat-live-visible" class="stat-value text-success">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Hidden</span>
+              <strong id="stat-live-hidden" class="stat-value text-muted">0</strong>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Live TV Network Cards</h2>
+                <p class="muted">
+                  Manage Live TV network cards shown on the <strong>Live TV</strong> tab (beIN, SSC, OSN, MBC, Shahid, etc.). Toggle <strong>Show on Home</strong> only for featured campaigns.
+                </p>
+              </div>
+              <button type="button" class="btn btn-primary" data-add-card-surface="live">+ Add Live TV Card</button>
+            </div>
+
+            <div class="section-toolbar">
+              <input
+                id="search-cards-live"
+                type="search"
+                class="text-input toolbar-search"
+                placeholder="Search Live TV cards by title or category ID..."
+              />
+              <div class="filter-pills" data-filter-group="live">
+                <button type="button" class="filter-pill active" data-filter-value="all">All</button>
+                <button type="button" class="filter-pill" data-filter-value="enabled">Visible</button>
+                <button type="button" class="filter-pill" data-filter-value="disabled">Hidden</button>
+              </div>
+            </div>
+
+            <div id="cards-grid-live" class="cards-grid"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 3: MOVIES PAGE (VOD) -->
+        <section id="page-movies" class="page-panel hidden">
+          <div class="stats-row stats-row-3">
+            <div class="stat-box">
+              <span class="stat-label">Movies (VOD) Cards</span>
+              <strong id="stat-vod-total" class="stat-value">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Visible in App</span>
+              <strong id="stat-vod-visible" class="stat-value text-success">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Hidden</span>
+              <strong id="stat-vod-hidden" class="stat-value text-muted">0</strong>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Movies (VOD) Brand Cards</h2>
+                <p class="muted">
+                  Manage studio &amp; collection cards shown on the <strong>Movies</strong> page (Netflix, Disney+, Apple TV+, Marvel, 4K HDR, etc.).
+                </p>
+              </div>
+              <button type="button" class="btn btn-primary" data-add-card-surface="movies">+ Add Movie Card</button>
+            </div>
+
+            <div class="section-toolbar">
+              <input
+                id="search-cards-vod"
+                type="search"
+                class="text-input toolbar-search"
+                placeholder="Search Movie cards by title or category ID..."
+              />
+              <div class="filter-pills" data-filter-group="vod">
+                <button type="button" class="filter-pill active" data-filter-value="all">All</button>
+                <button type="button" class="filter-pill" data-filter-value="enabled">Visible</button>
+                <button type="button" class="filter-pill" data-filter-value="disabled">Hidden</button>
+              </div>
+            </div>
+
+            <div id="cards-grid-vod" class="cards-grid"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 3: SERIES PAGE -->
+        <section id="page-series" class="page-panel hidden">
+          <div class="stats-row stats-row-3">
+            <div class="stat-box">
+              <span class="stat-label">Series Cards</span>
+              <strong id="stat-series-total" class="stat-value">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Visible in App</span>
+              <strong id="stat-series-visible" class="stat-value text-success">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Hidden</span>
+              <strong id="stat-series-hidden" class="stat-value text-muted">0</strong>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Series Brand Cards</h2>
+                <p class="muted">
+                  Manage network &amp; platform cards shown on the <strong>Series</strong> page (Netflix, Shahid, TOD, WATCH IT, Turkish OTT, etc.).
+                </p>
+              </div>
+              <button type="button" class="btn btn-primary" data-add-card-surface="series">+ Add Series Card</button>
+            </div>
+
+            <div class="section-toolbar">
+              <input
+                id="search-cards-series"
+                type="search"
+                class="text-input toolbar-search"
+                placeholder="Search Series cards by title or category ID..."
+              />
+              <div class="filter-pills" data-filter-group="series">
+                <button type="button" class="filter-pill active" data-filter-value="all">All</button>
+                <button type="button" class="filter-pill" data-filter-value="enabled">Visible</button>
+                <button type="button" class="filter-pill" data-filter-value="disabled">Hidden</button>
+              </div>
+            </div>
+
+            <div id="cards-grid-series" class="cards-grid"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 4B: ARABIC COMMENTARY STUDIO -->
+        <section id="page-commentary" class="page-panel hidden">
+          <div class="stats-row stats-row-3">
+            <div class="stat-box">
+              <span class="stat-label">Studio Status</span>
+              <strong id="stat-commentary-status" class="stat-value">Enabled</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Studio Name</span>
+              <strong id="stat-commentary-title" class="stat-value stat-value-sm">Default</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Active Channels</span>
+              <strong class="stat-value">
+                <span id="stat-commentary-enabled" class="text-success">0</span>
+                <span class="muted small"> / <span id="stat-commentary-total">0</span></span>
+              </strong>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Studio Controller &amp; Tuning</h2>
+                <p class="muted">
+                  Enable or disable the Studio across the app, rename it in Arabic or English, and tune audio sync behavior without rebuilding the app.
+                </p>
+              </div>
+              <div class="row-actions-inline">
+                <label class="toggle-row" style="margin: 0;">
+                  <input id="commentary-studio-enabled-toggle" type="checkbox" checked />
+                  <span><strong>Studio Enabled</strong></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="grid-two">
+              <label class="field">
+                <span>Studio Name / Title (Header &amp; Dialog)</span>
+                <input
+                  id="commentary-studio-title-input"
+                  type="text"
+                  maxlength="80"
+                  placeholder="e.g. Arabic Commentary Studio / استوديو التعليق العربي"
+                />
+              </label>
+              <label class="field">
+                <span>Player Button Label (Short Pill)</span>
+                <input
+                  id="commentary-studio-button-label-input"
+                  type="text"
+                  maxlength="24"
+                  placeholder="e.g. Audio Studio / التعليق"
+                />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Welcome Intro Message (optional)</span>
+              <textarea
+                id="commentary-studio-welcome-desc-input"
+                rows="2"
+                maxlength="300"
+                placeholder="Leave empty to use the built-in localized guide message."
+              ></textarea>
+            </label>
+
+            <div class="studio-toggles-grid">
+              <label class="toggle-row">
+                <input id="commentary-show-welcome-toggle" type="checkbox" checked />
+                <span><strong>Show Welcome Intro Dialog</strong> — display guide popup before opening the sync bar</span>
+              </label>
+              <label class="toggle-row">
+                <input id="commentary-auto-sync-toggle" type="checkbox" checked />
+                <span><strong>Enable Auto-Sync (Scoreboard OCR)</strong> — allow one-tap automatic clock alignment</span>
+              </label>
+              <label class="toggle-row">
+                <input id="commentary-auto-prompt-toggle" type="checkbox" />
+                <span><strong>Auto-Prompt on Foreign Sports Channels</strong> — suggest switching to Arabic audio on foreign feeds</span>
+              </label>
+            </div>
+
+            <div class="grid-three">
+              <label class="field">
+                <span>Manual Fine-Tune Step</span>
+                <select id="commentary-step-ms-select">
+                  <option value="100">0.1s (100 ms)</option>
+                  <option value="250">0.25s (250 ms)</option>
+                  <option value="500" selected>0.5s (500 ms — Default)</option>
+                  <option value="1000">1.0s (1000 ms)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Silent Background Re-Sync</span>
+                <select id="commentary-resync-min-select">
+                  <option value="0">Disabled (Manual Only)</option>
+                  <option value="2">Every 2 minutes</option>
+                  <option value="5" selected>Every 5 minutes (Default)</option>
+                  <option value="10">Every 10 minutes</option>
+                  <option value="15">Every 15 minutes</option>
+                  <option value="30">Every 30 minutes</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Drift Threshold (<strong id="commentary-drift-ms-value">400 ms</strong>)</span>
+                <input
+                  id="commentary-drift-ms-input"
+                  type="range"
+                  min="150"
+                  max="1500"
+                  step="50"
+                  value="400"
+                />
+              </label>
+            </div>
+
+            <div class="card-footer">
+              <button id="reset-commentary-controller-btn" type="button" class="btn btn-ghost">Reset Defaults</button>
+              <button id="save-commentary-controller-btn" type="button" class="btn btn-primary">Save Studio Controller</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Commentary Channels</h2>
+                <p class="muted">
+                  Manage live commentary audio stream URLs synced directly into the Android Live TV &amp; Player Sync Studio — no app rebuild needed when stream URLs or accounts change.
+                </p>
+              </div>
+              <div class="row-actions-inline">
+                <button id="add-commentary-channel-btn" type="button" class="btn btn-primary">+ Add Channel</button>
+              </div>
+            </div>
+
+            <div class="section-toolbar">
+              <input
+                id="search-commentary-channels"
+                type="search"
+                class="text-input toolbar-search"
+                placeholder="Search commentary channels by name, chip label, or URL..."
+              />
+              <span class="muted small">Order below matches the exact chip order in the Studio.</span>
+            </div>
+
+            <div id="commentary-channels-list" class="commentary-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Bulk Update Stream Base URL / Account</h2>
+                <p class="muted">
+                  Switching commentary servers or timeshift credentials? Replace the shared URL prefix across all commentary channels in one click.
+                </p>
+              </div>
+            </div>
+            <div class="grid-two">
+              <label class="field">
+                <span>Current Base Prefix (to replace)</span>
+                <input
+                  id="commentary-from-prefix"
+                  type="url"
+                  placeholder="http://v-77.life/timeshiftaccount/timeshiftghost/"
+                />
+              </label>
+              <label class="field">
+                <span>New Base Prefix</span>
+                <input
+                  id="commentary-to-prefix"
+                  type="url"
+                  placeholder="http://new-server.example/user/pass/"
+                />
+              </label>
+            </div>
+            <div class="card-footer">
+              <span class="muted small">Only channels starting with the Current Base Prefix are updated; stream IDs at the end are preserved.</span>
+              <button id="commentary-bulk-replace-btn" type="button" class="btn btn-secondary">Apply Bulk URL Update</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 4: BRANDING & THEME -->
+        <section id="page-branding" class="page-panel hidden">
+          <div class="grid-two">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Brand Identity &amp; Inside Logo</h2>
+                  <p class="muted">Upload a compressed WebP/PNG logo to R2 or paste an HTTPS asset URL.</p>
+                </div>
+              </div>
+              <label class="field">
+                <span>App Display Name (White-Label Brand Name)</span>
+                <input id="app-name-input" type="text" maxlength="80" placeholder="e.g. Buyer TV" />
+                <span class="brand-helper-note">
+                  Automatically replaces all in-app brand references (Navbar, Settings, About, Account, Onboarding, Updates &amp; TV QR Pairing).
+                </span>
+              </label>
+
+              <div class="field-with-upload">
+                <label class="field flex-1">
+                  <span>Inside Logo URL</span>
+                  <input id="inside-logo-url-input" type="url" placeholder="https://.../logo.webp" />
+                </label>
+                <label class="btn btn-secondary upload-btn">
+                  Upload to R2
+                  <input id="logo-upload-file" type="file" accept="image/webp,image/png,image/jpeg,image/svg+xml" hidden />
+                </label>
+              </div>
+
+              <div class="logo-preview-box">
+                <img id="inside-logo-preview" alt="Inside Logo Preview" class="hidden" crossorigin="anonymous" />
+                <span id="inside-logo-placeholder" class="muted small">No inside logo configured</span>
+              </div>
+
+              <div class="logo-palette-bar">
+                <div class="logo-palette-bar-top">
+                  <button id="extract-logo-colors-btn" type="button" class="btn btn-secondary small-btn">
+                    ✨ Auto-Match Theme from Logo
+                  </button>
+                  <span id="logo-extract-status" class="muted small">
+                    Upload or link a buyer logo to generate a matching dark palette
+                  </span>
+                </div>
+                <div id="logo-extracted-swatches" class="logo-swatch-list hidden"></div>
+              </div>
+
+              <div class="divider"></div>
+
+              <h3>Default App Theme &amp; Buyer Custom Colors</h3>
+              <p class="muted small">
+                Choose the default theme users see first, pick a quick buyer palette, or extract colors directly from the buyer's logo to create a <strong>Custom Brand Theme</strong>.
+              </p>
+              <div class="preset-row">
+                <button type="button" class="preset-card" data-preset="meem_classic">
+                  <span class="swatches">
+                    <span style="background:#0B0E14"></span>
+                    <span style="background:#1A202C"></span>
+                    <span style="background:#00D2C4"></span>
+                    <span style="background:#00E5FF"></span>
+                  </span>
+                  <strong>Classic Obsidian</strong>
+                  <span class="muted small">Original Obsidian &amp; Teal</span>
+                </button>
+
+                <button type="button" class="preset-card" data-preset="midnight_navy">
+                  <span class="swatches">
+                    <span style="background:#090E1A"></span>
+                    <span style="background:#111A2E"></span>
+                    <span style="background:#38BDF8"></span>
+                    <span style="background:#F59E0B"></span>
+                  </span>
+                  <strong>Midnight Navy</strong>
+                  <span class="muted small">Deep Blue &amp; Amber</span>
+                </button>
+
+                <button type="button" class="preset-card" data-preset="velvet_rose">
+                  <span class="swatches">
+                    <span style="background:#140B14"></span>
+                    <span style="background:#221322"></span>
+                    <span style="background:#E879A9"></span>
+                    <span style="background:#E6C29F"></span>
+                  </span>
+                  <strong>Velvet Rose &amp; Champagne</strong>
+                  <span class="muted small">Drama / Luxury Edition</span>
+                </button>
+
+                <button type="button" class="preset-card" data-preset="custom">
+                  <span class="swatches">
+                    <span id="custom-swatch-bg" style="background:#0B0E14"></span>
+                    <span id="custom-swatch-surface" style="background:#1A202C"></span>
+                    <span id="custom-swatch-primary" style="background:#00D2C4"></span>
+                    <span id="custom-swatch-secondary" style="background:#00E5FF"></span>
+                  </span>
+                  <strong id="custom-preset-card-title">Custom Brand Theme</strong>
+                  <span class="muted small">Buyer / Owner Custom Palette</span>
+                </button>
+              </div>
+              <input id="default-preset-input" type="hidden" value="meem_classic" />
+
+              <div class="quick-palettes-wrap">
+                <span class="muted small">Quick Buyer Palettes:</span>
+                <div class="quick-palettes-row">
+                  <button type="button" class="quick-palette-pill" data-quick-palette="crimson_arena">
+                    <span class="qp-dot" style="background:#EF4444"></span>Crimson Arena
+                  </button>
+                  <button type="button" class="quick-palette-pill" data-quick-palette="emerald_sport">
+                    <span class="qp-dot" style="background:#10B981"></span>Emerald Sport
+                  </button>
+                  <button type="button" class="quick-palette-pill" data-quick-palette="royal_gold">
+                    <span class="qp-dot" style="background:#F59E0B"></span>Royal Gold
+                  </button>
+                  <button type="button" class="quick-palette-pill" data-quick-palette="violet_cinema">
+                    <span class="qp-dot" style="background:#A855F7"></span>Violet Cinema
+                  </button>
+                  <button type="button" class="quick-palette-pill" data-quick-palette="electric_cyan">
+                    <span class="qp-dot" style="background:#06B6D4"></span>Electric Cyan
+                  </button>
+                  <button type="button" class="quick-palette-pill" data-quick-palette="sunset_flame">
+                    <span class="qp-dot" style="background:#F97316"></span>Sunset Flame
+                  </button>
+                </div>
+              </div>
+
+              <label class="field">
+                <span>Custom Theme Name (Optional — shown in App Settings when Custom Theme is active)</span>
+                <input id="custom-theme-name-input" type="text" maxlength="60" placeholder="e.g. Royal Gold Edition" />
+              </label>
+
+              <div class="color-grid">
+                <label class="color-field">
+                  <span>Background</span>
+                  <div class="color-pair">
+                    <input id="bg-color-picker" type="color" value="#090E1A" />
+                    <input id="bg-color-hex" type="text" maxlength="7" value="#090E1A" />
+                  </div>
+                </label>
+                <label class="color-field">
+                  <span>Surface</span>
+                  <div class="color-pair">
+                    <input id="surface-color-picker" type="color" value="#111A2E" />
+                    <input id="surface-color-hex" type="text" maxlength="7" value="#111A2E" />
+                  </div>
+                </label>
+                <label class="color-field">
+                  <span>Primary Accent</span>
+                  <div class="color-pair">
+                    <input id="primary-color-picker" type="color" value="#38BDF8" />
+                    <input id="primary-color-hex" type="text" maxlength="7" value="#38BDF8" />
+                  </div>
+                </label>
+                <label class="color-field">
+                  <span>Secondary Accent</span>
+                  <div class="color-pair">
+                    <input id="secondary-color-picker" type="color" value="#F59E0B" />
+                    <input id="secondary-color-hex" type="text" maxlength="7" value="#F59E0B" />
+                  </div>
+                </label>
+              </div>
+
+              <div class="divider"></div>
+
+              <h3>UI Style &amp; Shape Controls</h3>
+              <div class="grid-two">
+                <label class="field">
+                  <span>Button Shape</span>
+                  <select id="button-shape-select" class="select-input">
+                    <option value="pill">Pill (Full Rounded)</option>
+                    <option value="rounded">Rounded (12dp)</option>
+                    <option value="sharp">Sharp (4dp)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Card Corner Radius: <strong id="card-radius-value">12</strong> dp</span>
+                  <input id="card-radius-input" type="range" min="0" max="28" step="2" value="12" />
+                </label>
+              </div>
+
+              <div class="ui-toggles-grid">
+                <label class="toggle-row">
+                  <input id="hero-logo-enabled-toggle" type="checkbox" checked />
+                  <span>Show TMDB Hero Title Logo</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="navbar-show-labels-toggle" type="checkbox" checked />
+                  <span>Show Navbar Pill Labels</span>
+                </label>
+                <label class="toggle-row">
+                  <input id="allow-theme-switch-toggle" type="checkbox" checked />
+                  <span>Allow Users to Switch Theme in Settings</span>
+                </label>
+              </div>
+
+              <div class="divider"></div>
+
+              <h3>Hero Image Framing &amp; Placement</h3>
+              <p class="muted small">Control how movie &amp; series hero backdrops are cropped and positioned on TV &amp; mobile.</p>
+              <div class="grid-two">
+                <label class="field">
+                  <span>Hero Image Layout</span>
+                  <select id="hero-image-fit-select" class="select-input">
+                    <option value="fit_16_9">Cinematic 16:9 (Right Stage)</option>
+                    <option value="full_bleed">Full-Bleed (Edge-to-Edge)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Extra Zoom: <strong id="hero-image-zoom-value">100</strong>%</span>
+                  <input id="hero-image-zoom-input" type="range" min="100" max="160" step="5" value="100" />
+                </label>
+              </div>
+              <div class="hero-framing-box">
+                <label class="field">
+                  <span>Cut From Top: <strong id="hero-image-top-crop-value">30</strong>% <span class="muted small">(0% = full top edge, 30% = trims top 30%)</span></span>
+                  <input id="hero-image-top-crop-input" type="range" min="0" max="55" step="1" value="30" />
+                </label>
+                <div class="hero-crop-presets">
+                  <button type="button" class="quick-palette-btn" data-hero-crop="0">0% Full Top</button>
+                  <button type="button" class="quick-palette-btn" data-hero-crop="15">15% Soft</button>
+                  <button type="button" class="quick-palette-btn" data-hero-crop="30">30% Cut Top</button>
+                  <button type="button" class="quick-palette-btn" data-hero-crop="45">45% Tight</button>
+                </div>
+              </div>
+
+              <div class="card-footer">
+                <span class="muted small">Applies dynamically in Android via CloudflareConfigRepository</span>
+                <button id="save-branding-btn" type="button" class="btn btn-primary">Save Branding, Intro &amp; Theme</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Live App Theme Preview</h2>
+                  <p class="muted">Real-time simulation of your brand palette, logo, and button/card shapes.</p>
+                </div>
+              </div>
+              <div id="theme-preview-stage" class="theme-preview-stage">
+                <div id="preview-surface" class="preview-header-bar">
+                  <div class="preview-logo-wrap">
+                    <img id="preview-logo-img" class="hidden" alt="" />
+                    <span id="preview-app-name" class="preview-app-name">MeeM TV</span>
+                  </div>
+                  <span id="preview-badge" class="preview-live-badge">LIVE</span>
+                </div>
+                <div class="preview-body">
+                  <div id="preview-hero" class="preview-hero-card">
+                    <div id="preview-hero-art-wrap" class="preview-hero-art-wrap">
+                      <svg id="preview-hero-art" class="preview-hero-art" viewBox="0 0 320 180" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+                        <defs>
+                          <linearGradient id="heroSky" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stop-color="#334155" />
+                            <stop offset="50%" stop-color="#1E293B" />
+                            <stop offset="100%" stop-color="#0F172A" />
+                          </linearGradient>
+                          <radialGradient id="heroGlow" cx="65%" cy="38%" r="48%">
+                            <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.45" />
+                            <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+                          </radialGradient>
+                        </defs>
+                        <rect width="320" height="180" fill="url(#heroSky)" />
+                        <rect width="320" height="180" fill="url(#heroGlow)" />
+                        <!-- Top 30% guide band -->
+                        <rect x="0" y="0" width="320" height="54" fill="rgba(255,255,255,0.06)" />
+                        <line x1="0" y1="54" x2="320" y2="54" stroke="rgba(255,255,255,0.28)" stroke-dasharray="4 3" stroke-width="1" />
+                        <text x="308" y="16" text-anchor="end" fill="rgba(255,255,255,0.55)" font-size="9" font-family="sans-serif">TOP 30%</text>
+                        <!-- Cinema subject silhouette (head + shoulders) -->
+                        <circle cx="215" cy="76" r="24" fill="#CBD5E1" fill-opacity="0.88" />
+                        <path d="M168 180 C168 128 190 108 215 108 C240 108 262 128 262 180 Z" fill="#94A3B8" fill-opacity="0.78" />
+                        <text x="215" y="168" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="8" font-family="sans-serif">SUBJECT FRAMING</text>
+                      </svg>
+                      <div id="preview-hero-art-feather" class="preview-hero-art-feather"></div>
+                    </div>
+                    <div id="preview-hero-scrim" class="preview-hero-scrim"></div>
+                    <div class="preview-hero-content">
+                      <div class="preview-pill" id="preview-secondary-pill">FEATURED</div>
+                      <div class="preview-title">Dynamic Multi-Brand Shell</div>
+                      <div class="preview-actions">
+                        <span id="preview-primary-btn" class="preview-btn">Watch Now</span>
+                        <span id="preview-outline-btn" class="preview-btn-outline">Browse Brands</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="card-header">
+                <div>
+                  <h2>Opening Intro (Image or Video)</h2>
+                  <p class="muted">Optional full-screen splash shown on cold app launch. Strictly capped at <strong>5 seconds max</strong>.</p>
+                </div>
+              </div>
+
+              <label class="toggle-row">
+                <input id="intro-enabled-toggle" type="checkbox" />
+                <span>Enable Opening Intro on App Launch</span>
+              </label>
+
+              <div class="grid-two">
+                <label class="field">
+                  <span>Intro Media Type</span>
+                  <select id="intro-media-type-select" class="select-input">
+                    <option value="none">None (Disabled)</option>
+                    <option value="image">Image (WebP / PNG / JPG / GIF)</option>
+                    <option value="video">Video (MP4 / WebM • Max 5s)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Display Duration: <strong id="intro-duration-value">3</strong> sec (Max 5s)</span>
+                  <input id="intro-duration-input" type="range" min="1" max="5" step="1" value="3" />
+                </label>
+              </div>
+
+              <div class="field-with-upload">
+                <label class="field flex-1">
+                  <span>Intro Media URL (HTTPS)</span>
+                  <input id="intro-media-url-input" type="url" placeholder="https://.../intro.mp4 or intro.webp" />
+                </label>
+                <label class="btn btn-secondary upload-btn">
+                  Upload Intro to R2
+                  <input id="intro-upload-file" type="file" accept="image/webp,image/png,image/jpeg,image/gif,video/mp4,video/webm" hidden />
+                </label>
+              </div>
+
+              <div class="intro-preview-box">
+                <span id="intro-preview-badge" class="intro-duration-badge hidden">3s • MAX 5s</span>
+                <img id="intro-preview-img" class="hidden" alt="Opening Intro Image Preview" />
+                <video id="intro-preview-video" class="hidden" muted playsinline loop controls></video>
+                <span id="intro-preview-placeholder" class="muted small">No opening intro configured</span>
+              </div>
+
+              <div class="card-footer">
+                <span class="muted small">Videos over 5 seconds are blocked on upload and hard-stopped at 5s in the app.</span>
+                <button id="save-intro-btn" type="button" class="btn btn-primary small-btn">Save Intro Settings</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 5: HOSTS & UPDATES -->
+        <section id="page-hosts" class="page-panel hidden">
+          <div class="grid-two">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Ordered API Hosts (Failover)</h2>
+                  <p class="muted">Primary host first, followed by backup failover servers. Credentials are never stored here.</p>
+                </div>
+              </div>
+              <div id="hosts-list" class="hosts-list"></div>
+              <div class="add-host-row">
+                <input
+                  id="new-host-input"
+                  type="url"
+                  aria-label="New host URL"
+                  placeholder="http://backup-host.example.com"
+                  class="text-input"
+                />
+                <button id="add-host-btn" type="button" class="btn btn-secondary">Add Host</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Maintenance Mode</h2>
+                  <p class="muted">Instantly pause playback and show a full-screen maintenance overlay in the app.</p>
+                </div>
+              </div>
+              <label class="toggle-row">
+                <input id="maintenance-mode-toggle" type="checkbox" />
+                <span>Enable Maintenance Mode</span>
+              </label>
+              <label class="field">
+                <span>Maintenance Message</span>
+                <textarea
+                  id="maintenance-message-input"
+                  rows="3"
+                  placeholder="Scheduled server upgrade in progress. Please try again shortly."
+                ></textarea>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>App Version &amp; OTA Updates</h2>
+                <p class="muted">Control version checks, forced upgrades, and R2-hosted APK URLs.</p>
+              </div>
+            </div>
+            <div class="grid-three">
+              <label class="field">
+                <span>Latest Version Code</span>
+                <input id="latest-version-input" type="number" min="1" step="1" />
+              </label>
+              <label class="field">
+                <span>Minimum Supported Version Code</span>
+                <input id="min-version-input" type="number" min="1" step="1" />
+              </label>
+              <label class="toggle-row toggle-box">
+                <input id="force-update-toggle" type="checkbox" />
+                <span>Force Update Required</span>
+              </label>
+            </div>
+
+            <div class="field-with-upload">
+              <label class="field flex-1">
+                <span>APK Download URL (HTTPS)</span>
+                <input id="apk-url-input" type="url" placeholder="https://.../meem-v36.apk" />
+              </label>
+              <label class="btn btn-secondary upload-btn">
+                Upload APK to R2
+                <input id="apk-upload-file" type="file" accept=".apk,application/vnd.android.package-archive" hidden />
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>App Config, TMDB &amp; Support</h2>
+                <p class="muted">Served exclusively by Cloudflare Panel — replaces legacy config API, Firebase Remote Config, and Firestore public_config.</p>
+              </div>
+            </div>
+            <div class="grid-two">
+              <label class="field">
+                <span>TMDB API Key</span>
+                <input
+                  id="tmdb-api-key-input"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Enter TMDB v3 API key"
+                />
+                <span class="muted small">Used for movie/series title logos, artwork enrichment, and genres. Leave blank to disable TMDB requests.</span>
+              </label>
+              <label class="field">
+                <span>Proxy / Bypass Hosts (comma-separated)</span>
+                <input
+                  id="proxy-hosts-input"
+                  type="text"
+                  placeholder="cdn.sharkbh.online, backup.example.com"
+                />
+                <span class="muted small">Additional hostnames routed through the built-in DPI bypass / proxy layer.</span>
+              </label>
+            </div>
+
+            <div class="grid-three" style="margin-top: 12px;">
+              <label class="field">
+                <span>Default Live TV Stream Format</span>
+                <select id="live-stream-format-select">
+                  <option value="hls">HLS (.m3u8 Adaptive)</option>
+                  <option value="m3u8">M3U8 (.m3u8 Playlist)</option>
+                  <option value="ts">TS (.ts MPEG-TS)</option>
+                </select>
+                <span class="muted small">Default Live TV format used when users keep Stream Format on Auto.</span>
+              </label>
+              <label class="field">
+                <span>Announcement Banner</span>
+                <input
+                  id="announcement-banner-input"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Optional scrolling ticker announcement shown at the top of the app"
+                />
+              </label>
+              <label class="toggle-row toggle-box" style="align-self: end;">
+                <input id="byedpi-available-toggle" type="checkbox" checked />
+                <span>Enable Secure Connection (ByeDPI) Toggle</span>
+              </label>
+            </div>
+
+            <div class="grid-three" style="margin-top: 12px;">
+              <label class="field">
+                <span>Support WhatsApp</span>
+                <input id="support-whatsapp-input" type="text" placeholder="+973..." />
+              </label>
+              <label class="field">
+                <span>Support Telegram URL</span>
+                <input id="support-telegram-input" type="url" placeholder="https://t.me/..." />
+              </label>
+              <label class="field">
+                <span>Support Website URL</span>
+                <input id="support-website-input" type="url" placeholder="https://..." />
+              </label>
+            </div>
+
+            <label class="field" style="margin-top: 12px;">
+              <span>Support Message</span>
+              <input id="support-message-input" type="text" maxlength="300" placeholder="Need help? Contact Support on WhatsApp." />
+            </label>
+
+            <div class="card-footer">
+              <span id="hosts-updated-at" class="muted small"></span>
+              <button id="save-hosts-btn" type="button" class="btn btn-primary">Save Hosts, Config &amp; Updates</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 6: MEDIA SERVER CONNECTION (XTREAM) -->
+        <section id="page-catalog" class="page-panel hidden">
+          <div class="grid-two">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Saved Media Server Connection (Xtream)</h2>
+                  <p class="muted">
+                    Save your admin Xtream server credentials once for this brand. They are stored strictly in
+                    admin-only D1 columns (<strong>never exposed</strong> in public app config) and automatically
+                    reused across all Brand Cards for fetching categories and reordering channels, movies, and series.
+                  </p>
+                </div>
+                <span id="catalog-conn-badge" class="badge badge-warning">Not Configured</span>
+              </div>
+
+              <label class="field">
+                <span>Server Host URL</span>
+                <input id="brand-catalog-host-input" type="url" placeholder="http://newbh4k.store" autocomplete="off" />
+              </label>
+
+              <div class="grid-two">
+                <label class="field">
+                  <span>Xtream Username</span>
+                  <input id="brand-catalog-user-input" type="text" placeholder="Account username" autocomplete="off" />
+                </label>
+                <label class="field">
+                  <span>Xtream Password</span>
+                  <input
+                    id="brand-catalog-pass-input"
+                    type="password"
+                    placeholder="Enter password"
+                    autocomplete="new-password"
+                  />
+                </label>
+              </div>
+
+              <label class="field">
+                <span>Optional Relay / Proxy URL (only needed if provider blocks Cloudflare edge IPs with HTTP 403)</span>
+                <input
+                  id="brand-catalog-relay-input"
+                  type="url"
+                  placeholder="https://your-relay.example.com/proxy?url={url} (optional)"
+                  autocomplete="off"
+                />
+              </label>
+
+              <div id="catalog-test-result" class="callout-box hidden"></div>
+
+              <div class="card-footer">
+                <button id="test-catalog-conn-btn" type="button" class="btn btn-secondary">
+                  Test &amp; Sync Categories
+                </button>
+                <button id="save-catalog-conn-btn" type="button" class="btn btn-primary">
+                  Save Connection
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Synced Catalog Cache Status</h2>
+                  <p class="muted">
+                    When categories or Brand Card items are fetched (or synced from your local connection), they are
+                    cached in D1 so reordering stays instant even if the upstream server rate-limits or blocks edge IPs (403).
+                  </p>
+                </div>
+              </div>
+
+              <div class="stats-row stats-row-3">
+                <div class="stat-box">
+                  <span class="stat-label">Live Cats</span>
+                  <strong id="cache-stat-live" class="stat-value">0</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">Movie Cats</span>
+                  <strong id="cache-stat-vod" class="stat-value">0</strong>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">Series Cats</span>
+                  <strong id="cache-stat-series" class="stat-value">0</strong>
+                </div>
+              </div>
+
+              <div class="cache-meta-box">
+                <div><strong>Cached Item Buckets:</strong> <span id="cache-stat-buckets">0</span></div>
+                <div><strong>Total Cached Channels / Titles:</strong> <span id="cache-stat-items">0</span></div>
+                <div><strong>Last Synced:</strong> <span id="cache-stat-updated" class="muted">Never</span></div>
+              </div>
+
+              <div class="divider"></div>
+
+              <h3>Provider Blocks Cloudflare IPs (HTTP 403)?</h3>
+              <p class="muted small">
+                Some media server CDNs block datacenter IPs (HTTP 403). Run this 1-line sync command once from your
+                computer to sync all categories and Brand Card channels/movies/series directly into D1:
+              </p>
+              <div class="command-copy-row">
+                <code id="catalog-sync-cmd" class="command-code">npm run sync:catalog -- --brand=meem_tv --host=http://newbh4k.store --username=USER --password=PASS --d1-remote</code>
+                <button id="copy-sync-cmd-btn" type="button" class="btn btn-secondary small-btn">Copy</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Slide-Over / Modal Card Editor (shared cleanly across Home, Movies, Series) -->
+  <div id="card-editor-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="card-header">
+        <div>
+          <div class="editor-title-row">
+            <h2 id="card-editor-title">Create Brand Card</h2>
+            <span id="card-editor-page-badge" class="badge badge-live">HOME / LIVE</span>
+          </div>
+          <p class="muted">Upload a compressed WebP/PNG card image to R2 and assign catalog category IDs.</p>
+        </div>
+        <button id="close-card-editor-btn" type="button" class="btn btn-ghost">✕</button>
+      </div>
+
+      <div class="modal-scroll-body">
+        <input id="card-id-input" type="hidden" />
+        <div class="grid-four">
+          <label class="field">
+            <span>Card Title</span>
+            <input id="card-title-input" type="text" maxlength="80" placeholder="beIN Sports" />
+          </label>
+          <label class="field">
+            <span>Surface Placement</span>
+            <select id="card-surface-select" class="select-input">
+              <option value="home">Home (Featured Campaign)</option>
+              <option value="live">Live TV Tab</option>
+              <option value="movies">Movies Tab</option>
+              <option value="series">Series Tab</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Catalog Content Type</span>
+            <select id="card-type-select" class="select-input">
+              <option value="live">Live Channels (live)</option>
+              <option value="vod">Movies (vod)</option>
+              <option value="series">Series (series)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Sort Order</span>
+            <input id="card-sort-input" type="number" value="0" />
+          </label>
+        </div>
+
+        <div class="field-with-upload">
+          <label class="field flex-1">
+            <span>Card Image URL</span>
+            <input id="card-image-url-input" type="url" placeholder="https://.../card.webp" />
+          </label>
+          <label class="btn btn-secondary upload-btn">
+            Upload Image to R2
+            <input id="card-upload-file" type="file" accept="image/webp,image/png,image/jpeg,image/svg+xml" hidden />
+          </label>
+        </div>
+
+        <div class="card-preview-strip">
+          <img id="card-image-preview" class="hidden" alt="Card preview" />
+          <div class="ui-toggles-grid">
+            <label class="toggle-row">
+              <input id="card-enabled-toggle" type="checkbox" checked />
+              <span>Card Enabled (requires ≥ 1 category_id)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="card-show-on-home-toggle" type="checkbox" />
+              <span>Show on Home (pin card to Home feed)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- Server-side Catalog Categories Fetcher -->
+        <div class="proxy-box">
+          <div class="proxy-header">
+            <div>
+              <h3>Catalog Category Fetcher</h3>
+              <p id="card-editor-conn-hint" class="muted small">
+                Uses your brand's saved Media Server connection automatically (or override below).
+              </p>
+            </div>
+            <div class="row-actions-inline">
+              <button id="go-to-media-server-btn" type="button" class="btn btn-ghost small-btn">
+                Media Server Settings
+              </button>
+              <button id="fetch-categories-btn" type="button" class="btn btn-secondary small-btn">
+                Fetch Categories
+              </button>
+            </div>
+          </div>
+
+          <details id="catalog-override-details" class="override-details">
+            <summary class="muted small">Optional: Override credentials for this fetch</summary>
+            <div class="grid-three" style="margin-top:10px;">
+              <label class="field">
+                <span>Server Host</span>
+                <input id="catalog-host-input" type="text" placeholder="Uses saved brand host" />
+              </label>
+              <label class="field">
+                <span>Username</span>
+                <input id="catalog-user-input" type="text" placeholder="Uses saved username" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span>Password</span>
+                <input id="catalog-pass-input" type="password" placeholder="Uses saved password" autocomplete="off" />
+              </label>
+            </div>
+          </details>
+
+          <div id="fetched-categories-wrap" class="hidden">
+            <div class="category-toolbar">
+              <input id="category-search-input" type="search" placeholder="Search fetched categories..." class="text-input" />
+              <button id="select-visible-cats-btn" type="button" class="btn btn-ghost small-btn">Select Visible</button>
+              <button id="clear-cats-btn" type="button" class="btn btn-ghost small-btn">Clear Selected</button>
+            </div>
+            <div id="fetched-categories-list" class="category-checklist"></div>
+          </div>
+        </div>
+
+        <!-- Selected Category IDs & Manual JSON Paste Fallback -->
+        <div class="selected-cats-section">
+          <div class="selected-header">
+            <strong>Selected Category IDs (<span id="selected-cat-count">0</span>)</strong>
+          </div>
+          <div id="selected-cat-chips" class="chips-wrap"></div>
+
+          <label class="field">
+            <span>Manual JSON Paste Fallback (array of IDs or category JSON)</span>
+            <div class="json-paste-row">
+              <textarea
+                id="manual-cats-json-input"
+                rows="2"
+                placeholder='["101", "102"] or [{"category_id":"101","category_name":"Sports"}]'
+              ></textarea>
+              <button id="apply-manual-json-btn" type="button" class="btn btn-secondary">Apply JSON</button>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="card-footer">
+        <div class="row-actions-inline">
+          <button id="cancel-card-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="editor-open-item-order-btn" type="button" class="btn btn-secondary hidden">
+            Order Channels / Items
+          </button>
+        </div>
+        <button id="save-card-btn" type="button" class="btn btn-primary">Save Brand Card</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Brand Card Item Arrangement & Bulk Move Modal (Live Channels, Movies, Series) -->
+  <div id="item-order-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-xl">
+      <div class="card-header">
+        <div>
+          <div class="editor-title-row">
+            <h2 id="item-order-title">Arrange Items</h2>
+            <span id="item-order-type-badge" class="badge badge-live">LIVE</span>
+            <span id="item-order-source-badge" class="badge">Loading...</span>
+          </div>
+          <p id="item-order-subtitle" class="muted small">
+            Select one or multiple channels/titles (Shift+Click for range) and move them up, down, to top, or to any position in bulk. Changes take effect immediately when users open this Brand Card.
+          </p>
+        </div>
+        <div class="row-actions-inline">
+          <button id="item-order-refresh-btn" type="button" class="btn btn-secondary small-btn">
+            ↻ Refresh from Server
+          </button>
+          <button id="close-item-order-btn" type="button" class="btn btn-ghost">✕</button>
+        </div>
+      </div>
+
+      <div class="item-order-controls">
+        <div class="item-order-search-row">
+          <input
+            id="item-order-search-input"
+            type="search"
+            class="text-input flex-1"
+            placeholder="Search by channel/title name or stream ID..."
+          />
+          <button id="item-select-visible-btn" type="button" class="btn btn-ghost small-btn">Select Visible</button>
+          <button id="item-clear-selection-btn" type="button" class="btn btn-ghost small-btn">Clear Selection</button>
+          <span id="item-order-count-label" class="muted small">0 items</span>
+        </div>
+
+        <div class="bulk-toolbar">
+          <span id="item-selected-badge" class="bulk-selected-pill">0 selected</span>
+          <div class="bulk-actions-group">
+            <button id="bulk-move-top-btn" type="button" class="btn btn-secondary small-btn" disabled title="Move selected to top">⤒ Top</button>
+            <button id="bulk-move-up5-btn" type="button" class="btn btn-secondary small-btn" disabled title="Move selected up 5 slots">▲▲ Up 5</button>
+            <button id="bulk-move-up-btn" type="button" class="btn btn-primary small-btn" disabled title="Move selected up 1 slot">▲ Up</button>
+            <button id="bulk-move-down-btn" type="button" class="btn btn-primary small-btn" disabled title="Move selected down 1 slot">▼ Down</button>
+            <button id="bulk-move-down5-btn" type="button" class="btn btn-secondary small-btn" disabled title="Move selected down 5 slots">▼▼ Down 5</button>
+            <button id="bulk-move-bottom-btn" type="button" class="btn btn-secondary small-btn" disabled title="Move selected to bottom">⤓ Bottom</button>
+          </div>
+          <div class="bulk-jump-group">
+            <label for="bulk-jump-pos-input" class="muted small">Move to #</label>
+            <input id="bulk-jump-pos-input" type="number" min="1" value="1" class="jump-input" />
+            <button id="bulk-jump-btn" type="button" class="btn btn-secondary small-btn" disabled>Go</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="item-order-warning" class="callout-box hidden"></div>
+
+      <div id="item-order-list" class="item-order-list"></div>
+
+      <div id="item-order-empty-helper" class="item-order-empty-helper hidden">
+        <p class="muted small">
+          Paste JSON array from your media server (e.g. <code>get_live_streams</code> / <code>get_vod_streams</code> / <code>get_series</code>) to import &amp; cache these items directly:
+        </p>
+        <div class="json-paste-row">
+          <textarea id="item-order-import-json" rows="2" placeholder='[{"stream_id":123,"name":"Channel 1","category_id":"427"}]'></textarea>
+          <button id="item-order-import-btn" type="button" class="btn btn-secondary">Import &amp; Cache</button>
+        </div>
+      </div>
+
+      <div class="card-footer">
+        <div class="row-actions-inline">
+          <button id="item-order-reset-btn" type="button" class="btn btn-ghost small-btn">Reset Default Order</button>
+          <span id="item-order-dirty-pill" class="muted small">No unsaved changes</span>
+        </div>
+        <div class="row-actions-inline">
+          <button id="cancel-item-order-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="save-item-order-btn" type="button" class="btn btn-primary">Save Order (Instant)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Brand Modal -->
+  <div id="add-brand-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-brand-create">
+      <div class="card-header">
+        <div>
+          <h2>Add New Reseller Brand</h2>
+          <p class="muted small">App Display Name automatically replaces all brand mentions across the app.</p>
+        </div>
+        <button id="close-add-brand-modal" type="button" class="btn btn-ghost">✕</button>
+      </div>
+      <form id="add-brand-form" class="modal-scroll-body">
+        <div class="grid-two">
+          <label class="field">
+            <span>Brand ID (lowercase slug)</span>
+            <input id="new-brand-id-input" type="text" pattern="[a-z0-9][a-z0-9_-]{1,47}" placeholder="buyer_tv" required />
+          </label>
+          <label class="field">
+            <span>App Display Name</span>
+            <input id="new-brand-name-input" type="text" maxlength="80" placeholder="Buyer TV" required />
+          </label>
+        </div>
+
+        <div class="field-with-upload">
+          <label class="field flex-1">
+            <span>Buyer Inside Logo URL (Optional)</span>
+            <input id="new-brand-logo-url-input" type="url" placeholder="https://.../buyer-logo.webp" />
+          </label>
+          <label class="btn btn-secondary upload-btn">
+            Upload Logo
+            <input id="new-brand-logo-file" type="file" accept="image/webp,image/png,image/jpeg,image/svg+xml" hidden />
+          </label>
+        </div>
+
+        <div class="grid-two">
+          <label class="field">
+            <span>Default Theme Preset</span>
+            <select id="new-brand-preset-select" class="select-input">
+              <option value="custom">Custom Brand Theme (Buyer / Logo Palette)</option>
+              <option value="meem_classic">Classic Obsidian (#0B0E14 / #00D2C4)</option>
+              <option value="midnight_navy">Midnight Navy (#090E1A / #38BDF8)</option>
+              <option value="velvet_rose">Velvet Rose &amp; Champagne (#140B14 / #E879A9)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Primary Host URL</span>
+            <input id="new-brand-host-input" type="url" value="http://newbh4k.store" required />
+          </label>
+        </div>
+
+        <div id="new-brand-custom-colors-box" class="new-brand-colors-box">
+          <div class="logo-palette-bar-top" style="margin-bottom: 10px;">
+            <strong class="small">Buyer Theme Colors</strong>
+            <button id="new-brand-extract-logo-btn" type="button" class="btn btn-secondary small-btn">
+              ✨ Extract from Logo
+            </button>
+          </div>
+          <div class="modal-brand-colors-grid">
+            <label class="color-field">
+              <span>Background</span>
+              <div class="color-pair">
+                <input id="new-brand-bg-picker" type="color" value="#0B0E14" />
+                <input id="new-brand-bg-hex" type="text" maxlength="7" value="#0B0E14" />
+              </div>
+            </label>
+            <label class="color-field">
+              <span>Surface</span>
+              <div class="color-pair">
+                <input id="new-brand-surface-picker" type="color" value="#1A202C" />
+                <input id="new-brand-surface-hex" type="text" maxlength="7" value="#1A202C" />
+              </div>
+            </label>
+            <label class="color-field">
+              <span>Primary</span>
+              <div class="color-pair">
+                <input id="new-brand-primary-picker" type="color" value="#00D2C4" />
+                <input id="new-brand-primary-hex" type="text" maxlength="7" value="#00D2C4" />
+              </div>
+            </label>
+            <label class="color-field">
+              <span>Secondary</span>
+              <div class="color-pair">
+                <input id="new-brand-secondary-picker" type="color" value="#00E5FF" />
+                <input id="new-brand-secondary-hex" type="text" maxlength="7" value="#00E5FF" />
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="card-footer">
+          <button id="cancel-add-brand-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Brand</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Commentary Channel Editor Modal -->
+  <div id="commentary-editor-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2 id="commentary-modal-title">Add Commentary Channel</h2>
+        <button id="close-commentary-modal-btn" type="button" class="btn btn-ghost">✕</button>
+      </div>
+      <form id="commentary-channel-form">
+        <label class="field">
+          <span>Channel Display Name</span>
+          <input
+            id="commentary-name-input"
+            type="text"
+            maxlength="80"
+            placeholder="e.g. beIN SD 1 (Arabic)"
+            required
+          />
+        </label>
+        <label class="field">
+          <span>Short Chip Label (Optional — shown on compact TV Sync bar, max 20 chars)</span>
+          <input
+            id="commentary-short-label-input"
+            type="text"
+            maxlength="20"
+            placeholder="e.g. beIN 1"
+          />
+        </label>
+        <label class="field">
+          <span>Commentary Stream URL (http:// or https://)</span>
+          <input
+            id="commentary-url-input"
+            type="url"
+            placeholder="http://v-77.life/timeshiftaccount/timeshiftghost/208189"
+            required
+          />
+        </label>
+        <label class="toggle-row">
+          <input id="commentary-enabled-input" type="checkbox" checked />
+          <span>Enabled (visible in Android Commentary Studio)</span>
+        </label>
+        <div class="card-footer">
+          <button id="cancel-commentary-modal-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="save-commentary-channel-btn" type="submit" class="btn btn-primary">Save Channel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

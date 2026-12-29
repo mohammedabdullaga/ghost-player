@@ -1,0 +1,33 @@
+name = "meem-control-panel"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/assets/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meem-control-db"
+database_id = "efcd7b20-b41c-4f39-8ca4-d505aa1a8a02"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "ASSETS_BUCKET"
+bucket_name = "meem-control-assets"
+
+[vars]
+# Optional: set to your R2 custom public domain (e.g. "https://cdn.example.com").
+# Leave empty to serve uploaded R2 assets directly via this Worker at /assets/<key>.
+R2_PUBLIC_BASE_URL = ""
+# Sports Radar timezone & strict daily API-Football v3 budget guard (100/day free plan)
+SPORTS_RADAR_TIMEZONE = "Asia/Bahrain"
+SPORTS_RADAR_DAILY_BUDGET = "85"
+SPORTS_RADAR_RESERVE = "15"
+
+# Phase 3: Scheduled API-Football v3 Sports Radar sync into D1 `sports_radar_cache`
+# Fires every 15 minutes; Worker automatically skips external calls when no matches are live/imminent.
+[triggers]
+crons = ["*/15 * * * *"]

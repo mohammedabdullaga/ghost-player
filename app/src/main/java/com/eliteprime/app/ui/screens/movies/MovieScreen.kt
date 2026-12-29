@@ -62,17 +62,20 @@ import com.eliteprime.app.ui.tv.screens.extractLanguageTag
 import com.eliteprime.app.ui.tv.screens.extractQualityTag
 import com.eliteprime.app.ui.tv.screens.QualityBadge
 import com.eliteprime.app.util.HeroLanguagePrioritizer
+import com.eliteprime.app.domain.model.BrandCardConfig
+import com.eliteprime.app.ui.components.DynamicBrandCardsRow
+import com.eliteprime.app.ui.theme.LocalBrandConfig
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 private object MobileMovieTheme {
-    val Background = Color(0xFF0B0E14)
-    val PrimaryTeal = Color(0xFF00D2C4)
-    val AccentCyan = Color(0xFF00E5FF)
-    val TextWhite = Color(0xFFFFFFFF)
-    val TextMuted = Color(0xFFA0A5B5)
-    val CategoryChipBg = Color(0xFF1E2430)
+    val Background: Color get() = AppColors.Canvas
+    val PrimaryTeal: Color get() = AppColors.Brand
+    val AccentCyan: Color get() = AppColors.BrandStrong
+    val TextWhite: Color get() = AppColors.TextPrimary
+    val TextMuted: Color get() = AppColors.TextSecondary
+    val CategoryChipBg: Color get() = AppColors.Surface
 }
 
 private data class MobileMovieHeroDetails(
@@ -123,6 +126,7 @@ fun MovieScreen(
     onPlayMovie: (Movie) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onVodBrandClick: (String) -> Unit = {},
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit = {},
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: MovieViewModel = hiltViewModel()
 ) {
@@ -135,6 +139,7 @@ fun MovieScreen(
             onMovieClick = onMovieClick,
             onCategoryClick = onCategoryClick,
             onVodBrandClick = onVodBrandClick,
+            onDynamicBrandCardClick = onDynamicBrandCardClick,
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
@@ -160,6 +165,7 @@ fun MovieScreen(
             onPlayMovie = onPlayMovie,
             onCategoryClick = onCategoryClick,
             onVodBrandClick = onVodBrandClick,
+            onDynamicBrandCardClick = onDynamicBrandCardClick,
             onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
@@ -181,6 +187,7 @@ private fun MobileMovieScreenContent(
     onPlayMovie: (Movie) -> Unit = {},
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
     onVodBrandClick: (String) -> Unit,
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit,
     onResumeHistoryItem: (PlaybackHistory) -> Unit,
     viewModel: MovieViewModel
 ) {
@@ -383,13 +390,26 @@ private fun MobileMovieScreenContent(
                 }
             }
 
-            // 2.5 BROWSE MOVIES BY BRAND SHELF
+            // 2.5 BROWSE MOVIES BY BRAND SHELF (Cloudflare Movies surface cards with offline fallback)
             item(key = "mobile_browse_movies_by_brand_shelf") {
-                BrowseMoviesByBrandShelf(
-                    brandCounts = vodBrandCounts,
-                    onBrandClick = onVodBrandClick,
-                    isTv = false
-                )
+                val brandConfig = LocalBrandConfig.current
+                val moviesBrandCards = remember(brandConfig) { brandConfig.moviesBrandCards() }
+                if (moviesBrandCards.isNotEmpty()) {
+                    DynamicBrandCardsRow(
+                        cards = moviesBrandCards,
+                        onCardClick = onDynamicBrandCardClick,
+                        title = stringResource(R.string.home_explore_by_brand),
+                        isTv = false,
+                        horizontalPadding = 16.dp,
+                        cardWidth = 160.dp
+                    )
+                } else {
+                    BrowseMoviesByBrandShelf(
+                        brandCounts = vodBrandCounts,
+                        onBrandClick = onVodBrandClick,
+                        isTv = false
+                    )
+                }
             }
 
             // 3. WEEKLY TRENDING MOVIES — 16:9 Editorial Landscape Cards

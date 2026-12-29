@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,14 +25,14 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +44,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.MatchDayRelation
@@ -59,10 +59,13 @@ import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobileNavTab
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
 import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.theme.LocalBrandPalette
+import com.eliteprime.app.ui.theme.LocalBrandShapes
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import java.util.Locale
 import kotlin.math.abs
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RadarScreen(
     onPlayChannel: (MatchedRadarChannel) -> Unit,
@@ -217,72 +220,82 @@ fun RadarScreen(
             when (uiState.activeSubTab) {
                 RadarSubTab.SPORTS_RADAR -> {
                     val filterLeagues = remember(uiState.matches) {
-                        uiState.availableLeagues.ifEmpty { WhitelistedLeague.entries }
+                        uiState.availableLeagueChips
                     }
 
-                    // Unified Rounded League Filter Chips
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item {
-                            MeemMobilePillChip(
-                                label = stringResource(R.string.radar_filter_all),
-                                selected = uiState.selectedLeagueId == null,
-                                onClick = { viewModel.selectLeagueFilter(null) }
-                            )
-                        }
-                        items(filterLeagues, key = { it.id }) { league ->
-                            MeemMobilePillChip(
-                                label = if (isArabicLocale) league.displayNameAr else league.displayNameEn,
-                                selected = uiState.selectedLeagueId == league.id,
-                                onClick = { viewModel.selectLeagueFilter(league.id) }
-                            )
+                    // Dynamic League Filter Chips (only shows active competitions present in today's/upcoming slate)
+                    if (filterLeagues.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item {
+                                MeemMobilePillChip(
+                                    label = stringResource(R.string.radar_filter_all),
+                                    selected = uiState.selectedLeagueId == null,
+                                    onClick = { viewModel.selectLeagueFilter(null) }
+                                )
+                            }
+                            items(filterLeagues, key = { it.id }) { league ->
+                                MeemMobilePillChip(
+                                    label = league.displayTitle(isArabicLocale),
+                                    selected = uiState.selectedLeagueId == league.id,
+                                    onClick = { viewModel.selectLeagueFilter(league.id) }
+                                )
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    when {
-                        uiState.isLoadingMatches -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = AppColors.Brand)
-                            }
-                        }
-
-                        uiState.groupedMatches.isEmpty() -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(24.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.radar_no_matches),
-                                    color = AppColors.TextSecondary,
-                                    fontSize = 14.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-
-                        else -> {
-                            val columns = if (isLandscape || screenWidthDp >= 580) 2 else 1
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                items(uiState.groupedMatches, key = { it.leagueId }) { group ->
-                                    CompetitionTelemetryGrid(
-                                        group = group,
-                                        isArabicLocale = isArabicLocale,
-                                        columns = columns,
-                                        onMatchClick = { viewModel.onMatchClicked(it) }
-                                    )
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = { viewModel.refreshCurrentTab() },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        when {
+                            uiState.isLoadingMatches && uiState.matches.isEmpty() -> {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = AppColors.Brand)
                                 }
-                                item { Spacer(modifier = Modifier.height(18.dp)) }
+                            }
+
+                            uiState.groupedMatches.isEmpty() -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    item {
+                                        Text(
+                                            text = stringResource(R.string.radar_no_matches),
+                                            color = AppColors.TextSecondary,
+                                            fontSize = 14.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+
+                            else -> {
+                                val columns = if (isLandscape || screenWidthDp >= 580) 2 else 1
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    items(uiState.groupedMatches, key = { it.leagueId }) { group ->
+                                        CompetitionTelemetryGrid(
+                                            group = group,
+                                            isArabicLocale = isArabicLocale,
+                                            columns = columns,
+                                            onMatchClick = { viewModel.onMatchClicked(it) }
+                                        )
+                                    }
+                                    item { Spacer(modifier = Modifier.height(18.dp)) }
+                                }
                             }
                         }
                     }
@@ -433,7 +446,8 @@ private fun CompetitionTelemetryGrid(
 }
 
 /**
- * Subtle rounded league header chip replacing the old plain row.
+ * Broadcast-grade competition section header with accent rail, frosted crest badge,
+ * bold league name, match count pill, and fading editorial hairline divider.
  */
 @Composable
 internal fun CompetitionRowHeader(
@@ -441,68 +455,120 @@ internal fun CompetitionRowHeader(
     isArabicLocale: Boolean,
     horizontalPadding: Dp
 ) {
-    val title = if (isArabicLocale) {
-        group.league?.displayNameAr ?: group.fallbackName
-    } else {
-        group.league?.displayNameEn ?: group.fallbackName
-    }
-    val isCup = group.league?.isCup == true
+    val palette = LocalBrandPalette.current
+    val title = group.displayTitle(isArabicLocale)
+    val isCup = group.isCup
+    val liveCount = remember(group.matches) { group.matches.count { it.status.isLiveNow } }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = AppColors.Surface,
-            border = BorderStroke(1.dp, AppColors.Outline)
+        // Vertical broadcast accent bar
+        Box(
+            modifier = Modifier
+                .width(3.5.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (liveCount > 0) AppColors.Live else palette.primary)
+        )
+
+        // Frosted circular competition crest plate so dark crests stay crisp on dark canvas
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.12f))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Box(
+            if (group.badgeUrl.isNotBlank()) {
+                SubcomposeAsyncImage(
+                    model = group.badgeUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.CanvasElevated),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (group.badgeUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = group.badgeUrl,
-                            contentDescription = title,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(2.dp)
-                        )
-                    } else {
+                        .fillMaxSize()
+                        .padding(4.dp),
+                    error = {
                         Icon(
                             imageVector = if (isCup) Icons.Default.EmojiEvents else Icons.Default.SportsSoccer,
                             contentDescription = null,
-                            tint = AppColors.Brand,
-                            modifier = Modifier.size(12.dp)
+                            tint = palette.secondary,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
-                }
-
-                Text(
-                    text = title,
-                    color = AppColors.TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
-
-                InlineMetaPill(text = "${group.matches.size}", accent = true)
+            } else {
+                Icon(
+                    imageVector = if (isCup) Icons.Default.EmojiEvents else Icons.Default.SportsSoccer,
+                    contentDescription = null,
+                    tint = palette.secondary,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
+
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Text(
+            text = "${group.matches.size}",
+            color = Color(0xFF7E8694),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (liveCount > 0) {
+            Surface(
+                shape = CircleShape,
+                color = AppColors.Live.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, AppColors.Live.copy(alpha = 0.6f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(AppColors.Live)
+                    )
+                    Text(
+                        text = "$liveCount ${stringResource(R.string.radar_status_live)}",
+                        color = AppColors.Live,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+
+        // Subtle fading editorial divider filling the rest of the header row
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.12f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
     }
 }
 
@@ -554,41 +620,50 @@ internal fun CompactRadarMatchCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
     val isLive = match.status.isLiveNow
-    val isFinished = match.status == RadarMatchStatus.FINISHED
+    val cardShape = shapes.cardShape
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isFinished) AppColors.CanvasElevated.copy(alpha = 0.78f) else AppColors.CanvasElevated,
-        border = BorderStroke(
-            width = 1.dp,
-            color = when {
-                isLive -> AppColors.Live.copy(alpha = 0.75f)
-                else -> AppColors.Outline
-            }
-        ),
+    Box(
         modifier = modifier
             .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
-            .clip(RoundedCornerShape(18.dp))
+            .clip(cardShape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        if (isLive) AppColors.Live.copy(alpha = 0.10f) else palette.surfaceElevated,
+                        palette.surface
+                    )
+                )
+            )
+            .border(
+                width = if (isLive) 1.5.dp else 1.dp,
+                color = if (isLive) AppColors.Live.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.09f),
+                shape = cardShape
+            )
             .clickable { onClick() }
     ) {
         CompactMatchCardContent(
             match = match,
-            showLeagueLabel = showLeagueLabel
+            showLeagueLabel = showLeagueLabel,
+            isExpanded = false
         )
     }
 }
 
 /**
- * Telemetry-style compact match strip:
- * - Subtle top header: league/day chip on start + tucked channel trigger pill on end.
- * - Center telemetry row: Team crests & names flanking a center status/score capsule.
+ * Broadcast-grade match scoreboard card:
+ * - Top bar: status/day/time badge on start + crisp channels/goals action pill on end.
+ * - Center scoreboard: Full-color frosted team crests & names flanking a bold score/kickoff plate.
  */
 @Composable
 internal fun CompactMatchCardContent(
     match: RadarMatch,
-    showLeagueLabel: Boolean = false
+    showLeagueLabel: Boolean = false,
+    isExpanded: Boolean = false
 ) {
+    val palette = LocalBrandPalette.current
     val status = match.status
     val isLive = status.isLiveNow
     val isFinished = status == RadarMatchStatus.FINISHED
@@ -601,14 +676,26 @@ internal fun CompactMatchCardContent(
         }
     }
     val hasScore = match.homeScore.isNotBlank() && match.awayScore.isNotBlank() && status != RadarMatchStatus.NOT_STARTED
+    val homeInt = match.homeScore.toIntOrNull()
+    val awayInt = match.awayScore.toIntOrNull()
+    val homeLeading = homeInt != null && awayInt != null && homeInt > awayInt
+    val awayLeading = homeInt != null && awayInt != null && awayInt > homeInt
+
+    val badgeSize = if (isExpanded) 46 else 36
+    val teamFontSize = if (isExpanded) 13.5.sp else 11.5.sp
+    val teamLineHeight = if (isExpanded) 16.sp else 14.sp
+    val scoreFontSize = if (isExpanded) 22.sp else 16.sp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+            .padding(
+                horizontal = if (isExpanded) 18.dp else 12.dp,
+                vertical = if (isExpanded) 14.dp else 10.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (isExpanded) 12.dp else 9.dp)
     ) {
-        // Header strip: Subtle league/day tag + secondary channel trigger tucked neatly
+        // Top Broadcast Meta Strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -617,18 +704,19 @@ internal fun CompactMatchCardContent(
             if (showLeagueLabel && leagueLabel.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = AppColors.Surface
+                    color = palette.background.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, palette.divider.copy(alpha = 0.6f))
                 ) {
                     Text(
                         text = leagueLabel,
-                        color = AppColors.TextSecondary,
-                        fontSize = 9.5.sp,
+                        color = palette.textSecondary,
+                        fontSize = if (isExpanded) 10.5.sp else 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .widthIn(max = 132.dp)
-                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                            .widthIn(max = if (isExpanded) 170.dp else 132.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             } else {
@@ -637,23 +725,36 @@ internal fun CompactMatchCardContent(
 
             // Secondary channel/goals pill trigger
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (isFinished) AppColors.Surface else AppColors.BrandMuted,
+                shape = CircleShape,
+                color = when {
+                    isLive -> AppColors.Live.copy(alpha = 0.18f)
+                    else -> Color.White.copy(alpha = 0.07f)
+                },
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isFinished) AppColors.Outline else AppColors.Brand.copy(alpha = 0.45f)
+                    color = when {
+                        isLive -> AppColors.Live.copy(alpha = 0.65f)
+                        else -> Color.White.copy(alpha = 0.13f)
+                    }
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (isExpanded) 10.dp else 8.dp,
+                        vertical = if (isExpanded) 4.dp else 3.dp
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.LiveTv,
                         contentDescription = null,
-                        tint = if (isFinished) AppColors.TextSecondary else AppColors.Brand,
-                        modifier = Modifier.size(11.dp)
+                        tint = when {
+                            isLive -> AppColors.Live
+                            isFinished -> Color(0xFF9CA3AF)
+                            else -> palette.primary
+                        },
+                        modifier = Modifier.size(if (isExpanded) 12.5.sp.value.dp else 11.dp)
                     )
                     Text(
                         text = when {
@@ -662,71 +763,107 @@ internal fun CompactMatchCardContent(
                             match.tvChannels.size > 1 -> stringResource(R.string.radar_channels_count, match.tvChannels.size)
                             else -> stringResource(R.string.radar_watch_channels)
                         },
-                        color = if (isFinished) AppColors.TextSecondary else AppColors.Brand,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            isLive -> AppColors.Live
+                            isFinished -> Color(0xFFB6BDCB)
+                            else -> Color(0xFFF3F5F8)
+                        },
+                        fontSize = if (isExpanded) 10.5.sp else 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }
             }
         }
 
-        // Telemetry body: Home badge+name | Center Status/Score Capsule | Away badge+name
+        // Broadcast Scoreboard Row: Home Crest+Name | Center Score/Kickoff Capsule | Away Crest+Name
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isExpanded) 12.dp else 6.dp)
         ) {
             // Home Team
             Column(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isExpanded) 7.dp else 5.dp)
             ) {
                 TeamBadge(
                     url = match.homeBadgeSmallUrl,
                     contentDescription = match.homeTeam,
-                    sizeDp = 32,
-                    dimmed = isFinished
+                    sizeDp = badgeSize,
+                    dimmed = isFinished && awayLeading
                 )
                 Text(
                     text = match.homeTeam,
-                    color = if (isFinished) AppColors.TextSecondary else AppColors.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    color = if (isFinished && awayLeading) palette.textSecondary else palette.textPrimary,
+                    fontSize = teamFontSize,
+                    lineHeight = teamLineHeight,
+                    fontWeight = if (homeLeading || !isFinished) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = if (isExpanded) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = if (isExpanded) 32.dp else 16.dp)
                 )
             }
 
-            // Center Status / Score Capsule
+            // Center Broadcast Score / Kickoff Plate
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = when {
-                    isLive -> AppColors.Live.copy(alpha = 0.16f)
-                    else -> AppColors.Surface
+                    isLive -> AppColors.Live.copy(alpha = 0.18f)
+                    else -> Color.Black.copy(alpha = 0.52f)
                 },
                 border = BorderStroke(
                     width = 1.dp,
                     color = when {
-                        isLive -> AppColors.Live.copy(alpha = 0.65f)
-                        else -> AppColors.Outline
+                        isLive -> AppColors.Live.copy(alpha = 0.72f)
+                        else -> Color.White.copy(alpha = 0.09f)
                     }
                 )
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .widthIn(min = if (isExpanded) 96.dp else 70.dp)
+                        .padding(
+                            horizontal = if (isExpanded) 14.dp else 10.dp,
+                            vertical = if (isExpanded) 9.dp else 6.dp
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (hasScore) {
-                        Text(
-                            text = "${match.homeScore} : ${match.awayScore}",
-                            color = if (isLive) AppColors.Live else AppColors.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = match.homeScore,
+                                color = when {
+                                    isLive -> AppColors.Live
+                                    awayLeading -> palette.textSecondary
+                                    else -> palette.textPrimary
+                                },
+                                fontSize = scoreFontSize,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = "-",
+                                color = palette.textSecondary.copy(alpha = 0.55f),
+                                fontSize = if (isExpanded) 16.sp else 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = match.awayScore,
+                                color = when {
+                                    isLive -> AppColors.Live
+                                    homeLeading -> palette.textSecondary
+                                    else -> palette.textPrimary
+                                },
+                                fontSize = scoreFontSize,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -734,7 +871,7 @@ internal fun CompactMatchCardContent(
                             if (isLive) {
                                 Box(
                                     modifier = Modifier
-                                        .size(5.dp)
+                                        .size(5.5.dp)
                                         .clip(CircleShape)
                                         .background(AppColors.Live)
                                 )
@@ -746,16 +883,17 @@ internal fun CompactMatchCardContent(
                                     RadarMatchStatus.FINISHED -> stringResource(R.string.radar_status_ft)
                                     else -> ""
                                 },
-                                color = if (isLive) AppColors.Live else AppColors.TextTertiary,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
+                                color = if (isLive) AppColors.Live else Color(0xFF9CA3AF),
+                                fontSize = if (isExpanded) 10.sp else 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.5.sp
                             )
                         }
                     } else {
                         Text(
                             text = match.formatLocalKickoffTime().ifBlank { "VS" },
-                            color = AppColors.Brand,
-                            fontSize = 12.sp,
+                            color = palette.textPrimary,
+                            fontSize = if (isExpanded) 17.sp else 13.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
@@ -764,9 +902,9 @@ internal fun CompactMatchCardContent(
                                 MatchDayRelation.TOMORROW -> stringResource(R.string.radar_day_tomorrow)
                                 MatchDayRelation.OTHER -> match.formatShortDate()
                             },
-                            color = AppColors.TextTertiary,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            color = palette.primary,
+                            fontSize = if (isExpanded) 10.sp else 8.5.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                     }
@@ -777,22 +915,24 @@ internal fun CompactMatchCardContent(
             Column(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isExpanded) 7.dp else 5.dp)
             ) {
                 TeamBadge(
                     url = match.awayBadgeSmallUrl,
                     contentDescription = match.awayTeam,
-                    sizeDp = 32,
-                    dimmed = isFinished
+                    sizeDp = badgeSize,
+                    dimmed = isFinished && homeLeading
                 )
                 Text(
                     text = match.awayTeam,
-                    color = if (isFinished) AppColors.TextSecondary else AppColors.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    color = if (isFinished && homeLeading) palette.textSecondary else palette.textPrimary,
+                    fontSize = teamFontSize,
+                    lineHeight = teamLineHeight,
+                    fontWeight = if (awayLeading || !isFinished) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = if (isExpanded) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = if (isExpanded) 32.dp else 16.dp)
                 )
             }
         }
@@ -820,10 +960,10 @@ internal fun MatchDayTimePill(match: RadarMatch) {
                 stringResource(R.string.radar_status_live)
             }
         )
-        RadarMatchStatus.HALFTIME -> Triple(AppColors.BrandMuted, AppColors.Brand, stringResource(R.string.radar_status_ht))
-        RadarMatchStatus.FINISHED -> Triple(AppColors.Surface, AppColors.TextSecondary, "${stringResource(R.string.radar_status_ft)} • $dayLabel")
-        RadarMatchStatus.POSTPONED -> Triple(AppColors.Surface, AppColors.Warning, stringResource(R.string.radar_status_postponed))
-        RadarMatchStatus.NOT_STARTED -> Triple(AppColors.Surface, AppColors.TextSecondary, scheduledLabel)
+        RadarMatchStatus.HALFTIME -> Triple(Color.White.copy(alpha = 0.08f), LocalBrandPalette.current.primary, stringResource(R.string.radar_status_ht))
+        RadarMatchStatus.FINISHED -> Triple(Color.White.copy(alpha = 0.06f), Color(0xFF9CA3AF), "${stringResource(R.string.radar_status_ft)} • $dayLabel")
+        RadarMatchStatus.POSTPONED -> Triple(Color.White.copy(alpha = 0.06f), AppColors.Warning, stringResource(R.string.radar_status_postponed))
+        RadarMatchStatus.NOT_STARTED -> Triple(Color.White.copy(alpha = 0.06f), Color(0xFFA1A8B6), scheduledLabel)
     }
 
     Surface(
@@ -881,45 +1021,64 @@ internal fun teamAccentColor(teamName: String): Color {
     }
 }
 
+private fun teamMonogram(teamName: String): String {
+    val words = teamName.trim().split(Regex("[\\s-]+")).filter { it.isNotBlank() }
+    return when {
+        words.isEmpty() -> "FC"
+        words.size == 1 -> words[0].take(3).uppercase(Locale.US)
+        else -> words.take(3).map { it.first() }.joinToString("").uppercase(Locale.US)
+    }
+}
+
 @Composable
 internal fun TeamBadge(
     url: String,
     contentDescription: String,
-    sizeDp: Int = 34,
+    sizeDp: Int = 38,
     dimmed: Boolean = false
 ) {
-    val desaturatedFilter = remember(dimmed) {
-        if (dimmed) {
-            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.18f) })
-        } else {
-            null
-        }
-    }
+    val accent = remember(contentDescription) { teamAccentColor(contentDescription) }
+    val monogram = remember(contentDescription) { teamMonogram(contentDescription) }
+
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(AppColors.Surface),
+            .background(Color.White.copy(alpha = 0.11f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
+        val fallbackCrest: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(accent.copy(alpha = 0.24f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = monogram,
+                    color = Color.White.copy(alpha = if (dimmed) 0.78f else 0.96f),
+                    fontSize = (sizeDp * 0.29f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+
         if (url.isNotBlank()) {
-            AsyncImage(
+            SubcomposeAsyncImage(
                 model = url,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
-                colorFilter = desaturatedFilter,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(4.dp)
-                    .alpha(if (dimmed) 0.65f else 1f)
+                    .padding((sizeDp * 0.14f).dp)
+                    .alpha(if (dimmed) 0.84f else 1f),
+                loading = { fallbackCrest() },
+                error = { fallbackCrest() }
             )
         } else {
-            Icon(
-                imageVector = Icons.Default.SportsSoccer,
-                contentDescription = contentDescription,
-                tint = AppColors.TextTertiary,
-                modifier = Modifier.size((sizeDp / 2).dp)
-            )
+            fallbackCrest()
         }
     }
 }

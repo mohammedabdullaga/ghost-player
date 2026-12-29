@@ -1,10 +1,18 @@
 package com.eliteprime.app.ui.tv.screens
 
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -13,20 +21,25 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -41,9 +54,7 @@ import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.data.model.RadarMatch
-import com.eliteprime.app.data.model.RadarMatchStatus
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
-import com.eliteprime.app.data.model.WhitelistedLeague
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.resolveCardDisplayTitle
@@ -55,7 +66,8 @@ import com.eliteprime.app.ui.screens.radar.RadarSubTab
 import com.eliteprime.app.ui.screens.radar.RadarViewModel
 import com.eliteprime.app.ui.screens.radar.TrendingSectionHeader
 import com.eliteprime.app.ui.theme.AppColors
-import com.eliteprime.app.ui.tv.core.MeemTvPillChip
+import com.eliteprime.app.ui.theme.LocalBrandPalette
+import com.eliteprime.app.ui.theme.LocalBrandShapes
 import com.eliteprime.app.ui.tv.core.MeemTvRailScaffold
 import com.eliteprime.app.ui.tv.core.TvNavTab
 import java.util.Locale
@@ -129,89 +141,153 @@ fun TvRadarScreen(
         },
         onNavigateToSettings = onNavigateToSettings
     ) {
+        val palette = LocalBrandPalette.current
+        val liveMatchCount = remember(uiState.matches) { uiState.matches.count { it.status.isLiveNow } }
+        val leagueCounts = remember(uiState.matches) {
+            uiState.matches.groupingBy { it.idLeague }.eachCount()
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 18.dp)
+                .padding(top = 20.dp)
         ) {
-            // Command Header: Title + Segmented Pill Sub-Tabs + Refresh Action
+            // Minimalist Broadcast Header: Clean Title + Frosted Segmented Switcher + Circular Refresh
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 4.dp)
+                    .padding(horizontal = 28.dp, vertical = 4.dp)
                     .focusGroup(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.nav_radar_full),
-                    color = AppColors.TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                MeemTvPillChip(
-                    label = stringResource(R.string.radar_tab_matches),
-                    icon = Icons.Default.SportsSoccer,
-                    selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
-                    modifier = railEdgeFocusModifier,
-                    focusRequester = initialContentFocusRequester,
-                    onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
-                )
-
-                MeemTvPillChip(
-                    label = stringResource(R.string.radar_tab_trending),
-                    icon = Icons.Default.LocalFireDepartment,
-                    selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
-                    onClick = { viewModel.selectSubTab(RadarSubTab.TRENDING_NOW) }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = stringResource(R.string.nav_radar_full),
+                        color = palette.textPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.4).sp
+                    )
+                    val summaryLine = when {
+                        uiState.activeSubTab == RadarSubTab.TRENDING_NOW && uiState.trendingItems.isNotEmpty() ->
+                            "${uiState.trendingMovies.size} Movies  ·  ${uiState.trendingSeries.size} Series"
+                        liveMatchCount > 0 ->
+                            "$liveMatchCount LIVE  ·  ${uiState.matches.size} Matches  ·  ${uiState.availableLeagueChips.size} Leagues"
+                        uiState.matches.isNotEmpty() ->
+                            "${uiState.matches.size} Matches  ·  ${uiState.availableLeagueChips.size} Competitions"
+                        else -> stringResource(R.string.radar_tab_matches)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (liveMatchCount > 0 && uiState.activeSubTab == RadarSubTab.SPORTS_RADAR) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.Live)
+                            )
+                        }
+                        Text(
+                            text = summaryLine,
+                            color = if (liveMatchCount > 0 && uiState.activeSubTab == RadarSubTab.SPORTS_RADAR) {
+                                AppColors.Live
+                            } else {
+                                Color(0xFF8E96A4)
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                MeemTvPillChip(
-                    label = stringResource(R.string.radar_refresh),
-                    icon = Icons.Default.Refresh,
-                    selected = false,
+                // Sleek Frosted Segmented Capsule Switcher (Apple TV / DAZN style)
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                        .padding(4.dp)
+                        .focusGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    RadarSegmentedTab(
+                        label = stringResource(R.string.radar_tab_matches),
+                        icon = Icons.Default.SportsSoccer,
+                        count = uiState.matches.size.takeIf { it > 0 },
+                        selected = uiState.activeSubTab == RadarSubTab.SPORTS_RADAR,
+                        modifier = railEdgeFocusModifier,
+                        focusRequester = initialContentFocusRequester,
+                        onClick = { viewModel.selectSubTab(RadarSubTab.SPORTS_RADAR) }
+                    )
+                    RadarSegmentedTab(
+                        label = stringResource(R.string.radar_tab_trending),
+                        icon = Icons.Default.LocalFireDepartment,
+                        count = uiState.trendingItems.size.takeIf { it > 0 },
+                        selected = uiState.activeSubTab == RadarSubTab.TRENDING_NOW,
+                        onClick = { viewModel.selectSubTab(RadarSubTab.TRENDING_NOW) }
+                    )
+                }
+
+                RadarRefreshIconButton(
+                    contentDescription = stringResource(R.string.radar_refresh),
                     onClick = { viewModel.refreshCurrentTab() }
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             when (uiState.activeSubTab) {
                 RadarSubTab.SPORTS_RADAR -> {
                     val filterLeagues = remember(uiState.matches) {
-                        uiState.availableLeagues.ifEmpty { WhitelistedLeague.entries }
+                        uiState.availableLeagueChips
                     }
 
-                    // Smooth Rounded League Filter Pills
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusGroup(),
-                        contentPadding = PaddingValues(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item {
-                            MeemTvPillChip(
-                                label = stringResource(R.string.radar_filter_all),
-                                selected = uiState.selectedLeagueId == null,
-                                modifier = railEdgeFocusModifier,
-                                onClick = { viewModel.selectLeagueFilter(null) }
-                            )
-                        }
-                        items(filterLeagues, key = { it.id }) { league ->
-                            MeemTvPillChip(
-                                label = if (isArabicLocale) league.displayNameAr else league.displayNameEn,
-                                selected = uiState.selectedLeagueId == league.id,
-                                onClick = { viewModel.selectLeagueFilter(league.id) }
+                    // Clean Editorial Underline League Tabs (no noisy boxes or muddy fills)
+                    if (filterLeagues.isNotEmpty()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            LazyRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusGroup(),
+                                contentPadding = PaddingValues(horizontal = 28.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                item {
+                                    RadarLeagueTab(
+                                        label = stringResource(R.string.radar_filter_all),
+                                        count = uiState.matches.size.takeIf { it > 0 },
+                                        selected = uiState.selectedLeagueId == null,
+                                        modifier = railEdgeFocusModifier,
+                                        onClick = { viewModel.selectLeagueFilter(null) }
+                                    )
+                                }
+                                items(filterLeagues, key = { it.id }) { league ->
+                                    RadarLeagueTab(
+                                        label = league.displayTitle(isArabicLocale),
+                                        count = leagueCounts[league.id],
+                                        selected = uiState.selectedLeagueId == league.id,
+                                        onClick = { viewModel.selectLeagueFilter(league.id) }
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 28.dp)
+                                    .height(1.dp)
+                                    .background(Color.White.copy(alpha = 0.08f))
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     when {
                         uiState.isLoadingMatches -> {
@@ -231,11 +307,11 @@ fun TvRadarScreen(
                         }
 
                         else -> {
-                            // Compact 2-Column / 3-Column Telemetry Match Grid grouped by league
+                            // Spacious 2-Column Broadcast Match Grid grouped by competition
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 28.dp),
-                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                                contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 32.dp),
+                                verticalArrangement = Arrangement.spacedBy(22.dp)
                             ) {
                                 items(uiState.groupedMatches, key = { it.leagueId }) { group ->
                                     TvCompetitionTelemetryGrid(
@@ -348,7 +424,8 @@ fun TvRadarScreen(
 }
 
 /**
- * Dense 3-column telemetry grid per league on TV (replaces single-row horizontal strips).
+ * Spacious 2-column broadcast match grid per league on TV so cards fill the screen cleanly
+ * with full team names, vibrant crests, and bold scoreboards.
  */
 @Composable
 private fun TvCompetitionTelemetryGrid(
@@ -357,13 +434,13 @@ private fun TvCompetitionTelemetryGrid(
     railEdgeFocusModifier: Modifier = Modifier,
     onMatchClick: (RadarMatch) -> Unit
 ) {
-    val rows = remember(group.matches) { group.matches.chunked(3) }
+    val rows = remember(group.matches) { group.matches.chunked(2) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .focusGroup(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         CompetitionRowHeader(
             group = group,
@@ -374,18 +451,19 @@ private fun TvCompetitionTelemetryGrid(
         rows.forEach { rowMatches ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 rowMatches.forEachIndexed { colIndex, match ->
                     TvCompactRadarMatchCard(
                         match = match,
+                        isExpanded = true,
                         modifier = Modifier
                             .weight(1f)
                             .then(if (colIndex == 0) railEdgeFocusModifier else Modifier),
                         onClick = { onMatchClick(match) }
                     )
                 }
-                repeat(3 - rowMatches.size) {
+                if (rowMatches.size == 1) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
@@ -394,43 +472,255 @@ private fun TvCompetitionTelemetryGrid(
 }
 
 @Composable
-internal fun TvCompactRadarMatchCard(
-    match: RadarMatch,
-    showLeagueLabel: Boolean = false,
-    modifier: Modifier = Modifier.width(288.dp),
+private fun RadarSegmentedTab(
+    label: String,
+    icon: ImageVector,
+    count: Int?,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val isLive = match.status.isLiveNow
-    val isFinished = match.status == RadarMatchStatus.FINISHED
+    val palette = LocalBrandPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = when {
-            isFocused -> AppColors.SurfaceEmphasis
-            isFinished -> AppColors.CanvasElevated.copy(alpha = 0.78f)
-            else -> AppColors.CanvasElevated
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "radarSegScale"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> Color.White
+            selected -> Color.White.copy(alpha = 0.15f)
+            else -> Color.Transparent
         },
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = when {
-                isFocused -> AppColors.Brand
-                isLive -> AppColors.Live.copy(alpha = 0.7f)
-                else -> AppColors.Outline
-            }
-        ),
+        animationSpec = tween(140),
+        label = "radarSegBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> Color(0xFF0A0B0E)
+            selected -> Color.White
+            else -> Color(0xFF9CA3AF)
+        },
+        animationSpec = tween(140),
+        label = "radarSegFg"
+    )
+
+    Row(
         modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .graphicsLayer {
-                val scale = if (isFocused) 1.03f else 1f
                 scaleX = scale
                 scaleY = scale
             }
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(bgColor)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = when {
+                isFocused -> Color(0xFF0A0B0E)
+                selected -> palette.primary
+                else -> Color(0xFF7B8391)
+            },
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 13.sp,
+            fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                color = when {
+                    isFocused -> Color(0xFF0A0B0E).copy(alpha = 0.58f)
+                    selected -> Color.White.copy(alpha = 0.65f)
+                    else -> Color(0xFF646C7A)
+                },
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadarRefreshIconButton(
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "radarRefreshScale"
+    )
+
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(if (isFocused) Color.White else Color.White.copy(alpha = 0.06f))
+            .border(
+                width = 1.dp,
+                color = if (isFocused) Color.White else Color.White.copy(alpha = 0.11f),
+                shape = CircleShape
+            )
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.Refresh,
+            contentDescription = contentDescription,
+            tint = if (isFocused) Color(0xFF0A0B0E) else Color(0xFFD0D5DD),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun RadarLeagueTab(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val palette = LocalBrandPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "radarLeagueScale"
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> Color(0xFF0A0B0E)
+            selected -> Color.White
+            else -> Color(0xFF8E96A4)
+        },
+        animationSpec = tween(140),
+        label = "radarLeagueFg"
+    )
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (isFocused) Color.White else Color.Transparent)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = label,
+                color = textColor,
+                fontSize = 13.sp,
+                fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+            if (count != null) {
+                Text(
+                    text = count.toString(),
+                    color = when {
+                        isFocused -> Color(0xFF0A0B0E).copy(alpha = 0.55f)
+                        selected -> palette.primary
+                        else -> Color(0xFF5D6472)
+                    },
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .width(if (selected && !isFocused) 26.dp else 0.dp)
+                .height(2.5.dp)
+                .clip(CircleShape)
+                .background(if (selected && !isFocused) palette.primary else Color.Transparent)
+        )
+    }
+}
+
+@Composable
+internal fun TvCompactRadarMatchCard(
+    match: RadarMatch,
+    showLeagueLabel: Boolean = false,
+    isExpanded: Boolean = false,
+    modifier: Modifier = Modifier.width(288.dp),
+    onClick: () -> Unit
+) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
+    var isFocused by remember { mutableStateOf(false) }
+    val isLive = match.status.isLiveNow
+    val cardShape = shapes.cardShape
+
+    val topSurface = when {
+        isFocused -> Color(0xFF23262E)
+        isLive -> androidx.compose.ui.graphics.lerp(palette.surfaceElevated, AppColors.Live, 0.10f)
+        else -> palette.surfaceElevated
+    }
+    val bottomSurface = when {
+        isFocused -> Color(0xFF171920)
+        else -> palette.surface
+    }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                val scale = if (isFocused) 1.025f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(cardShape)
+            .background(Brush.verticalGradient(colors = listOf(topSurface, bottomSurface)))
+            .border(
+                width = if (isFocused) 2.dp else if (isLive) 1.5.dp else 1.dp,
+                color = when {
+                    isFocused -> Color.White
+                    isLive -> AppColors.Live.copy(alpha = 0.78f)
+                    else -> Color.White.copy(alpha = 0.09f)
+                },
+                shape = cardShape
+            )
             .onFocusChanged { isFocused = it.isFocused }
             .clickable { onClick() }
     ) {
         CompactMatchCardContent(
             match = match,
-            showLeagueLabel = showLeagueLabel
+            showLeagueLabel = showLeagueLabel,
+            isExpanded = isExpanded
         )
     }
 }

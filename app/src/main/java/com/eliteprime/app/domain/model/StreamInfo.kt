@@ -10,7 +10,8 @@ data class StreamInfo(
     val headers: Map<String, String> = emptyMap(),
     val isLive: Boolean = false,
     val fallbackUrls: List<String> = emptyList(),
-    val startPositionMs: Long = 0L
+    val startPositionMs: Long = 0L,
+    val liveFormatMode: LiveStreamFormatMode = LiveStreamFormatMode.AUTO
 )
 
 enum class StreamType {
@@ -54,8 +55,32 @@ enum class VodHttpProtocolMode {
     AUTO
 }
 
-enum class LiveStreamFormatMode {
-    AUTO,
-    HLS,
-    MPEG_TS
+enum class LiveStreamFormatMode(val wireValue: String) {
+    AUTO("auto"),
+    HLS("hls"),
+    M3U8("m3u8"),
+    MPEG_TS("ts");
+
+    companion object {
+        fun fromPreference(raw: String?): LiveStreamFormatMode {
+            return when (raw?.trim()?.uppercase()) {
+                "HLS" -> HLS
+                "M3U8" -> M3U8
+                "MPEG_TS", "TS" -> MPEG_TS
+                else -> AUTO
+            }
+        }
+
+        fun fromPanelDefault(
+            raw: String?,
+            fallback: LiveStreamFormatMode = HLS
+        ): LiveStreamFormatMode {
+            return when (raw?.trim()?.lowercase()) {
+                "hls" -> HLS
+                "m3u8" -> M3U8
+                "ts", "mpeg_ts", "mpegts", "mpeg-ts" -> MPEG_TS
+                else -> fallback
+            }
+        }
+    }
 }

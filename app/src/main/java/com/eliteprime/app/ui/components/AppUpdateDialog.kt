@@ -442,8 +442,9 @@ fun AppUpdateDialog(
                             )
 
                             if (isRepeatedFailure) {
+                                val activeAppName = com.eliteprime.app.ui.theme.LocalBrandConfig.current.resolvedAppName()
                                 Text(
-                                    text = "Multiple update attempts failed. You can ignore this update and continue using MeeM TV until a fixed release is published.",
+                                    text = "Multiple update attempts failed. You can ignore this update and continue using $activeAppName until a fixed release is published.",
                                     color = Color(0xFFFBBF24),
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp

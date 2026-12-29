@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
@@ -39,6 +41,9 @@ import io.objectbox.BoxStore
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Episode_
 import com.eliteprime.app.data.local.entity.PlaybackHistory
+import com.eliteprime.app.ui.navigation.LastDestinationStore
+import com.eliteprime.app.ui.navigation.LaunchBootstrapScreen
+import com.eliteprime.app.ui.navigation.RememberLastDestinationEffect
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -55,10 +60,34 @@ fun TvAppNavigation(
     navController: NavHostController,
     playerEngine: PlayerEngine,
     globalPlayerState: GlobalPlayerState,
+    lastDestinationStore: LastDestinationStore,
     modifier: Modifier = Modifier,
     startDestination: String = "login"
 ) {
     val defaultLanding = "home"
+
+    val initialRestoreRoute = rememberSaveable(startDestination) {
+        if (startDestination == defaultLanding) {
+            lastDestinationStore.resolveRestoreRoute(isTv = true).orEmpty()
+        } else {
+            ""
+        }
+    }.ifBlank { null }
+    val isBootstrappingState = rememberSaveable(startDestination) {
+        mutableStateOf(initialRestoreRoute != null)
+    }
+    val effectiveStartDestination = if (initialRestoreRoute != null) {
+        LastDestinationStore.BOOTSTRAP_ROUTE
+    } else {
+        startDestination
+    }
+
+    RememberLastDestinationEffect(
+        navController = navController,
+        lastDestinationStore = lastDestinationStore,
+        isTv = true,
+        isBootstrapping = isBootstrappingState.value
+    )
 
     val stopPlayerAndNavigate = { route: String ->
         globalPlayerState.hide()
@@ -106,22 +135,32 @@ fun TvAppNavigation(
     val navigateToHomeOrHub = {
         globalPlayerState.hide()
         playerEngine.stop()
-        navController.navigate(defaultLanding) {
-            popUpTo(defaultLanding) { inclusive = false; saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        if (!navController.popBackStack(defaultLanding, inclusive = false)) {
+            navController.navigate(defaultLanding) {
+                popUpTo(defaultLanding) { inclusive = false }
+                launchSingleTop = true
+            }
         }
     }
 
     NavHost(
         navController = navController,
-        startDestination = startDestination,
+        startDestination = effectiveStartDestination,
         modifier = modifier,
         enterTransition = { EnterTransition.None },
         exitTransition = { ExitTransition.None },
         popEnterTransition = { EnterTransition.None },
         popExitTransition = { ExitTransition.None }
     ) {
+        composable(LastDestinationStore.BOOTSTRAP_ROUTE) {
+            LaunchBootstrapScreen(
+                navController = navController,
+                lastDestinationStore = lastDestinationStore,
+                targetRoute = initialRestoreRoute,
+                isBootstrappingState = isBootstrappingState
+            )
+        }
+
         composable("login") {
             TvLoginScreen(onLoginSuccess = {
                 navController.navigate(defaultLanding) {
@@ -145,6 +184,10 @@ fun TvAppNavigation(
                 onNavigateToContinueWatching = { stopPlayerAndNavigate("continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel ->
+                    val safeTitle = channel.name.ifBlank { "Live" }
+                    navController.navigate("player/${channel.id}/live/${Uri.encode(safeTitle)}")
+                },
                 onCategoryClick = { catId, catName, type ->
                     if (type == "series") {
                         navController.navigate("series_category_detail/$catId/${Uri.encode(catName)}")
@@ -163,6 +206,12 @@ fun TvAppNavigation(
                 },
                 onBrandClick = { brandKey ->
                     navController.navigate("brand_catalog/${Uri.encode(brandKey)}")
+                },
+                onDynamicBrandCardClick = { card ->
+                    navController.navigate("dynamic_brand_card/${card.id}")
+                },
+                onNavigateToRegionalHub = { hubKey ->
+                    navController.navigate("curated_hub/${Uri.encode(hubKey)}")
                 }
             )
         }
@@ -178,6 +227,42 @@ fun TvAppNavigation(
                     val safeTitle = title.ifBlank { "Live" }
                     navController.navigate("player/$streamId/live/${Uri.encode(safeTitle)}?from=brand")
                 }
+            )
+        }
+
+        composable(
+            route = "dynamic_brand_card/{cardId}",
+            arguments = listOf(navArgument("cardId") { type = NavType.LongType })
+        ) { entry ->
+            val cardId = entry.arguments?.getLong("cardId") ?: 0L
+            com.eliteprime.app.ui.screens.brands.DynamicBrandCardScreen(
+                cardId = cardId,
+                isTv = true,
+                onBack = { navController.popBackStack() },
+                onLiveClick = { streamId, title ->
+                    val safeTitle = title.ifBlank { "Live" }
+                    navController.navigate("player/$streamId/live/${Uri.encode(safeTitle)}")
+                },
+                onMovieClick = { movieId -> navController.navigate("movie_details/$movieId") },
+                onSeriesClick = { seriesId -> navController.navigate("series_details/$seriesId") }
+            )
+        }
+
+        composable(
+            route = "curated_hub/{hubKey}",
+            arguments = listOf(navArgument("hubKey") { type = NavType.StringType })
+        ) { entry ->
+            val hubKey = entry.arguments?.getString("hubKey").orEmpty()
+            com.eliteprime.app.ui.screens.brands.DynamicBrandCardScreen(
+                hubKey = hubKey,
+                isTv = true,
+                onBack = { navController.popBackStack() },
+                onLiveClick = { streamId, title ->
+                    val safeTitle = title.ifBlank { "Live" }
+                    navController.navigate("player/$streamId/live/${Uri.encode(safeTitle)}")
+                },
+                onMovieClick = { movieId -> navController.navigate("movie_details/$movieId") },
+                onSeriesClick = { seriesId -> navController.navigate("series_details/$seriesId") }
             )
         }
 
@@ -267,6 +352,9 @@ fun TvAppNavigation(
                 onVodBrandClick = { brandId ->
                     navController.navigate("brand_movies/${Uri.encode(brandId)}")
                 },
+                onDynamicBrandCardClick = { card ->
+                    navController.navigate("dynamic_brand_card/${card.id}")
+                },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
                 onNavigateToRadar = { stopPlayerAndNavigate("radar") },
@@ -326,6 +414,9 @@ fun TvAppNavigation(
                 },
                 onSeriesBrandClick = { brandId ->
                     navController.navigate("brand_series/${Uri.encode(brandId)}")
+                },
+                onDynamicBrandCardClick = { card ->
+                    navController.navigate("dynamic_brand_card/${card.id}")
                 },
                 onNavigateToHome = navigateToHomeOrHub,
                 onNavigateToLive = { stopPlayerAndNavigate("live") },
@@ -438,9 +529,21 @@ fun TvAppNavigation(
             TvSettingsScreen(
                 onBack = navigateToHomeOrHub,
                 onLogout = {
+                    lastDestinationStore.clear()
                     navController.navigate("login") {
                         popUpTo(0) { inclusive = true }
                     }
+                },
+                onNavigateToOnboarding = {
+                    stopPlayerAndNavigate("onboarding")
+                }
+            )
+        }
+
+        composable("onboarding") {
+            com.eliteprime.app.ui.screens.onboarding.TasteOnboardingScreen(
+                onFinished = {
+                    navController.popBackStack()
                 }
             )
         }
@@ -477,7 +580,8 @@ fun TvAppNavigation(
                 onNavigateToMovies = { stopPlayerAndNavigate("movies") },
                 onNavigateToSeries = { stopPlayerAndNavigate("series") },
                 onNavigateToSearch = { stopPlayerAndNavigate("search") },
-                onNavigateToSettings = { stopPlayerAndNavigate("settings") }
+                onNavigateToSettings = { stopPlayerAndNavigate("settings") },
+                onResumeHistoryItem = onResumeHistoryItem
             )
         }
 

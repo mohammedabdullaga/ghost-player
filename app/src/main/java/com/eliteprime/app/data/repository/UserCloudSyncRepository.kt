@@ -56,7 +56,8 @@ data class CloudHistoryEntry(
     val backdropUrl: String? = null,
     val seriesId: Long? = null,
     val seasonNumber: Int? = null,
-    val episodeNumber: Int? = null
+    val episodeNumber: Int? = null,
+    val containerExtension: String? = null
 )
 
 @Serializable
@@ -120,6 +121,7 @@ class UserCloudSyncRepository @Inject constructor(
         private const val PREFS_NAME = "meem_user_cloud_sync_prefs"
         private const val KEY_LAST_SYNC_PREFIX = "last_sync_ms_"
         private const val KEY_PENDING_PREFIX = "pending_deltas_"
+        private const val KEY_EXTENSION_CACHE = "cloud_history_ext_cache"
 
         private const val MAX_FAVORITE_IDS = 500
         private const val MAX_REMOVED_IDS = 200
@@ -244,8 +246,17 @@ class UserCloudSyncRepository @Inject constructor(
                 ) {
                     byKey[key] = entry.copy(
                         name = entry.name.take(160),
-                        posterUrl = entry.posterUrl?.take(400),
-                        backdropUrl = entry.backdropUrl?.take(400)
+                        posterUrl = entry.posterUrl?.take(400) ?: existing?.posterUrl,
+                        backdropUrl = entry.backdropUrl?.take(400) ?: existing?.backdropUrl,
+                        seriesId = entry.seriesId?.takeIf { it > 0L } ?: existing?.seriesId,
+                        seasonNumber = entry.seasonNumber?.takeIf { it > 0 } ?: existing?.seasonNumber,
+                        episodeNumber = entry.episodeNumber?.takeIf { it > 0 } ?: existing?.episodeNumber,
+                        containerExtension = entry.containerExtension?.trim()?.takeIf { it.isNotEmpty() }?.take(12)
+                            ?: existing?.containerExtension
+                    )
+                } else if (existing.containerExtension.isNullOrBlank() && !entry.containerExtension.isNullOrBlank()) {
+                    byKey[key] = existing.copy(
+                        containerExtension = entry.containerExtension.trim().take(12)
                     )
                 }
             }
@@ -980,9 +991,47 @@ class UserCloudSyncRepository @Inject constructor(
                 if (moviesProgressToPut.isNotEmpty()) movieBox.put(moviesProgressToPut)
                 if (episodesProgressToPut.isNotEmpty()) episodeBox.put(episodesProgressToPut)
             }
+            cacheSyncedExtensions(targetHistory.items)
         } finally {
             isApplyingCloudSync.set(false)
         }
+    }
+
+    /**
+     * Returns the cloud-synced container extension (e.g. `mkv`, `mp4`) for a Continue Watching item
+     * if available, so playback on a freshly switched device uses the right extension immediately.
+     */
+    fun getCachedExtension(streamId: Long, type: String): String? {
+        if (streamId <= 0L) return null
+        val normalized = if (type == "series_episode") "series" else type.lowercase(Locale.US)
+        val map = loadCachedExtensions()
+        return map["${normalized}_$streamId"]
+            ?: if (normalized == "series") map["series_episode_$streamId"] else null
+    }
+
+    private fun cacheSyncedExtensions(items: List<CloudHistoryEntry>) {
+        val extMap = loadCachedExtensions().toMutableMap()
+        var changed = false
+        for (entry in items) {
+            val ext = entry.containerExtension?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val key = historyItemKey(
+                if (entry.type == "series_episode") "series" else entry.type,
+                entry.streamId
+            )
+            if (extMap[key] != ext) {
+                extMap[key] = ext
+                changed = true
+            }
+        }
+        if (changed) {
+            val trimmed = extMap.entries.toList().takeLast(MAX_HISTORY_ITEMS * 2).associate { it.key to it.value }
+            prefs.edit().putString(KEY_EXTENSION_CACHE, json.encodeToString(trimmed)).apply()
+        }
+    }
+
+    private fun loadCachedExtensions(): Map<String, String> {
+        val raw = prefs.getString(KEY_EXTENSION_CACHE, null) ?: return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
     }
 
     private fun queryFavoriteLiveIds(): Set<Long> = runCatching {
@@ -1012,9 +1061,15 @@ class UserCloudSyncRepository @Inject constructor(
                     .filter { it.streamId > 0L && (it.providerId == accountId || it.providerId > 0L) && isSyncableHistoryType(it.type) }
                     .take(MAX_HISTORY_ITEMS)
                     .map { row ->
+                        val normalizedType = if (row.type == "series_episode") "series" else row.type
+                        val resolvedExt = when (normalizedType) {
+                            "movie" -> runCatching { movieBox.get(row.streamId)?.containerExtension }.getOrNull()
+                            "series" -> runCatching { episodeBox.get(row.streamId)?.containerExtension }.getOrNull()
+                            else -> null
+                        }?.trim()?.takeIf { it.isNotEmpty() } ?: getCachedExtension(row.streamId, normalizedType)
                         CloudHistoryEntry(
                             streamId = row.streamId,
-                            type = row.type,
+                            type = normalizedType,
                             name = row.name.take(160),
                             lastPositionMs = row.lastPositionMs.coerceAtLeast(0L),
                             durationMs = row.durationMs.coerceAtLeast(0L),
@@ -1023,7 +1078,8 @@ class UserCloudSyncRepository @Inject constructor(
                             backdropUrl = row.backdropUrl?.take(400),
                             seriesId = row.seriesId,
                             seasonNumber = row.seasonNumber,
-                            episodeNumber = row.episodeNumber
+                            episodeNumber = row.episodeNumber,
+                            containerExtension = resolvedExt?.take(12)
                         )
                     }
                     .toList()

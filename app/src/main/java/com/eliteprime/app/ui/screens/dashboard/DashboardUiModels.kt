@@ -1,5 +1,6 @@
 package com.eliteprime.app.ui.screens.dashboard
 
+import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
@@ -7,6 +8,8 @@ import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.model.MatchGoalEvent
 import com.eliteprime.app.data.model.MatchedRadarChannel
 import com.eliteprime.app.data.model.RadarMatch
+import com.eliteprime.app.domain.model.HomeShelfConfigManager
+import com.eliteprime.app.domain.model.HomeShelfItemConfig
 
 data class HomeCategoryRow(
     val categoryId: String,
@@ -25,6 +28,8 @@ data class DashboardUiState(
     val completedDownloadsCount: Int = 0,
     val latestDownloadPoster: String? = null,
     val providerHealth: DashboardProviderHealth = DashboardProviderHealth(),
+    val homeShelves: List<HomeShelfItemConfig> = HomeShelfConfigManager.defaultShelves(),
+    val hasCustomHomeShelves: Boolean = false,
     val continueWatching: List<PlaybackHistory> = emptyList(),
     val trendingMovies: List<TrendingItem<Movie>> = emptyList(),
     val trendingSeries: List<TrendingItem<Series>> = emptyList(),
@@ -36,7 +41,18 @@ data class DashboardUiState(
     val matchGoals: List<MatchGoalEvent> = emptyList(),
     val appTrendingItems: List<LocalTrendingMedia<Any>> = emptyList(), // Weekly top trending Movies & Series on the app (Firestore)
     val recentlyAdded: List<Any> = emptyList(),
-    val categoryRows: List<HomeCategoryRow> = emptyList()
+    val recentlyAddedMovies: List<Movie> = emptyList(),
+    val recentlyAddedSeries: List<Series> = emptyList(),
+    val favoriteChannels: List<LiveStream> = emptyList(),
+    val favoriteVod: List<Any> = emptyList(),
+    val topRatedMovies: List<Movie> = emptyList(),
+    val topRatedSeries: List<Series> = emptyList(),
+    val categoryRows: List<HomeCategoryRow> = emptyList(),
+    val turkishItems: List<Any> = emptyList(),
+    val arabicDramaItems: List<Any> = emptyList(),
+    val becauseYouWatched: List<Any> = emptyList(),
+    val becauseYouWatchedAnchor: String? = null,
+    val heroLogoUrls: Map<String, String?> = emptyMap()
 )
 
 data class TrendingItem<T>(

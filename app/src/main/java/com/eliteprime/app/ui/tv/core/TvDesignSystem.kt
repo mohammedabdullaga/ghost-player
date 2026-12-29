@@ -13,30 +13,31 @@ import com.eliteprime.app.ui.theme.CairoFontFamily
 import com.eliteprime.app.ui.theme.TvAppTypography
 
 object TvColors {
-    val Primary = Color(0xFF00E5FF) // Modern Cyan matching Mobile Landscape
-    val Background = Color(0xFF070B14)
-    val Surface = Color(0xFF101520)
-    
+    val Primary: Color get() = AppColors.BrandStrong
+    val Background: Color get() = AppColors.Canvas
+    val Surface: Color get() = AppColors.Surface
+
     // Glassmorphism Palette
-    val GlassBase = Color.Black.copy(alpha = 0.65f)
-    val GlassBorder = Color.White.copy(alpha = 0.12f)
-    val GlassSelection = Color(0x3300E5FF)
-    
-    val TextPrimary = Color.White
-    val TextSecondary = Color.White.copy(alpha = 0.6f)
-    val TextTertiary = Color.White.copy(alpha = 0.4f)
-    
-    val StarGold = Color(0xFFFFD700)
+    val GlassBase: Color get() = AppColors.Canvas.copy(alpha = 0.72f)
+    val GlassBorder: Color get() = AppColors.Outline
+    val GlassSelection: Color get() = AppColors.Brand.copy(alpha = 0.22f)
+
+    val TextPrimary: Color get() = AppColors.TextPrimary
+    val TextSecondary: Color get() = AppColors.TextSecondary
+    val TextTertiary: Color get() = AppColors.TextTertiary
+
+    val StarGold: Color get() = AppColors.Gold
 }
 
-val TvColorScheme: ColorScheme = darkColorScheme(
-    primary = TvColors.Primary,
-    background = TvColors.Background,
-    surface = TvColors.Surface,
-    onPrimary = Color.Black,
-    onBackground = TvColors.TextPrimary,
-    onSurface = TvColors.TextPrimary
-)
+val TvColorScheme: ColorScheme
+    get() = darkColorScheme(
+        primary = TvColors.Primary,
+        background = TvColors.Background,
+        surface = TvColors.Surface,
+        onPrimary = AppColors.Canvas,
+        onBackground = TvColors.TextPrimary,
+        onSurface = TvColors.TextPrimary
+    )
 
 @Composable
 fun MeemTvTheme(

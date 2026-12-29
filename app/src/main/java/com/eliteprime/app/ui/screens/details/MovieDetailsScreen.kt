@@ -44,6 +44,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.domain.model.DownloadStatus
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.DetailTitleOrLogo
 import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobilePortraitMovieDetailScreen
@@ -67,6 +68,7 @@ fun MovieDetailsScreen(
 ) {
     val movieState by viewModel.movie.collectAsState()
     val movie = movieState
+    val tmdbLogoUrl by viewModel.tmdbLogoUrl.collectAsState()
     val relatedMovies by viewModel.relatedMovies.collectAsState()
     val downloadItem by viewModel.downloadItem.collectAsState()
     val context = LocalContext.current
@@ -83,6 +85,7 @@ fun MovieDetailsScreen(
     if (isPortrait && movie != null) {
         MobilePortraitMovieDetailScreen(
             movie = movie,
+            tmdbLogoUrl = tmdbLogoUrl,
             relatedMovies = relatedMovies,
             downloadItem = downloadItem,
             onBack = onBack,
@@ -369,14 +372,14 @@ fun MovieDetailsScreen(
                                     }
                                 }
 
-                                Text(
-                                    text = cleanTitle,
-                                    color = AppColors.TextPrimary,
+                                DetailTitleOrLogo(
+                                    title = cleanTitle,
+                                    logoUrl = tmdbLogoUrl,
+                                    logoMaxHeight = 56.dp,
+                                    logoMaxWidth = 280.dp,
                                     fontSize = 23.sp,
                                     lineHeight = 27.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 2
                                 )
 
                                 if (!movie.plot.isNullOrBlank()) {

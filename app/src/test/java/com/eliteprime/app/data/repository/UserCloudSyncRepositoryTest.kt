@@ -147,6 +147,68 @@ class UserCloudSyncRepositoryTest {
     }
 
     @Test
+    fun `mergeHistory preserves series metadata and containerExtension across devices`() {
+        val deviceAEntry = CloudHistoryEntry(
+            streamId = 763516L,
+            type = "series",
+            name = "Episode 1",
+            lastPositionMs = 120_000L,
+            durationMs = 2_700_000L,
+            lastPlayedAt = 1_000L,
+            seriesId = 17737L,
+            seasonNumber = 1,
+            episodeNumber = 1,
+            containerExtension = "mkv"
+        )
+        // Device B starts playback before local episodes hydrate, producing a newer timestamp missing metadata/extension
+        val deviceBEntry = CloudHistoryEntry(
+            streamId = 763516L,
+            type = "series",
+            name = "Episode 1",
+            lastPositionMs = 180_000L,
+            durationMs = 2_700_000L,
+            lastPlayedAt = 2_000L,
+            seriesId = null,
+            seasonNumber = null,
+            episodeNumber = null,
+            containerExtension = null
+        )
+
+        val merged = UserCloudSyncRepository.mergeHistory(
+            localItems = listOf(deviceBEntry),
+            remoteItems = listOf(deviceAEntry),
+            localDeletedKeys = emptyMap(),
+            remoteDeletedKeys = emptyMap()
+        )
+
+        assertEquals(1, merged.items.size)
+        val item = merged.items.first()
+        assertEquals(180_000L, item.lastPositionMs)
+        assertEquals(17737L, item.seriesId)
+        assertEquals(1, item.seasonNumber)
+        assertEquals(1, item.episodeNumber)
+        assertEquals("mkv", item.containerExtension)
+    }
+
+    @Test
+    fun `decodeHistoryPayload handles legacy JSON without containerExtension and roundtrips new field`() {
+        val legacyJson = """{"items":[{"streamId":763516,"type":"series","name":"Ep 1","lastPositionMs":60000,"durationMs":1800000,"lastPlayedAt":1000,"seriesId":17737,"seasonNumber":1,"episodeNumber":1}],"deletedKeys":{}}"""
+        val decodedLegacy = UserCloudSyncRepository.decodeHistoryPayload(legacyJson)
+        assertEquals(1, decodedLegacy.items.size)
+        assertEquals(763516L, decodedLegacy.items.first().streamId)
+        assertEquals(17737L, decodedLegacy.items.first().seriesId)
+        assertNull(decodedLegacy.items.first().containerExtension)
+
+        val withExt = CloudHistoryPayload(
+            items = listOf(decodedLegacy.items.first().copy(containerExtension = "mkv"))
+        )
+        val roundTripped = UserCloudSyncRepository.decodeHistoryPayload(
+            UserCloudSyncRepository.encodeHistoryPayloadBounded(withExt)
+        )
+        assertEquals("mkv", roundTripped.items.first().containerExtension)
+    }
+
+    @Test
     fun `ControlPlaneRepository parses cloudUserSyncEnabled kill switch`() {
         val defaultParsed = ControlPlaneRepository.parseFromMap(emptyMap())
         assertTrue(defaultParsed.cloudUserSyncEnabled)

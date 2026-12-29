@@ -9,15 +9,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -25,48 +25,43 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShieldMoon
 import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Surface as TvSurface
+import com.eliteprime.app.R
 import com.eliteprime.app.data.repository.UserCloudSyncState
 import com.eliteprime.app.domain.model.ControlPlaneConfig
 import com.eliteprime.app.domain.model.ProxyTestResult
 import com.eliteprime.app.domain.model.Socks5ProxyConfig
+import com.eliteprime.app.ui.screens.settings.SettingsActionPill
+import com.eliteprime.app.ui.screens.settings.SettingsCapsuleToggle
+import com.eliteprime.app.ui.screens.settings.SettingsGroupCard
+import com.eliteprime.app.ui.screens.settings.SettingsGroupRow
+import com.eliteprime.app.ui.screens.settings.SettingsPalette
+import com.eliteprime.app.ui.screens.settings.SettingsPillBadge
+import com.eliteprime.app.ui.screens.settings.SettingsRowDivider
+import com.eliteprime.app.ui.screens.settings.SettingsSectionHeader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * Reusable SOCKS5 Proxy control & live connection verification card for both Mobile and Android TV.
- * Replaces the legacy ByeDPI toggle and links directly to `meem_control/public_config` +
- * auth-protected `meem_control/proxy_config`.
+ * Links directly to `meem_control/public_config` + auth-protected `meem_control/proxy_config`.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun Socks5ProxyControlSection(
     controlConfig: ControlPlaneConfig,
@@ -98,116 +93,70 @@ fun Socks5ProxyControlSection(
         !isConfigured ->
             "Enabled in panel, waiting for SOCKS5 Host & Port"
         isForced ->
-            "Forced ON by Admin • ${proxyConfig.maskedEndpoint()}"
+            "Forced ON by Admin · ${proxyConfig.maskedEndpoint()}"
         effectiveChecked ->
-            "Active • Routing via ${proxyConfig.maskedEndpoint()}"
+            "Active · Routing via ${proxyConfig.maskedEndpoint()}"
         else ->
-            "Ready (Off) • ${proxyConfig.maskedEndpoint()}"
+            "Ready · ${proxyConfig.maskedEndpoint()}"
     }
 
+    val badgeLabel = when {
+        !isAvailable -> "OFFLINE"
+        isForced -> "FORCED ON"
+        effectiveChecked -> "ACTIVE"
+        else -> "READY"
+    }
+    val badgeColor = when {
+        !isAvailable -> SettingsPalette.TextMuted
+        effectiveChecked -> SettingsPalette.Success
+        else -> SettingsPalette.TextSecondary
+    }
     val authLabel = if (proxyConfig.username.isNotBlank()) "Auth: User/Pass" else "Auth: None"
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "SOCKS5 PROXY ROUTING",
-            color = Color.White.copy(alpha = 0.6f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 1.sp
+        SettingsSectionHeader(
+            title = "SOCKS5 Proxy Routing",
+            trailing = {
+                SettingsPillBadge(
+                    text = badgeLabel,
+                    textColor = badgeColor,
+                    containerColor = badgeColor.copy(alpha = 0.14f),
+                    dotColor = badgeColor
+                )
+            }
         )
 
-        // Primary SOCKS5 Toggle Card
-        if (isTv) {
-            var isRowFocused by remember { mutableStateOf(false) }
-            TvSurface(
+        SettingsGroupCard(
+            borderColor = if (effectiveChecked) SettingsPalette.AccentBorder else SettingsPalette.Hairline
+        ) {
+            // Row 1: Primary SOCKS5 Toggle
+            SettingsGroupRow(
+                title = "SOCKS5 Proxy Connection",
+                subtitle = "$statusText · $authLabel",
+                icon = if (effectiveChecked) Icons.Default.Shield else Icons.Default.ShieldMoon,
+                iconTint = if (effectiveChecked) accentColor else SettingsPalette.TextMuted,
+                enabled = isAvailable,
+                isTv = isTv,
                 onClick = { if (canUserToggle) onToggleUserEnabled(!isUserEnabled) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { isRowFocused = it.isFocused }
-                    .alpha(if (isAvailable) 1f else 0.72f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.White.copy(alpha = 0.05f),
-                    focusedContainerColor = Color.White
-                ),
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-                border = ClickableSurfaceDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                )
-            ) {
-                ProxyToggleRowContent(
-                    title = "SOCKS5 Proxy Connection",
-                    subtitle = "$statusText • $authLabel",
-                    checked = effectiveChecked,
-                    canToggle = canUserToggle,
-                    accentColor = accentColor,
-                    isFocusedWhiteBg = isRowFocused
-                )
-            }
-        } else {
-            Surface(
-                onClick = { if (canUserToggle) onToggleUserEnabled(!isUserEnabled) },
-                color = Color.White.copy(alpha = 0.05f),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (effectiveChecked) accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.1f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (isAvailable) 1f else 0.72f)
-            ) {
-                ProxyToggleRowContent(
-                    title = "SOCKS5 Proxy Connection",
-                    subtitle = "$statusText • $authLabel",
-                    checked = effectiveChecked,
-                    canToggle = canUserToggle,
-                    accentColor = accentColor,
-                    isFocusedWhiteBg = false
-                )
-            }
-        }
-
-        // Auth Warning (e.g., Anonymous Auth not toggled ON yet in meem-tv-control)
-        if (!proxyAuthWarning.isNullOrBlank()) {
-            Surface(
-                color = Color(0xFFF59E0B).copy(alpha = 0.14f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = null,
-                        tint = Color(0xFFFBBF24),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = proxyAuthWarning,
-                        color = Color(0xFFFDE68A),
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp
+                trailing = {
+                    SettingsCapsuleToggle(
+                        checked = effectiveChecked,
+                        enabled = canUserToggle,
+                        accentColor = accentColor
                     )
                 }
-            }
-        }
+            )
 
-        // Live SOCKS5 Proxy Connection Test Card
-        Surface(
-            color = Color.White.copy(alpha = 0.05f),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+            SettingsRowDivider(startIndent = 16.dp)
+
+            // Row 2: Live Verification & Sync Actions
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -215,18 +164,21 @@ fun Socks5ProxyControlSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "Proxy Connection Verification",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
+                            text = "Connection Verification",
+                            color = SettingsPalette.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
                         Text(
                             text = "Pulls latest Control Panel config and checks Direct IP vs SOCKS5 IP + Xtream reachability.",
-                            color = Color.White.copy(alpha = 0.55f),
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
+                            color = SettingsPalette.TextMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
                         )
                     }
                 }
@@ -236,137 +188,35 @@ fun Socks5ProxyControlSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isTv) {
-                        var testFocused by remember { mutableStateOf(false) }
-                        TvSurface(
-                            onClick = { if (!isTestingProxy) onRunProxyTest() },
-                            modifier = Modifier.onFocusChanged { testFocused = it.isFocused },
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = accentColor,
-                                focusedContainerColor = Color.White
-                            ),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            border = ClickableSurfaceDefaults.border(
-                                focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (isTestingProxy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color(0xFF04131E)
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Default.NetworkCheck,
-                                        contentDescription = null,
-                                        tint = Color(0xFF04131E),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (isTestingProxy) "Testing…" else "Test SOCKS5 Proxy",
-                                    color = Color(0xFF04131E),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp
-                                )
-                            }
-                        }
-
-                        var refreshFocused by remember { mutableStateOf(false) }
-                        TvSurface(
-                            onClick = { if (!isRefreshingPanel) onRefreshPanelConfig() },
-                            modifier = Modifier.onFocusChanged { refreshFocused = it.isFocused },
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = Color.White.copy(alpha = 0.08f),
-                                focusedContainerColor = Color.White
-                            ),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            border = ClickableSurfaceDefaults.border(
-                                focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (isRefreshingPanel) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = if (refreshFocused) Color.Black else Color.White
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Default.Refresh,
-                                        contentDescription = null,
-                                        tint = if (refreshFocused) Color.Black else Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "Sync Panel",
-                                    color = if (refreshFocused) Color.Black else Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp
-                                )
-                            }
-                        }
-                    } else {
-                        Button(
-                            onClick = onRunProxyTest,
-                            enabled = !isTestingProxy,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = Color(0xFF04131E)
-                            ),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            if (isTestingProxy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color(0xFF04131E)
-                                )
-                            } else {
-                                Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isTestingProxy) "Testing…" else "Test SOCKS5 Proxy",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = onRefreshPanelConfig,
-                            enabled = !isRefreshingPanel,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sync Panel", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                    SettingsActionPill(
+                        label = if (isTestingProxy) "Testing…" else "Test SOCKS5 Proxy",
+                        icon = Icons.Default.NetworkCheck,
+                        isPrimary = true,
+                        isTv = isTv,
+                        enabled = !isTestingProxy,
+                        isLoading = isTestingProxy,
+                        onClick = onRunProxyTest
+                    )
+                    SettingsActionPill(
+                        label = "Sync Panel",
+                        icon = Icons.Default.Refresh,
+                        isPrimary = false,
+                        isTv = isTv,
+                        enabled = !isRefreshingPanel,
+                        isLoading = isRefreshingPanel,
+                        onClick = onRefreshPanelConfig
+                    )
                 }
 
-                // Test Result Box
+                // Telemetry Result Box
                 if (proxyTestResult != null) {
-                    val resultColor = if (proxyTestResult.success) Color(0xFF22C55E) else Color(0xFFEF4444)
+                    val resultColor = if (proxyTestResult.success) SettingsPalette.Success else SettingsPalette.Danger
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(resultColor.copy(alpha = 0.12f))
-                            .border(1.dp, resultColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .background(resultColor.copy(alpha = 0.09f))
+                            .border(1.dp, resultColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -378,12 +228,12 @@ fun Socks5ProxyControlSection(
                                 imageVector = if (proxyTestResult.success) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
                                 contentDescription = null,
                                 tint = resultColor,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = proxyTestResult.statusMessage,
-                                color = Color.White,
-                                fontSize = 12.sp,
+                                color = SettingsPalette.TextPrimary,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -393,7 +243,7 @@ fun Socks5ProxyControlSection(
                             val badge = if (proxyTestResult.isIpChangedThroughProxy) "$it (Routed)" else it
                             ProxyMetricRow("Proxied IP", badge)
                         }
-                        proxyTestResult.latencyMs?.let { ProxyMetricRow("SOCKS5 Latency", "${it} ms") }
+                        proxyTestResult.latencyMs?.let { ProxyMetricRow("SOCKS5 Latency", "$it ms") }
                         proxyTestResult.xtreamStatusLabel?.let { status ->
                             val label = if (proxyTestResult.xtreamReachable == true) "Reachable ($status)" else "Failed ($status)"
                             ProxyMetricRow("Xtream via Proxy", label)
@@ -402,68 +252,35 @@ fun Socks5ProxyControlSection(
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun ProxyToggleRowContent(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    canToggle: Boolean,
-    accentColor: Color,
-    isFocusedWhiteBg: Boolean
-) {
-    Row(
-        modifier = Modifier.padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(
-                    if (checked) accentColor.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.06f),
-                    CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (checked) Icons.Default.Shield else Icons.Default.ShieldMoon,
-                contentDescription = null,
-                tint = if (isFocusedWhiteBg) Color.Black else if (checked) accentColor else Color.White.copy(alpha = 0.45f),
-                modifier = Modifier.size(22.dp)
-            )
+        // Auth Warning banner (only when needed)
+        if (!proxyAuthWarning.isNullOrBlank()) {
+            Surface(
+                color = SettingsPalette.WarningSoft,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, SettingsPalette.Warning.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = SettingsPalette.Warning,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = proxyAuthWarning,
+                        color = Color(0xFFFDE68A),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
         }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = if (isFocusedWhiteBg) Color.Black else Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-            )
-            Text(
-                text = subtitle,
-                color = if (isFocusedWhiteBg) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.55f),
-                fontSize = 11.5.sp,
-                lineHeight = 15.sp
-            )
-        }
-
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = canToggle,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = accentColor,
-                uncheckedThumbColor = Color.White.copy(alpha = 0.4f),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.1f),
-                disabledCheckedTrackColor = accentColor.copy(alpha = 0.6f),
-                disabledUncheckedTrackColor = Color.White.copy(alpha = 0.06f)
-            )
-        )
     }
 }
 
@@ -473,14 +290,13 @@ private fun ProxyMetricRow(label: String, value: String) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, color = Color.White.copy(alpha = 0.6f), fontSize = 11.5.sp)
-        Text(text = value, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        Text(text = label, color = SettingsPalette.TextMuted, fontSize = 11.5.sp)
+        Text(text = value, color = SettingsPalette.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 /**
- * Dynamic Support & Contact card driven by `meem_control/public_config`
- * (WhatsApp default `+97336144009`, Telegram, Official Website).
+ * Dynamic Support & Contact card driven by `meem_control/public_config`.
  */
 @Composable
 fun SupportContactCard(
@@ -501,88 +317,91 @@ fun SupportContactCard(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "SUPPORT & CONTACT",
-            color = Color.White.copy(alpha = 0.6f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 1.sp
-        )
+        SettingsSectionHeader(title = "Support & Contact")
 
-        Surface(
-            color = Color.White.copy(alpha = 0.05f),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        SettingsGroupCard {
+            // Header note
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SettingsPalette.AccentSoft),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.SupportAgent,
                         contentDescription = null,
                         tint = accentColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = config.supportMessage.ifBlank { ControlPlaneConfig.DEFAULT_SUPPORT_MESSAGE },
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+                Text(
+                    text = config.supportMessage.ifBlank { ControlPlaneConfig.DEFAULT_SUPPORT_MESSAGE },
+                    color = SettingsPalette.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 18.sp
+                )
+            }
 
-                if (whatsappNum.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("WhatsApp Support", color = Color.White.copy(alpha = 0.55f), fontSize = 11.5.sp)
-                            Text(whatsappNum, color = Color(0xFF4ADE80), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        if (!isTv && whatsappUrl != null) {
-                            Button(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)))
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF25D366),
-                                    contentColor = Color(0xFF04131E)
-                                ),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Open WhatsApp", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            if (whatsappNum.isNotBlank()) {
+                SettingsRowDivider(startIndent = 16.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("WhatsApp Support", color = SettingsPalette.TextMuted, fontSize = 11.5.sp)
+                        Text(
+                            text = whatsappNum,
+                            color = SettingsPalette.Success,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (!isTv && whatsappUrl != null) {
+                        SettingsActionPill(
+                            label = "Open WhatsApp",
+                            isPrimary = true,
+                            isTv = false,
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)))
+                                }
                             }
-                        }
+                        )
                     }
                 }
+            }
 
-                if (telegramUrl != null) {
-                    SupportLinkRow(
-                        label = "Telegram",
-                        url = telegramUrl,
-                        isTv = isTv,
-                        accentColor = accentColor
-                    )
-                }
+            if (telegramUrl != null) {
+                SettingsRowDivider(startIndent = 16.dp)
+                SupportLinkRow(
+                    label = "Telegram",
+                    url = telegramUrl,
+                    isTv = isTv,
+                    accentColor = accentColor
+                )
+            }
 
-                if (websiteUrl != null) {
-                    SupportLinkRow(
-                        label = "Website",
-                        url = websiteUrl,
-                        isTv = isTv,
-                        accentColor = accentColor
-                    )
-                }
+            if (websiteUrl != null) {
+                SettingsRowDivider(startIndent = 16.dp)
+                SupportLinkRow(
+                    label = "Website",
+                    url = websiteUrl,
+                    isTv = isTv,
+                    accentColor = accentColor
+                )
             }
         }
     }
@@ -597,40 +416,47 @@ private fun SupportLinkRow(
 ) {
     val context = LocalContext.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f)
         ) {
             Icon(Icons.Default.Language, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
-            Column {
-                Text(label, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp)
-                Text(url, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(label, color = SettingsPalette.TextMuted, fontSize = 11.sp)
+                Text(
+                    text = url,
+                    color = SettingsPalette.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         if (!isTv) {
-            OutlinedButton(
+            SettingsActionPill(
+                label = "Open",
+                isPrimary = false,
+                isTv = false,
                 onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                },
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text("Open", color = accentColor, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-            }
+                }
+            )
         }
     }
 }
 
 /**
  * Displays per-username Cross-Device Cloud Sync status (Favorites & Continue Watching)
- * with a manual "Sync Now" button on both Mobile and Android TV Settings → Account.
+ * with a manual "Sync Now" pill button on both Mobile and Android TV Settings → Account.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun CloudProfileSyncCard(
     syncState: UserCloudSyncState,
@@ -648,32 +474,26 @@ fun CloudProfileSyncCard(
     }
 
     val statusText = when {
-        !syncState.isEnabled -> "Disabled by Admin in Control Panel"
-        syncState.isSyncing -> "Syncing favorites & watch history..."
+        !syncState.isEnabled -> stringResource(R.string.cloud_sync_disabled)
+        syncState.isSyncing -> stringResource(R.string.cloud_sync_syncing_desc)
         !syncState.errorMessage.isNullOrBlank() -> syncState.errorMessage
         !syncState.statusMessage.isNullOrBlank() -> syncState.statusMessage
-        else -> "Syncs Favorites & Continue Watching across devices by username"
+        else -> stringResource(R.string.cloud_sync_idle_desc)
     }
 
     val statusColor = when {
-        !syncState.isEnabled -> Color.White.copy(alpha = 0.55f)
-        !syncState.errorMessage.isNullOrBlank() -> Color(0xFFF59E0B)
-        syncState.lastSyncedAtMs > 0L -> Color(0xFF4ADE80)
-        else -> Color.White.copy(alpha = 0.72f)
+        !syncState.isEnabled -> SettingsPalette.TextMuted
+        !syncState.errorMessage.isNullOrBlank() -> SettingsPalette.Warning
+        syncState.lastSyncedAtMs > 0L -> SettingsPalette.Success
+        else -> SettingsPalette.TextSecondary
     }
 
-    Surface(
-        color = Color.White.copy(alpha = 0.05f),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(
-            1.dp,
-            if (syncState.isEnabled) accentColor.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.10f)
-        ),
-        modifier = modifier.fillMaxWidth()
-    ) {
+    SettingsGroupCard(modifier = modifier) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -682,132 +502,98 @@ fun CloudProfileSyncCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = 0.16f)),
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(
+                                if (syncState.errorMessage == null) SettingsPalette.AccentSoft else SettingsPalette.WarningSoft
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (syncState.errorMessage == null) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                            imageVector = if (syncState.errorMessage == null) Icons.Default.CloudDone else Icons.Default.ErrorOutline,
                             contentDescription = null,
-                            tint = if (syncState.errorMessage == null) accentColor else Color(0xFFF59E0B),
-                            modifier = Modifier.size(18.dp)
+                            tint = if (syncState.errorMessage == null) accentColor else SettingsPalette.Warning,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Cloud Favorites & History Sync",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            text = stringResource(R.string.cloud_sync_title),
+                            color = SettingsPalette.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        val profileHint = syncState.usernameKey?.let { "Linked to username @$it (no password stored)" }
-                            ?: "Linked by Xtream username only"
+                        val profileHint = syncState.usernameKey?.let {
+                            stringResource(R.string.cloud_sync_linked_user, it)
+                        } ?: stringResource(R.string.cloud_sync_linked_default)
                         Text(
                             text = profileHint,
-                            color = Color.White.copy(alpha = 0.58f),
-                            fontSize = 11.5.sp
+                            color = SettingsPalette.TextMuted,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 if (syncState.isEnabled) {
-                    if (isTv) {
-                        var btnFocused by remember { mutableStateOf(false) }
-                        TvSurface(
-                            onClick = { if (!syncState.isSyncing) onSyncNow() },
-                            modifier = Modifier.onFocusChanged { btnFocused = it.isFocused },
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = accentColor.copy(alpha = 0.22f),
-                                focusedContainerColor = Color.White
-                            ),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            border = ClickableSurfaceDefaults.border(
-                                border = Border(BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))),
-                                focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (syncState.isSyncing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        color = if (btnFocused) Color.Black else accentColor,
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Default.Refresh,
-                                        contentDescription = null,
-                                        tint = if (btnFocused) Color.Black else accentColor,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (syncState.isSyncing) "Syncing..." else "Sync Now",
-                                    color = if (btnFocused) Color.Black else Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { if (!syncState.isSyncing) onSyncNow() },
-                            enabled = !syncState.isSyncing,
-                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            if (syncState.isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    color = accentColor,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    tint = accentColor,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (syncState.isSyncing) "Syncing..." else "Sync Now",
-                                color = accentColor,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    SettingsActionPill(
+                        label = stringResource(
+                            if (syncState.isSyncing) R.string.cloud_sync_syncing else R.string.cloud_sync_now
+                        ),
+                        icon = Icons.Default.Refresh,
+                        isPrimary = false,
+                        isTv = isTv,
+                        enabled = !syncState.isSyncing,
+                        isLoading = syncState.isSyncing,
+                        onClick = onSyncNow
+                    )
                 }
             }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(SettingsPalette.HairlineDivider)
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = statusText,
-                    color = statusColor,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Text(
+                        text = statusText,
+                        color = statusColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (lastSyncedLabel != null && syncState.isEnabled) {
                     Text(
-                        text = "Last: $lastSyncedLabel",
-                        color = Color.White.copy(alpha = 0.45f),
+                        text = lastSyncedLabel,
+                        color = SettingsPalette.TextMuted,
                         fontSize = 11.sp
                     )
                 }
@@ -817,10 +603,9 @@ fun CloudProfileSyncCard(
 }
 
 /**
- * Displays OTA App Update status and a manual "Check for Updates" button connected directly
+ * Displays OTA App Update status and a manual "Check Updates" button connected directly
  * to the MeeM TV Control Panel (`meem_control/public_config`) on both Mobile and Android TV.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun AppUpdatesControlCard(
     currentVersionName: String,
@@ -840,104 +625,74 @@ fun AppUpdatesControlCard(
             null
         }
     }
+    val hasUpdate = updateStatus.contains("available", ignoreCase = true)
 
-    Surface(
-        color = Color.White.copy(alpha = 0.05f),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
-        modifier = modifier.fillMaxWidth()
+    SettingsGroupCard(
+        modifier = modifier,
+        borderColor = if (hasUpdate) SettingsPalette.AccentBorder else SettingsPalette.Hairline
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "App Updates (OTA)",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Installed: v$currentVersionName (build $currentVersionCode)",
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontSize = 12.sp
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(SettingsPalette.AccentSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Software Updates",
+                            color = SettingsPalette.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "v$currentVersionName · build $currentVersionCode",
+                            color = SettingsPalette.TextMuted,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
 
-                if (isTv) {
-                    var focused by remember { mutableStateOf(false) }
-                    TvSurface(
-                        onClick = { if (!isChecking) onCheckForUpdates() },
-                        modifier = Modifier.onFocusChanged { focused = it.isFocused },
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = accentColor.copy(alpha = 0.22f),
-                            focusedContainerColor = Color.White
-                        ),
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                        border = ClickableSurfaceDefaults.border(
-                            border = Border(BorderStroke(1.dp, accentColor.copy(alpha = 0.5f))),
-                            focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (isChecking) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    color = if (focused) Color.Black else accentColor,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    tint = if (focused) Color.Black else accentColor,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Text(
-                                text = if (isChecking) "Checking..." else "Check for Updates",
-                                color = if (focused) Color.Black else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                } else {
-                    Button(
-                        onClick = { if (!isChecking) onCheckForUpdates() },
-                        enabled = !isChecking,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = Color.Black
-                        ),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        if (isChecking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                color = Color.Black,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = if (isChecking) "Checking..." else "Check for Updates",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                }
+                SettingsActionPill(
+                    label = if (isChecking) "Checking…" else "Check Updates",
+                    icon = Icons.Default.Refresh,
+                    isPrimary = hasUpdate,
+                    isTv = isTv,
+                    enabled = !isChecking,
+                    isLoading = isChecking,
+                    onClick = onCheckForUpdates
+                )
             }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(SettingsPalette.HairlineDivider)
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -946,15 +701,15 @@ fun AppUpdatesControlCard(
             ) {
                 Text(
                     text = updateStatus,
-                    color = if (updateStatus.contains("available", ignoreCase = true)) accentColor else Color.White.copy(alpha = 0.72f),
+                    color = if (hasUpdate) accentColor else SettingsPalette.TextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f)
                 )
                 if (lastCheckedLabel != null) {
                     Text(
-                        text = "Checked: $lastCheckedLabel",
-                        color = Color.White.copy(alpha = 0.45f),
+                        text = lastCheckedLabel,
+                        color = SettingsPalette.TextMuted,
                         fontSize = 11.sp
                     )
                 }

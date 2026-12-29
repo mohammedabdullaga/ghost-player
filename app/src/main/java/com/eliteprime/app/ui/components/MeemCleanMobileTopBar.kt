@@ -3,7 +3,6 @@ package com.eliteprime.app.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
@@ -26,6 +25,7 @@ fun MeemCleanMobileTopBar(
     onSearchClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -35,9 +35,9 @@ fun MeemCleanMobileTopBar(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = AppColors.CanvasElevated.copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, AppColors.Outline)
+            shape = brandStyle.railShape,
+            color = AppColors.CanvasElevated.copy(alpha = 0.94f),
+            border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
         ) {
             Row(
                 modifier = Modifier
@@ -53,9 +53,9 @@ fun MeemCleanMobileTopBar(
                     if (onBack != null) {
                         Surface(
                             onClick = onBack,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = brandStyle.navItemShape,
                             color = AppColors.Surface,
-                            border = BorderStroke(1.dp, AppColors.Outline),
+                            border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline),
                             modifier = Modifier.size(34.dp)
                         ) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -75,9 +75,9 @@ fun MeemCleanMobileTopBar(
                 // Compact command search pill
                 Surface(
                     onClick = onSearchClick,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = brandStyle.chipShape,
                     color = AppColors.Surface,
-                    border = BorderStroke(1.dp, AppColors.Outline)
+                    border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

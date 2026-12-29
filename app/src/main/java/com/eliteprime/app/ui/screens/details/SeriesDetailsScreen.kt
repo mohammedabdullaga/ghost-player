@@ -42,6 +42,7 @@ import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.domain.model.DownloadStatus
+import com.eliteprime.app.ui.components.DetailTitleOrLogo
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
 import com.eliteprime.app.ui.components.MeemMobileEpisodeRowCard
@@ -66,6 +67,7 @@ fun SeriesDetailsScreen(
 ) {
     val seriesState by viewModel.series.collectAsState()
     val series = seriesState
+    val tmdbLogoUrl by viewModel.tmdbLogoUrl.collectAsState()
     val seasons by viewModel.seasons.collectAsState()
     val selectedSeason by viewModel.selectedSeason.collectAsState()
     val resumeEpisode by viewModel.resumeEpisode.collectAsState()
@@ -88,6 +90,7 @@ fun SeriesDetailsScreen(
     if (isPortrait && series != null) {
         MobilePortraitSeriesDetailScreen(
             series = series,
+            tmdbLogoUrl = tmdbLogoUrl,
             seasons = seasons,
             selectedSeason = selectedSeason,
             resumeEpisode = resumeEpisode,
@@ -386,14 +389,14 @@ fun SeriesDetailsScreen(
                                     }
                                 }
 
-                                Text(
-                                    text = cleanTitle,
-                                    color = AppColors.TextPrimary,
+                                DetailTitleOrLogo(
+                                    title = cleanTitle,
+                                    logoUrl = tmdbLogoUrl,
+                                    logoMaxHeight = 56.dp,
+                                    logoMaxWidth = 280.dp,
                                     fontSize = 23.sp,
                                     lineHeight = 27.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 2
                                 )
 
                                 if (!series.plot.isNullOrBlank()) {

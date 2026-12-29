@@ -72,8 +72,8 @@ object StreamTypeResolver {
     }
 
     private fun isLive(streamInfo: StreamInfo): Boolean {
-        // In our project StreamInfo doesn't have catchUpUrl yet, but it has streamType
-        return streamInfo.streamType == StreamType.MPEG_TS ||
+        return streamInfo.isLive ||
+            streamInfo.streamType == StreamType.MPEG_TS ||
             streamInfo.url.contains("/live/", ignoreCase = true)
     }
 }

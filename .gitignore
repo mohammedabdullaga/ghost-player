@@ -20,3 +20,7 @@ keystore/
 *.jks
 *.keystore
 .firebase/
+cloudflare-panel/.wrangler/
+cloudflare-panel/node_modules/
+cloudflare-panel/.dev.vars
+Ghost_Player.apk

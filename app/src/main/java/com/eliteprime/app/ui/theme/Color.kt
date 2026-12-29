@@ -2,36 +2,36 @@ package com.eliteprime.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Primary = AppColors.Brand
-val PrimaryLight = AppColors.BrandStrong
-val PrimaryGlow = AppColors.BrandMuted
+val Primary: Color get() = AppColors.Brand
+val PrimaryLight: Color get() = AppColors.BrandStrong
+val PrimaryGlow: Color get() = AppColors.BrandMuted
 
-val BackgroundDeep = AppColors.Canvas
-val Background = AppColors.CanvasElevated
-val Surface = AppColors.Surface
-val SurfaceElevated = AppColors.SurfaceElevated
-val SurfaceHighlight = AppColors.SurfaceEmphasis
+val BackgroundDeep: Color get() = AppColors.Canvas
+val Background: Color get() = AppColors.CanvasElevated
+val Surface: Color get() = AppColors.Surface
+val SurfaceElevated: Color get() = AppColors.SurfaceElevated
+val SurfaceHighlight: Color get() = AppColors.SurfaceEmphasis
 
-val TextPrimary = AppColors.TextPrimary
-val TextSecondary = AppColors.TextSecondary
-val TextTertiary = AppColors.TextTertiary
-val TextDisabled = AppColors.TextDisabled
+val TextPrimary: Color get() = AppColors.TextPrimary
+val TextSecondary: Color get() = AppColors.TextSecondary
+val TextTertiary: Color get() = AppColors.TextTertiary
+val TextDisabled: Color get() = AppColors.TextDisabled
 
-val OnBackground = Color.White
-val OnSurface = Color.White
-val OnSurfaceDim = TextTertiary
+val OnBackground: Color get() = AppColors.TextPrimary
+val OnSurface: Color get() = AppColors.TextPrimary
+val OnSurfaceDim: Color get() = TextTertiary
 
-val AccentRed = AppColors.Live
-val AccentGreen = AppColors.Success
-val AccentAmber = AppColors.Warning
-val AccentCyan = AppColors.Info
+val AccentRed: Color get() = AppColors.Live
+val AccentGreen: Color get() = AppColors.Success
+val AccentAmber: Color get() = AppColors.Warning
+val AccentCyan: Color get() = AppColors.Info
 
-val OnPrimary = Color.White
-val Secondary = AppColors.Success
-val ErrorColor = AccentRed
+val OnPrimary: Color get() = AppColors.Canvas
+val Secondary: Color get() = AppColors.BrandStrong
+val ErrorColor: Color get() = AccentRed
 
-val GradientOverlayTop = AppColors.HeroTop
-val GradientOverlayBottom = AppColors.HeroBottom
+val GradientOverlayTop: Color get() = AppColors.HeroTop
+val GradientOverlayBottom: Color get() = AppColors.HeroBottom
 
-val FocusBorder = AppColors.Focus
-val ProgressBarBackground = AppColors.SurfaceAccent
+val FocusBorder: Color get() = AppColors.Focus
+val ProgressBarBackground: Color get() = AppColors.SurfaceAccent

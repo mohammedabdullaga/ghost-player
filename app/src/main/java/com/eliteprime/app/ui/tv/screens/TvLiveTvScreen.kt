@@ -60,6 +60,7 @@ import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
 import com.eliteprime.app.ui.components.SilentCommentarySyncSurface
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
+import com.eliteprime.app.ui.theme.LocalBrandConfig
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,6 +87,7 @@ import com.eliteprime.app.data.local.entity.EPGProgram
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.domain.model.VideoFormat
 import com.eliteprime.app.player.PlaybackState
+import com.eliteprime.app.player.PlayerError
 import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerStats
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
@@ -151,6 +153,7 @@ fun TvLiveTvScreen(
     val videoFormat by viewModel.playerEngine.videoFormat.collectAsStateWithLifecycle()
     val playerStats by viewModel.playerEngine.playerStats.collectAsStateWithLifecycle()
     val retryStatus by viewModel.playerEngine.retryStatus.collectAsStateWithLifecycle()
+    val playerError by viewModel.playerEngine.error.collectAsStateWithLifecycle(initialValue = null)
     val audioTracks by viewModel.playerEngine.availableAudioTracks.collectAsStateWithLifecycle()
     val subtitleTracks by viewModel.playerEngine.availableSubtitleTracks.collectAsStateWithLifecycle()
 
@@ -200,6 +203,25 @@ fun TvLiveTvScreen(
     var previewHeightPx by remember { mutableIntStateOf(0) }
 
     var showAudioSyncDialog by remember { mutableStateOf(false) }
+    val brandConfig = LocalBrandConfig.current
+    val studioConfig = brandConfig.commentaryStudio
+    val isStudioAvailable = studioConfig.isAvailableInApp()
+    val studioButtonLabel = studioConfig.resolvedButtonLabel(stringResource(R.string.player_audio_sync))
+    val openCommentaryStudio: () -> Unit = {
+        if (isStudioAvailable) {
+            if (studioConfig.showWelcomeDialog) {
+                showTimeshiftWelcomeStudio = true
+            } else {
+                showAudioSyncDialog = true
+            }
+        }
+    }
+    LaunchedEffect(isStudioAvailable) {
+        if (!isStudioAvailable) {
+            showTimeshiftWelcomeStudio = false
+            showAudioSyncDialog = false
+        }
+    }
     val commentarySources by viewModel.commentarySources.collectAsState()
     val selectedCommentarySource by viewModel.selectedCommentarySource.collectAsState()
     val currentUrl by viewModel.currentAudioSourceUrl.collectAsState()
@@ -349,8 +371,10 @@ fun TvLiveTvScreen(
         }
     }
 
+    val allowInitialAutoPreview = remember { !viewModel.consumeSuppressAutoPreview() }
+
     LaunchedEffect(uiState.filteredChannels) {
-        if (previewChannel == null && uiState.filteredChannels.isNotEmpty()) {
+        if (allowInitialAutoPreview && previewChannel == null && uiState.filteredChannels.isNotEmpty()) {
             val first = uiState.filteredChannels.first()
             viewModel.previewChannel(first)
         }
@@ -438,7 +462,7 @@ fun TvLiveTvScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0E14))
+            .background(AppColors.Canvas)
             .onGloballyPositioned { coords ->
                 rootOffsetInWindow = coords.positionInWindow()
             }
@@ -454,7 +478,7 @@ fun TvLiveTvScreen(
                     }
                 }
                 .focusGroup(),
-            backgroundColor = Color(0xFF0B0E14),
+            backgroundColor = AppColors.Canvas,
             borderColor = TvColors.GlassBorder,
             shape = RoundedCornerShape(LiveRadius.pane)
         ) {
@@ -1001,6 +1025,9 @@ fun TvLiveTvScreen(
                             
                             TvPreviewActionButtons(
                                 isFavorite = previewChannel?.isFavorite == true,
+                                showAudioStudio = isStudioAvailable,
+                                audioStudioLabel = studioButtonLabel,
+                                isAudioStudioActive = isCommentaryInjecting,
                                 fsFocusRequester = fsButtonRequester,
                                 favFocusRequester = favButtonRequester,
                                 audioFocusRequester = audioSyncButtonRequester,
@@ -1015,7 +1042,7 @@ fun TvLiveTvScreen(
                                     previewChannel?.let { viewModel.toggleFavorite(it) }
                                 },
                                 onOpenAudioStudio = {
-                                    // Time-Shift Studio disabled
+                                    openCommentaryStudio()
                                 },
                                 onManageCategories = {
                                     viewModel.enterCategoryReorderMode()
@@ -1185,7 +1212,10 @@ fun TvLiveTvScreen(
                     onSeekToPosition = {},
                     onOpenSubtitleTracks = { showFullscreenSubtitleDialog = true },
                     onOpenAudioTracks = { showFullscreenAudioDialog = true },
-                    onOpenAudioSync = {},
+                    onOpenAudioSync = {
+                        showFullscreenControls = false
+                        openCommentaryStudio()
+                    },
                     onToggleAspectRatio = { viewModel.toggleAspectRatio() },
                     onEnterPiP = {},
                     onToggleVisibility = {
@@ -1201,6 +1231,8 @@ fun TvLiveTvScreen(
                     onPreviousEpisode = { viewModel.switchChannelRelative(-1) },
                     channelLogoUrl = previewChannel?.streamIcon,
                     videoFormat = videoFormat,
+                    showLiveCommentaryStudio = isStudioAvailable,
+                    commentaryStudioLabel = studioButtonLabel,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -1231,26 +1263,41 @@ fun TvLiveTvScreen(
                 }
 
                 if (playbackState == PlaybackState.ERROR) {
+                    val isProviderLimit = playerError is PlayerError.ProviderLimitError
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .background(Color(0xCC000000), shape = RoundedCornerShape(12.dp))
+                            .widthIn(max = 420.dp)
+                            .padding(horizontal = 24.dp)
+                            .background(Color(0xD9000000), shape = RoundedCornerShape(12.dp))
                             .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = "Error",
-                            tint = Color(0xFFFF5252),
+                            tint = if (isProviderLimit) Color(0xFFFFB300) else Color(0xFFFF5252),
                             modifier = Modifier.size(48.dp)
                         )
                         Text(
-                            text = stringResource(R.string.player_error_title),
+                            text = stringResource(
+                                if (isProviderLimit) R.string.player_error_provider_limit_title
+                                else R.string.player_error_title
+                            ),
                             color = Color.White,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
+                        if (isProviderLimit) {
+                            Text(
+                                text = stringResource(R.string.player_error_provider_limit_message),
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                         Button(
                             onClick = { viewModel.retryPlayback() },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
@@ -1648,11 +1695,11 @@ private fun TvCategoryItem(
             border = if (isFavorites) {
                 Border(BorderStroke(1.dp, if (isSelected) Color(0xFFFF4081) else Color(0x66FF4081)))
             } else if (isSelected) {
-                Border(BorderStroke(1.dp, Color(0x6600E5FF)))
+                Border(BorderStroke(1.dp, AppColors.BrandStrong.copy(alpha = 0.42f)))
             } else {
-                Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)))
+                Border(BorderStroke(1.dp, AppColors.Outline))
             },
-            focusedBorder = Border(BorderStroke(2.dp, if (isFavorites) Color(0xFFFF4081) else Color(0xFF00E5FF)))
+            focusedBorder = Border(BorderStroke(2.dp, if (isFavorites) Color(0xFFFF4081) else AppColors.BrandStrong))
         )
     ) {
         Row(
@@ -1670,9 +1717,9 @@ private fun TvCategoryItem(
                     .background(
                         when {
                             isFocused && isFavorites -> Color(0xFFFF4081)
-                            isFocused -> Color(0xFF00E5FF)
+                            isFocused -> AppColors.BrandStrong
                             isSelected && isFavorites -> Color(0xFFFF80AB)
-                            isSelected -> Color(0xFF00D2C4)
+                            isSelected -> AppColors.Brand
                             isFavorites -> Color(0x88FF4081)
                             else -> Color.White.copy(alpha = 0.14f)
                         }
@@ -1696,9 +1743,9 @@ private fun TvCategoryItem(
                 color = when {
                     isFavorites && isFocused -> Color(0xFFFF80AB)
                     isFavorites -> Color(0xFFFF4081)
-                    isFocused -> Color.White
-                    isSelected -> Color(0xFF00E5FF)
-                    else -> Color(0xFFE2E8F0)
+                    isFocused -> AppColors.TextPrimary
+                    isSelected -> AppColors.BrandStrong
+                    else -> AppColors.TextSecondary
                 },
                 fontSize = if (isFocused) 14.5.sp else 13.5.sp,
                 fontWeight = when {
@@ -1720,13 +1767,13 @@ private fun TvCategoryItem(
                         .background(
                             color = when {
                                 isFocused && isFavorites -> Color(0xFFFF4081)
-                                isFocused -> Color(0xFF00E5FF)
+                                isFocused -> AppColors.BrandStrong
                                 isSelected && isFavorites -> Color(0x33FF4081)
-                                isSelected -> Color(0x2E00E5FF)
+                                isSelected -> AppColors.Brand.copy(alpha = 0.22f)
                                 isFavorites -> Color(0x22FF4081)
                                 else -> Color(0x14FFFFFF)
                             },
-                            shape = RoundedCornerShape(8.dp)
+                            shape = com.eliteprime.app.ui.theme.LocalBrandStyle.current.chipShape
                         )
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center
@@ -1735,10 +1782,10 @@ private fun TvCategoryItem(
                         text = count.toString(),
                         color = when {
                             isFocused && isFavorites -> Color.White
-                            isFocused -> Color(0xFF080B10)
+                            isFocused -> AppColors.Canvas
                             isFavorites -> Color(0xFFFF80AB)
-                            isSelected -> Color(0xFF00E5FF)
-                            else -> Color(0xFF94A3B8)
+                            isSelected -> AppColors.BrandStrong
+                            else -> AppColors.TextSecondary
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -1761,9 +1808,10 @@ private fun TvChannelItem(
     var isFocused by remember { mutableStateOf(false) }
     val isReduced = DeviceRenderProfile.isReducedTier()
 
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     val containerBg = when {
-        isFocused -> Color(0x2E00E5FF)
-        isSelected -> Color(0x1A00E5FF)
+        isFocused -> AppColors.Brand.copy(alpha = 0.22f)
+        isSelected -> AppColors.Brand.copy(alpha = 0.13f)
         else -> Color(0x0BFFFFFF)
     }
 
@@ -1774,19 +1822,19 @@ private fun TvChannelItem(
             .height(58.dp)
             .onFocusChanged { isFocused = it.isFocused },
         scale = ClickableSurfaceDefaults.scale(focusedScale = if (isReduced) 1.0f else 1.02f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(13.dp)),
+        shape = ClickableSurfaceDefaults.shape(brandStyle.navItemShape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = containerBg,
-            focusedContainerColor = Color(0x2E00E5FF),
-            pressedContainerColor = Color(0x3D00E5FF)
+            focusedContainerColor = AppColors.Brand.copy(alpha = 0.22f),
+            pressedContainerColor = AppColors.Brand.copy(alpha = 0.30f)
         ),
         border = ClickableSurfaceDefaults.border(
             border = if (isSelected) {
-                Border(BorderStroke(1.dp, Color(0x7700E5FF)))
+                Border(BorderStroke(brandStyle.borderWidthDp, AppColors.BrandStrong.copy(alpha = 0.50f)))
             } else {
-                Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)))
+                Border(BorderStroke(brandStyle.borderWidthDp, AppColors.Outline))
             },
-            focusedBorder = Border(BorderStroke(2.dp, Color(0xFF00E5FF)))
+            focusedBorder = Border(BorderStroke(brandStyle.focusedBorderWidthDp, AppColors.BrandStrong))
         )
     ) {
         Row(
@@ -1803,8 +1851,8 @@ private fun TvChannelItem(
                     .clip(RoundedCornerShape(2.dp))
                     .background(
                         when {
-                            isFocused -> Color(0xFF00E5FF)
-                            isSelected -> Color(0xFF00D2C4)
+                            isFocused -> AppColors.BrandStrong
+                            isSelected -> AppColors.Brand
                             else -> Color.Transparent
                         }
                     )
@@ -1815,8 +1863,8 @@ private fun TvChannelItem(
                 Text(
                     text = java.lang.String.format(java.util.Locale.US, "%02d", channelNumber),
                     color = when {
-                        isFocused || isSelected -> Color(0xFF00E5FF)
-                        else -> Color(0xFF64748B)
+                        isFocused || isSelected -> AppColors.BrandStrong
+                        else -> AppColors.TextTertiary
                     },
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -2264,6 +2312,9 @@ private fun TvStreamInfoCard(playerEngine: com.eliteprime.app.player.PlayerEngin
 @Composable
 private fun TvPreviewActionButtons(
     isFavorite: Boolean,
+    showAudioStudio: Boolean,
+    audioStudioLabel: String,
+    isAudioStudioActive: Boolean,
     fsFocusRequester: FocusRequester,
     favFocusRequester: FocusRequester,
     audioFocusRequester: FocusRequester,
@@ -2309,7 +2360,10 @@ private fun TvPreviewActionButtons(
                                 true
                             }
                             Key.DirectionDown -> {
-                                runCatching { reorderFocusRequester.requestFocus() }
+                                runCatching {
+                                    if (showAudioStudio) audioFocusRequester.requestFocus()
+                                    else reorderFocusRequester.requestFocus()
+                                }
                                 true
                             }
                             else -> false
@@ -2331,9 +2385,9 @@ private fun TvPreviewActionButtons(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        Icons.Default.Fullscreen, 
-                        null, 
-                        tint = if (isFsFocused) Color.Black else Color(0xFF00E5FF), 
+                        Icons.Default.Fullscreen,
+                        null,
+                        tint = if (isFsFocused) Color.Black else Color(0xFF00E5FF),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -2403,12 +2457,80 @@ private fun TvPreviewActionButtons(
             }
         }
 
-        // Row 2: Reorder & Hide Categories (Time-Shift Studio button hidden/disabled)
+        // Row 2: Commentary Studio (controlled from Cloudflare Panel) + Reorder & Hide Categories
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (showAudioStudio) {
+                var isAudioFocused by remember { mutableStateOf(false) }
+                TvSurfaceCard(
+                    onClick = onOpenAudioStudio,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .focusRequester(audioFocusRequester)
+                        .onFocusChanged { isAudioFocused = it.isFocused }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val towardsChannels = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                            val towardsReorder = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                            when (event.key) {
+                                towardsChannels -> {
+                                    onNavigateBackToChannels()
+                                    true
+                                }
+                                towardsReorder -> {
+                                    runCatching { reorderFocusRequester.requestFocus() }
+                                    true
+                                }
+                                Key.DirectionUp -> {
+                                    runCatching { fsFocusRequester.requestFocus() }
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (isAudioStudioActive) Color(0x3300E5FF) else Color(0xFF141C29),
+                        focusedContainerColor = Color.White
+                    ),
+                    border = ClickableSurfaceDefaults.border(
+                        focusedBorder = Border(BorderStroke(2.dp, Color.White)),
+                        border = Border(
+                            BorderStroke(
+                                1.dp,
+                                if (isAudioStudioActive) Color(0xFF00E5FF) else Color(0x5500E5FF)
+                            )
+                        )
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            Icons.Default.GraphicEq,
+                            null,
+                            tint = if (isAudioFocused) Color.Black else Color(0xFF00E5FF),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            audioStudioLabel,
+                            color = if (isAudioFocused) Color.Black else Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
             var isReorderFocused by remember { mutableStateOf(false) }
             TvSurfaceCard(
                 onClick = onManageCategories,
@@ -2423,12 +2545,19 @@ private fun TvPreviewActionButtons(
                         val towardsOuterEdge = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                         when (event.key) {
                             towardsChannels -> {
-                                onNavigateBackToChannels()
+                                if (showAudioStudio) {
+                                    runCatching { audioFocusRequester.requestFocus() }
+                                } else {
+                                    onNavigateBackToChannels()
+                                }
                                 true
                             }
                             towardsOuterEdge -> true
                             Key.DirectionUp -> {
-                                runCatching { fsFocusRequester.requestFocus() }
+                                runCatching {
+                                    if (showAudioStudio) favFocusRequester.requestFocus()
+                                    else fsFocusRequester.requestFocus()
+                                }
                                 true
                             }
                             else -> false

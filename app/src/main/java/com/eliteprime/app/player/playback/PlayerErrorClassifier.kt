@@ -38,7 +38,7 @@ object PlayerErrorClassifier {
                 PlaybackErrorCategory.LIVE_WINDOW
             httpCode == 404 -> PlaybackErrorCategory.EMPTY_RESPONSE // Fast-fail on HTTP 404 to immediately try fallback URLs
             httpCode == 401 || httpCode == 403 || httpCode == 456 -> PlaybackErrorCategory.HTTP_AUTH
-            httpCode == 509 -> PlaybackErrorCategory.PROVIDER_LIMIT
+            httpCode in setOf(458, 460, 461, 462, 509) -> PlaybackErrorCategory.PROVIDER_LIMIT
             httpCode == 204 -> PlaybackErrorCategory.EMPTY_RESPONSE
             httpCode in setOf(408, 429, 500, 502, 503, 504) -> PlaybackErrorCategory.HTTP_SERVER
             chain.any { it is SSLHandshakeException || it is SSLException } ||
@@ -79,7 +79,7 @@ object PlayerErrorClassifier {
     }
 
     private fun parseHttpStatus(message: String?): Int? {
-        return Regex("""\b(204|401|403|408|429|456|500|502|503|504|509)\b""").find(message.orEmpty())
+        return Regex("""\b(204|401|403|404|408|429|456|458|460|461|462|500|502|503|504|509)\b""").find(message.orEmpty())
             ?.groupValues
             ?.getOrNull(1)
             ?.toIntOrNull()

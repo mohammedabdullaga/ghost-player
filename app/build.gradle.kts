@@ -19,6 +19,11 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 val theSportsDbApiKey: String = (localProps.getProperty("THESPORTSDB_API_KEY") ?: "").trim()
+val meemConfigBaseUrl: String = (
+    localProps.getProperty("MEEM_CONFIG_BASE_URL")
+        ?: System.getenv("MEEM_CONFIG_BASE_URL")
+        ?: "https://meem-control-panel.workers.dev"
+    ).trim().trimEnd('/')
 
 val releaseStoreFileProp: String = (
     localProps.getProperty("MEEM_RELEASE_STORE_FILE")
@@ -47,6 +52,35 @@ val hasReleaseSigning = resolvedReleaseKeystoreFile != null &&
     releaseKeyAliasProp.isNotEmpty() &&
     releaseKeyPasswordProp.isNotEmpty()
 
+// Arena Live release signing — read from local.properties or environment variables (never hardcoded).
+// Keystore extracted from old Arena project into gitignored `keystore/arena-release.jks`.
+val arenaReleaseStoreFileProp: String = (
+    localProps.getProperty("ARENA_RELEASE_STORE_FILE")
+        ?: System.getenv("ARENA_RELEASE_STORE_FILE")
+        ?: "keystore/arena-release.jks"
+    ).trim()
+val arenaReleaseStorePasswordProp: String = (
+    localProps.getProperty("ARENA_RELEASE_STORE_PASSWORD")
+        ?: System.getenv("ARENA_RELEASE_STORE_PASSWORD")
+        ?: ""
+    ).trim()
+val arenaReleaseKeyAliasProp: String = (
+    localProps.getProperty("ARENA_RELEASE_KEY_ALIAS")
+        ?: System.getenv("ARENA_RELEASE_KEY_ALIAS")
+        ?: ""
+    ).trim()
+val arenaReleaseKeyPasswordProp: String = (
+    localProps.getProperty("ARENA_RELEASE_KEY_PASSWORD")
+        ?: System.getenv("ARENA_RELEASE_KEY_PASSWORD")
+        ?: ""
+    ).trim()
+val resolvedArenaReleaseKeystoreFile = arenaReleaseStoreFileProp.takeIf { it.isNotEmpty() }?.let { rootProject.file(it) }
+val hasArenaReleaseSigning = resolvedArenaReleaseKeystoreFile != null &&
+    resolvedArenaReleaseKeystoreFile.exists() &&
+    arenaReleaseStorePasswordProp.isNotEmpty() &&
+    arenaReleaseKeyAliasProp.isNotEmpty() &&
+    arenaReleaseKeyPasswordProp.isNotEmpty()
+
 android {
     namespace = "com.eliteprime.app"
     compileSdk = 37
@@ -61,18 +95,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "THESPORTSDB_API_KEY", "\"$theSportsDbApiKey\"")
+        buildConfigField("String", "CONFIG_BASE_URL", "\"$meemConfigBaseUrl\"")
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-        }
-    }
-
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("armeabi-v7a", "arm64-v8a")
-            isUniversalApk = true
         }
     }
 
@@ -88,17 +114,70 @@ android {
                 enableV3Signing = true
             }
         }
+        create("arenaRelease") {
+            if (hasArenaReleaseSigning) {
+                storeFile = resolvedArenaReleaseKeystoreFile
+                storePassword = arenaReleaseStorePasswordProp
+                keyAlias = arenaReleaseKeyAliasProp
+                keyPassword = arenaReleaseKeyPasswordProp
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+    flavorDimensions += "brand"
+    productFlavors {
+        create("meem") {
+            dimension = "brand"
+            // Kept as "meem.tv" to match app/google-services.json & existing release installs.
+            applicationId = "meem.tv"
+            buildConfigField("String", "BRAND_ID", "\"meem_tv\"")
+            buildConfigField("String", "CONFIG_BASE_URL", "\"$meemConfigBaseUrl\"")
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+        create("arena") {
+            dimension = "brand"
+            // Matches legacy ArenaLive installs so existing users receive an in-place update.
+            applicationId = "com.eliteprime.app"
+            buildConfigField("String", "BRAND_ID", "\"arena_live\"")
+            buildConfigField(
+                "String",
+                "CONFIG_BASE_URL",
+                "\"https://meem-control-panel.hamodchk.workers.dev\""
+            )
+            resValue("string", "app_name", "ArenaLive")
+            signingConfig = if (hasArenaReleaseSigning) {
+                signingConfigs.getByName("arenaRelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = true
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Ensure debug variants always use the debug keystore rather than flavor release signing.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Release signingConfig is inherited from each productFlavor (meem -> release, arena -> arenaRelease).
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -115,6 +194,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     externalNativeBuild {
@@ -140,12 +220,11 @@ kotlin {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
-    // Firebase
+    // Firebase (Crashlytics + Trending Firestore only; Remote Config removed)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.crashlytics)
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.perf)
-    implementation(libs.firebase.config)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.auth)
 

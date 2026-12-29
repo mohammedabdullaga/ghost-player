@@ -344,23 +344,14 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
                     modifier = Modifier.fillMaxSize().padding(6.dp),
                     contentScale = ContentScale.Fit,
                     loading = {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.65f), contentScale = ContentScale.Fit)
-                        }
+                        MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.65f)
                     },
                     error = {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Image(painter = painterResource(id = R.drawable.app_logo), contentDescription = null, modifier = Modifier.fillMaxSize(0.65f), contentScale = ContentScale.Fit)
-                        }
+                        MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.65f)
                     }
                 )
             } else {
-                Image(
-                    painter = painterResource(id = R.drawable.app_logo),
-                    contentDescription = "MeeM TV",
-                    modifier = Modifier.fillMaxSize(0.65f),
-                    contentScale = ContentScale.Fit
-                )
+                MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.65f)
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -698,7 +689,7 @@ private fun VodPosterCardContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (isTv) 46.dp else 42.dp)
-                .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26)),
+                .background(if (isFocused) AppColors.Brand else AppColors.Surface),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -714,7 +705,7 @@ private fun VodPosterCardContent(
             ) {
                 Text(
                     text = cleanTitle,
-                    color = if (isFocused) Color(0xFF080B10) else Color.White,
+                    color = if (isFocused) AppColors.Canvas else AppColors.TextPrimary,
                     fontSize = if (isTv) 13.sp else 11.5.sp,
                     fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
                     textAlign = TextAlign.Center,
@@ -728,7 +719,7 @@ private fun VodPosterCardContent(
             // Static Language Tag anchored to bottom-start corner with inverted curvature
             if (languageTag != null) {
                 Surface(
-                    color = Color(0xFF00D2C4),
+                    color = AppColors.Brand,
                     shape = RoundedCornerShape(bottomStart = 12.dp, topEnd = 9.dp),
                     modifier = Modifier.align(Alignment.BottomStart)
                 ) {
@@ -895,7 +886,7 @@ fun ContinueWatchingCard(
                 ) {
                     if (languageTag != null) {
                         Surface(
-                            color = Color(0xFF00D2C4),
+                            color = AppColors.Brand,
                             shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.padding(end = 6.dp)
                         ) {
@@ -1010,14 +1001,14 @@ fun ContinueWatchingCard(
                 .then(if (modifier == Modifier) Modifier.width(220.dp) else Modifier.fillMaxWidth())
                 .onFocusChanged { isFocused = it.isFocused },
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+            shape = ClickableSurfaceDefaults.shape(com.eliteprime.app.ui.theme.LocalBrandStyle.current.cardShape),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color(0xFF131822),
-                focusedContainerColor = Color(0xFF131822)
+                containerColor = AppColors.CanvasElevated,
+                focusedContainerColor = AppColors.CanvasElevated
             ),
             border = ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))),
-                focusedBorder = Border(BorderStroke(2.5.dp, Color(0xFF00D2C4)))
+                border = Border(BorderStroke(com.eliteprime.app.ui.theme.LocalBrandStyle.current.borderWidthDp, AppColors.Outline)),
+                focusedBorder = Border(BorderStroke(com.eliteprime.app.ui.theme.LocalBrandStyle.current.focusedBorderWidthDp, AppColors.Brand))
             )
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -1038,13 +1029,13 @@ fun ContinueWatchingCard(
                     // Episode badge on top-start with inverted curve
                     if ((history.type == "series" || history.type == "series_episode") && history.seasonNumber != null) {
                         Surface(
-                            color = Color(0xD90B0E14),
+                            color = AppColors.Canvas.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(topStart = 14.dp, bottomEnd = 8.dp),
                             modifier = Modifier.align(Alignment.TopStart)
                         ) {
                             Text(
                                 text = "S${history.seasonNumber} E${history.episodeNumber}",
-                                color = Color(0xFF00E5FF),
+                                color = AppColors.BrandStrong,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1067,7 +1058,7 @@ fun ContinueWatchingCard(
                                 .fillMaxWidth()
                                 .height(4.dp)
                                 .align(Alignment.BottomCenter),
-                            color = Color(0xFF00E5FF),
+                            color = AppColors.BrandStrong,
                             trackColor = Color.Black.copy(alpha = 0.65f)
                         )
                     }
@@ -1077,7 +1068,7 @@ fun ContinueWatchingCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
-                        .background(if (isFocused) Color(0xFF00D2C4) else Color(0xFF151B26)),
+                        .background(if (isFocused) AppColors.Brand else AppColors.Surface),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -1093,7 +1084,7 @@ fun ContinueWatchingCard(
                     ) {
                         Text(
                             text = cleanTitle,
-                            color = if (isFocused) Color(0xFF080A0F) else Color.White,
+                            color = if (isFocused) AppColors.Canvas else AppColors.TextPrimary,
                             fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold,
                             fontSize = 12.5.sp,
                             maxLines = 1,
@@ -1106,7 +1097,7 @@ fun ContinueWatchingCard(
                     // Static Language Tag anchored to bottom-start corner with inverted curvature
                     if (languageTag != null) {
                         Surface(
-                            color = Color(0xFF00D2C4),
+                            color = AppColors.Brand,
                             shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
                             modifier = Modifier.align(Alignment.BottomStart)
                         ) {
@@ -1144,17 +1135,7 @@ fun ContinueWatchingCard(
 
 @Composable
 fun MeemThumbnailPlaceholder(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.background(Color(0xFF1A1A2E)),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.app_logo),
-            contentDescription = "MeeM TV",
-            modifier = Modifier.fillMaxSize(0.45f),
-            contentScale = ContentScale.Fit
-        )
-    }
+    MeemAppLogoPlaceholder(modifier = modifier, logoScale = 0.45f)
 }
 
 @Composable

@@ -11,6 +11,7 @@ import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.navigation.AppNavigation
+import com.eliteprime.app.ui.navigation.LastDestinationStore
 import com.eliteprime.app.ui.components.AppBackground
 
 @Composable
@@ -18,6 +19,7 @@ fun MainShell(
     playerEngine: PlayerEngine,
     globalPlayerState: GlobalPlayerState,
     preferenceRepository: PreferenceRepository,
+    lastDestinationStore: LastDestinationStore,
     startDestination: String = "login"
 ) {
     val navController = rememberNavController()
@@ -41,6 +43,7 @@ fun MainShell(
             playerEngine = playerEngine,
             globalPlayerState = globalPlayerState,
             preferenceRepository = preferenceRepository,
+            lastDestinationStore = lastDestinationStore,
             startDestination = startDestination, 
             modifier = Modifier.fillMaxSize()
         )

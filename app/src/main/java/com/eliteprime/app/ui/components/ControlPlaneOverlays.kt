@@ -1,5 +1,6 @@
 package com.eliteprime.app.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -23,9 +24,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eliteprime.app.domain.model.ControlPlaneConfig
+import com.eliteprime.app.ui.screens.settings.SettingsActionPill
+import com.eliteprime.app.ui.screens.settings.SettingsPalette
 import kotlinx.coroutines.delay
 
 /**
@@ -159,7 +159,7 @@ fun ControlPlaneAnnouncementBanner(
 
 /**
  * Full-screen maintenance mode overlay driven by `meem_control/public_config.maintenanceMode`.
- * Supports both Mobile touch and Android TV D-pad focus on the Retry button.
+ * Traps Back navigation and supports both Mobile touch and Android TV D-pad focus on the Retry button.
  */
 @Composable
 fun ControlPlaneMaintenanceOverlay(
@@ -169,17 +169,17 @@ fun ControlPlaneMaintenanceOverlay(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Trap hardware Back button while maintenance mode is active
+    BackHandler(enabled = true) { /* Maintenance lockout cannot be dismissed with Back */ }
+
     val accent = remember(config.primaryAccentHex) {
         Color(config.primaryAccentColorArgb() ?: 0xFF00D2C4L)
-    }
-    val surface = remember(config.surfaceColorHex) {
-        Color(config.surfaceColorArgb() ?: 0xFF0A1628L)
     }
     val retryFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(isTv) {
         if (isTv) {
-            delay(200)
+            delay(180)
             runCatching { retryFocusRequester.requestFocus() }
         }
     }
@@ -189,7 +189,7 @@ fun ControlPlaneMaintenanceOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(surface, Color(0xFF050B14))
+                    colors = listOf(SettingsPalette.CanvasBg, SettingsPalette.RailBg)
                 )
             )
             .padding(24.dp),
@@ -199,34 +199,35 @@ fun ControlPlaneMaintenanceOverlay(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(20.dp)),
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF0F2038).copy(alpha = 0.96f)
+                .border(1.dp, SettingsPalette.Hairline, RoundedCornerShape(22.dp)),
+            shape = RoundedCornerShape(22.dp),
+            color = SettingsPalette.GroupBg
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 28.dp, vertical = 32.dp),
+                modifier = Modifier.padding(horizontal = 30.dp, vertical = 34.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 MeemLogo(textSize = 24.sp, useImage = true)
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(22.dp))
                 Box(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(accent.copy(alpha = 0.14f)),
+                        .background(accent.copy(alpha = 0.14f))
+                        .border(1.dp, accent.copy(alpha = 0.32f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Build,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 Text(
                     text = "${config.resolvedDisplayName()} Maintenance",
-                    color = Color.White,
+                    color = SettingsPalette.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
@@ -236,7 +237,7 @@ fun ControlPlaneMaintenanceOverlay(
                     text = config.maintenanceMessage.ifBlank {
                         "We are performing scheduled maintenance to improve your experience. Please check back shortly."
                     },
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = SettingsPalette.TextSecondary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     textAlign = TextAlign.Center
@@ -246,43 +247,23 @@ fun ControlPlaneMaintenanceOverlay(
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = "WhatsApp Support: $whatsappNumber",
-                        color = Color(0xFF4ADE80),
+                        color = SettingsPalette.Success,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-                Button(
+                Spacer(modifier = Modifier.height(26.dp))
+                SettingsActionPill(
+                    label = if (isRetrying) "Checking…" else "Check Again",
                     onClick = onRetry,
-                    enabled = !isRetrying,
                     modifier = Modifier.focusRequester(retryFocusRequester),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = Color(0xFF04131E)
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (isRetrying) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = Color(0xFF04131E)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = if (isRetrying) "Checking…" else "Retry",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
+                    icon = Icons.Default.Refresh,
+                    isPrimary = true,
+                    isTv = isTv,
+                    enabled = !isRetrying,
+                    isLoading = isRetrying
+                )
             }
         }
     }

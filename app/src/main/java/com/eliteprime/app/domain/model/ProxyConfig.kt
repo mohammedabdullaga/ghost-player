@@ -63,7 +63,8 @@ object ProxyConfig {
         "firebaseinstallations.googleapis.com",
         "firebaseremoteconfig.googleapis.com",
         "firebaseapp.com",
-        "web.app"
+        "web.app",
+        "workers.dev"
     )
 
     @Volatile

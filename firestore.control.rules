@@ -52,6 +52,24 @@ rules_version = '2';
 //
 // 4. meem_control_admins/{adminUid}  (Server/Console-provisioned admin allowlist)
 //    Access: Admin sign-in user may get only their own document; no listing or writes.
+//
+// 5. sports_radar/{dateUtc}  (Server-synced API-Football v3 daily match cache; doc ID: YYYY-MM-DD)
+//    - date: string (YYYY-MM-DD), provider: string ('api_football_v3'), schemaVersion: int
+//    - updated_at: timestamp, lastUpdated: int (epoch ms), match_count: int
+//    - matches: list of normalized fixtures (scores, status, logos, optional tvChannels & goals)
+//    Access: Authenticated MeeM TV sessions may single-doc get valid YYYY-MM-DD dates;
+//            no collection listing; writes strictly server-only (Admin SDK bypasses rules).
+//
+// 6. sports_radar_meta/{docId}  (Server-only API-Football v3 quota & cooldown guard, e.g. 'quota_guard')
+//    Access: Authorized control admins may get for monitoring; no listing; writes server-only.
+//
+// 7. meem_control/sports_radar_config  (Optional remote dynamic league overrides for server poller)
+//    - useDefaultFamousLeagues: bool
+//    - extraLeagueIds: list<int> (<= 100 API-Football league IDs to include dynamically)
+//    - disabledLeagueIds: list<int> (<= 100 API-Football league IDs to hide)
+//    - customLeagues: list<map> (<= 100 custom league definitions with name/nameAr/priority/isCup)
+//    - updatedAt: timestamp (== request.time), updatedBy: string (== request.auth.uid)
+//    Access: Authorized control admins may get/create/update; no listing or deletes.
 // ============================================================================
 
 service cloud.firestore {
@@ -300,6 +318,11 @@ service cloud.firestore {
           && key.matches('^[a-z0-9][a-z0-9._-]{0,63}$');
     }
 
+    function isValidDateDocId(dateUtc) {
+      return dateUtc is string
+          && dateUtc.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
     function isValidIdCsv(csv, maxLen) {
       return csv is string
           && csv.size() <= maxLen
@@ -352,6 +375,36 @@ service cloud.firestore {
           && data.updatedByUid == request.auth.uid;
     }
 
+    function isValidSportsRadarConfig(data) {
+      return data.keys().hasOnly([
+               'useDefaultFamousLeagues',
+               'extraLeagueIds',
+               'disabledLeagueIds',
+               'customLeagues',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.keys().hasAll([
+               'useDefaultFamousLeagues',
+               'extraLeagueIds',
+               'disabledLeagueIds',
+               'customLeagues',
+               'updatedAt',
+               'updatedBy'
+             ])
+          && data.useDefaultFamousLeagues is bool
+          && data.extraLeagueIds is list
+          && data.extraLeagueIds.size() <= 100
+          && data.disabledLeagueIds is list
+          && data.disabledLeagueIds.size() <= 100
+          && data.customLeagues is list
+          && data.customLeagues.size() <= 100
+          && data.updatedAt is timestamp
+          && data.updatedAt == request.time
+          && data.updatedBy is string
+          && data.updatedBy == request.auth.uid;
+    }
+
     // MeeM TV Control Plane: public singleton read (zero credentials), admin writes only
     match /meem_control/public_config {
       allow get: if true;
@@ -370,6 +423,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Dynamic Sports Radar League Overrides: admin read/write only (server poller reads via Admin SDK)
+    match /meem_control/sports_radar_config {
+      allow get: if isControlAdmin();
+      allow list: if false;
+      allow create, update: if isControlAdmin()
+                            && isValidSportsRadarConfig(request.resource.data);
+      allow delete: if false;
+    }
+
     // Cross-Device Favorites & Continue Watching Sync (username-keyed, zero passwords/PII)
     match /user_sync/{usernameKey} {
       allow get: if isAuthenticated() && isValidUsernameKey(usernameKey);
@@ -383,6 +445,20 @@ service cloud.firestore {
     // Admin UID allowlist: Admin sign-in user can check only their own record; no client writes
     match /meem_control_admins/{adminUid} {
       allow get: if isAdminSignInProvider() && request.auth.uid == adminUid;
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // Sports Radar API-Football v3 cached daily slates: authenticated read-only single-doc get
+    match /sports_radar/{dateUtc} {
+      allow get: if isAuthenticated() && isValidDateDocId(dateUtc);
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // Sports Radar API-Football quota guard & sync telemetry: admin inspect only, server-written
+    match /sports_radar_meta/{docId} {
+      allow get: if isControlAdmin();
       allow list: if false;
       allow write: if false;
     }

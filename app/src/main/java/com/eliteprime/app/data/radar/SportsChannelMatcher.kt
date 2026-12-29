@@ -14,8 +14,8 @@ import javax.inject.Singleton
 
 /**
  * Strict API-Only LiveStream channel matcher:
- *  - Matches EXCLUSIVELY against the official TV broadcasters returned by TheSportsDB
- *    (`match.tvChannels` from `lookup/event_tv` / `lookuptv.php`).
+ *  - Matches EXCLUSIVELY against the official TV broadcasters present on each fixture
+ *    (`match.tvChannels` from the centralized Firestore Sports Radar cache).
  *  - Zero Tier 2 league-network guessing or fallback injection: if `tvChannels` is empty
  *    or none of the official broadcasters exist in the user's playlist, returns emptyList().
  *  - Enforces exact brand + qualifier + channel number + country alignment so unrelated

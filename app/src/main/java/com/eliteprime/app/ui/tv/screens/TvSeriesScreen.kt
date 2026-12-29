@@ -61,7 +61,10 @@ import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.data.model.SeriesBrandRegistry
 import com.eliteprime.app.ui.components.MeemLogo
+import com.eliteprime.app.domain.model.BrandCardConfig
 import com.eliteprime.app.ui.components.BrowseSeriesByBrandShelf
+import com.eliteprime.app.ui.components.DynamicBrandCardsRow
+import com.eliteprime.app.ui.theme.LocalBrandConfig
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.MeemCategoryBrowserTriggerBar
 import com.eliteprime.app.ui.components.MeemEditorialHeroStage
@@ -90,11 +93,11 @@ import kotlinx.coroutines.launch
 // CINEMATIC THEME & COLOR SPECIFICATIONS FOR SERIES
 // ============================================================================
 private object SeriesTheme {
-    val Background = Color(0xFF0B0E14)          // Deep Cinematic Dark (#0B0E14)
-    val PrimaryTeal = Color(0xFF00D2C4)         // Primary Button Teal (#00D2C4)
-    val AccentCyan = Color(0xFF00E5FF)          // Neon Cyan Focus Glow (#00E5FF)
-    val TextWhite = Color(0xFFFFFFFF)           // High-contrast title white
-    val TextMuted = Color(0xFFA0A5B5)           // Muted metadata gray (#A0A5B5)
+    val Background: Color get() = AppColors.Canvas
+    val PrimaryTeal: Color get() = AppColors.Brand
+    val AccentCyan: Color get() = AppColors.BrandStrong
+    val TextWhite: Color get() = AppColors.TextPrimary
+    val TextMuted: Color get() = AppColors.TextSecondary
 }
 
 private data class SeriesHeroDetails(
@@ -140,6 +143,7 @@ fun TvSeriesScreen(
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onSeriesBrandClick: (brandId: String) -> Unit = {},
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit = {},
     onNavigateToHome: () -> Unit = {},
     onNavigateToLive: () -> Unit = {},
     onNavigateToRadar: () -> Unit = {},
@@ -398,19 +402,33 @@ fun TvSeriesScreen(
                 }
             }
 
-            // ITEM 3: BROWSE SERIES BY BRAND HORIZONTAL SHELF
+            // ITEM 3: BROWSE SERIES BY BRAND HORIZONTAL SHELF (Cloudflare Series surface cards with offline fallback)
             item(key = "tv_browse_series_by_brand_shelf") {
-                BrowseSeriesByBrandShelf(
-                    brandCounts = seriesBrandCounts,
-                    onBrandClick = { brandId ->
-                        viewModel.recordSelectedBrand(brandId)
-                        onSeriesBrandClick(brandId)
-                    },
-                    isTv = true,
-                    listState = brandListState,
-                    brandFocusRequesters = brandFocusRequesters,
-                    modifier = Modifier.onFocusChanged { brandShelfHasFocus = it.hasFocus }
-                )
+                val brandConfig = LocalBrandConfig.current
+                val seriesBrandCards = remember(brandConfig) { brandConfig.seriesBrandCards() }
+                if (seriesBrandCards.isNotEmpty()) {
+                    DynamicBrandCardsRow(
+                        cards = seriesBrandCards,
+                        onCardClick = onDynamicBrandCardClick,
+                        title = stringResource(R.string.home_explore_by_brand),
+                        isTv = true,
+                        horizontalPadding = 24.dp,
+                        cardWidth = 204.dp,
+                        modifier = Modifier.onFocusChanged { brandShelfHasFocus = it.hasFocus }
+                    )
+                } else {
+                    BrowseSeriesByBrandShelf(
+                        brandCounts = seriesBrandCounts,
+                        onBrandClick = { brandId ->
+                            viewModel.recordSelectedBrand(brandId)
+                            onSeriesBrandClick(brandId)
+                        },
+                        isTv = true,
+                        listState = brandListState,
+                        brandFocusRequesters = brandFocusRequesters,
+                        modifier = Modifier.onFocusChanged { brandShelfHasFocus = it.hasFocus }
+                    )
+                }
             }
 
             // VARIED RHYTHM: 16:9 Editorial Landscape Cards for Trending Series
@@ -421,7 +439,7 @@ fun TvSeriesScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             itemsIndexed(trendingSeries, key = { _, entry -> "tv_trend_series_${entry.media.id}" }) { _, entry ->
                                 val series = entry.media
@@ -445,7 +463,7 @@ fun TvSeriesScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
                                 ContinueWatchingCard(
@@ -466,7 +484,7 @@ fun TvSeriesScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             itemsIndexed(recentlyAdded, key = { _, s -> s.id }) { _, series ->
                                 SeriesPosterCard(
@@ -486,7 +504,7 @@ fun TvSeriesScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             itemsIndexed(topRated, key = { _, s -> s.id }) { _, series ->
                                 SeriesPosterCard(
@@ -507,7 +525,7 @@ fun TvSeriesScreen(
                     ) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp)
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             val itemsToShow = categoryRow.items.take(30)
                             itemsIndexed(itemsToShow, key = { _, s -> s.id }) { _, series ->
@@ -962,14 +980,16 @@ private fun SeriesPosterCard(
     val yearTag = remember(series.releaseDate) { series.releaseDate?.take(4)?.takeIf { it.length == 4 } }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
-        animationSpec = tween(200),
+        targetValue = if (isFocused) 1.04f else 1.0f,
+        animationSpec = tween(150),
         label = "seriesPosterScale"
     )
 
     Column(
         modifier = Modifier
             .width(140.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -985,8 +1005,6 @@ private fun SeriesPosterCard(
             )
             .clip(RoundedCornerShape(16.dp))
             .background(AppColors.CanvasElevated)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
     ) {
         // Pure unobstructed 2:3 artwork — Ghost TV logo fallback when missing/failed
         Box(
@@ -1069,14 +1087,16 @@ private fun TvSeeMorePosterCard(
     var isFocused by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
-        animationSpec = tween(200),
+        targetValue = if (isFocused) 1.04f else 1.0f,
+        animationSpec = tween(150),
         label = "seeMorePosterScale"
     )
 
     Column(
         modifier = Modifier
             .width(140.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1111,8 +1131,6 @@ private fun TvSeeMorePosterCard(
                     listOf(Color(0xFF1A2230), Color(0xFF111620))
                 )
             )
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
     ) {
         Box(
             modifier = Modifier
@@ -1194,42 +1212,14 @@ private fun ContinueWatchingCard(
     }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1.0f,
-        animationSpec = tween(220),
+        targetValue = if (isFocused) 1.04f else 1.0f,
+        animationSpec = tween(150),
         label = "cwSeriesScale"
     )
 
     Column(
         modifier = Modifier
             .width(220.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .then(
-                if (isFocused) {
-                    Modifier
-                        .shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(16.dp),
-                            ambientColor = AppColors.Brand,
-                            spotColor = AppColors.Brand
-                        )
-                        .border(
-                            width = 2.dp,
-                            color = AppColors.Brand,
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                } else {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = AppColors.Outline,
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                }
-            )
-            .clip(RoundedCornerShape(16.dp))
-            .background(AppColors.CanvasElevated)
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (!it.isFocused) {
@@ -1284,6 +1274,34 @@ private fun ContinueWatchingCard(
                 }
             }
             .clickable { onClick() }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (isFocused) {
+                    Modifier
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(16.dp),
+                            ambientColor = AppColors.Brand,
+                            spotColor = AppColors.Brand
+                        )
+                        .border(
+                            width = 2.dp,
+                            color = AppColors.Brand,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = AppColors.Outline,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                }
+            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.CanvasElevated)
     ) {
         // Pure unobstructed 16:9 artwork + bottom progress rail
         Box(

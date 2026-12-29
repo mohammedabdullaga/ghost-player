@@ -5,6 +5,8 @@ import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.PlaybackHistory_
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.Episode
+import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.data.personalization.TastePersonalizationRepository
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
@@ -18,12 +20,14 @@ import javax.inject.Singleton
 @Singleton
 class PlaybackHistoryRepositoryImpl @Inject constructor(
     private val boxStore: BoxStore,
-    private val userCloudSyncRepository: UserCloudSyncRepository
+    private val userCloudSyncRepository: UserCloudSyncRepository,
+    private val tastePersonalizationRepository: TastePersonalizationRepository
 ) : PlaybackHistoryRepository {
     
     private val historyBox = boxStore.boxFor(PlaybackHistory::class.java)
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val episodeBox = boxStore.boxFor(Episode::class.java)
+    private val seriesBox = boxStore.boxFor(Series::class.java)
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     
     private val pendingUpdates = ConcurrentHashMap<String, PlaybackHistory>()
@@ -91,16 +95,31 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getPlaybackHistory(streamId: Long, type: String, providerId: Long): PlaybackHistory? {
-        val key = generateKey(streamId, type, providerId)
-        val pending = synchronized(pendingUpdates) { pendingUpdates[key] }
-        val dbEntry = runCatching {
+    private fun isSameHistoryType(a: String, b: String): Boolean {
+        if (a == b) return true
+        return (a == "series" || a == "series_episode") && (b == "series" || b == "series_episode")
+    }
+
+    private fun findDbEntry(streamId: Long, type: String, providerId: Long): PlaybackHistory? {
+        return runCatching {
             historyBox.query()
                 .equal(PlaybackHistory_.streamId, streamId)
                 .build().use { q ->
-                    q.find().firstOrNull { it.type == type && it.providerId == providerId }
+                    val matches = q.find().filter { isSameHistoryType(it.type, type) }
+                    matches.firstOrNull { it.providerId == providerId } ?: matches.firstOrNull()
                 }
         }.getOrNull()
+    }
+
+    override suspend fun getPlaybackHistory(streamId: Long, type: String, providerId: Long): PlaybackHistory? {
+        val key = generateKey(streamId, type, providerId)
+        val pending = synchronized(pendingUpdates) {
+            pendingUpdates[key]
+                ?: pendingUpdates.values.firstOrNull {
+                    it.streamId == streamId && isSameHistoryType(it.type, type) && it.providerId == providerId
+                }
+        }
+        val dbEntry = findDbEntry(streamId, type, providerId)
 
         if (pending != null) {
             if (pending.id == 0L && dbEntry != null) {
@@ -114,25 +133,22 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
     override suspend fun recordPlayback(history: PlaybackHistory) = withContext(Dispatchers.IO) {
         val key = generateKey(history.streamId, history.type, history.providerId)
         val existing = getPlaybackHistory(history.streamId, history.type, history.providerId)
-        val dbEntry = runCatching {
-            historyBox.query()
-                .equal(PlaybackHistory_.streamId, history.streamId)
-                .build().use { q ->
-                    q.find().firstOrNull { it.type == history.type && it.providerId == history.providerId }
-                }
-        }.getOrNull()
-        
-        if (existing != null) {
-            history.id = if (existing.id != 0L) existing.id else (dbEntry?.id ?: 0L)
-            // Preserve metadata if missing in new record
-            if (history.posterUrl == null) history.posterUrl = existing.posterUrl
-            if (history.backdropUrl == null) history.backdropUrl = existing.backdropUrl
-            if (history.lastPositionMs == 0L) history.lastPositionMs = existing.lastPositionMs
-            if (history.durationMs == 0L) history.durationMs = existing.durationMs
-        } else if (dbEntry != null) {
-            history.id = dbEntry.id
+        val dbEntry = findDbEntry(history.streamId, history.type, history.providerId)
+        val base = existing ?: dbEntry
+
+        if (base != null) {
+            history.id = if (base.id != 0L) base.id else (dbEntry?.id ?: 0L)
+            // Preserve metadata if missing in new record (crucial for cross-device synced series before episodes hydrate)
+            if (history.name.isBlank() && base.name.isNotBlank()) history.name = base.name
+            if (history.posterUrl.isNullOrBlank()) history.posterUrl = base.posterUrl
+            if (history.backdropUrl.isNullOrBlank()) history.backdropUrl = base.backdropUrl
+            if (history.seriesId == null || history.seriesId == 0L) history.seriesId = base.seriesId
+            if (history.seasonNumber == null || history.seasonNumber == 0) history.seasonNumber = base.seasonNumber
+            if (history.episodeNumber == null || history.episodeNumber == 0) history.episodeNumber = base.episodeNumber
+            if (history.lastPositionMs == 0L) history.lastPositionMs = base.lastPositionMs
+            if (history.durationMs == 0L) history.durationMs = base.durationMs
         }
-        
+
         historyBox.put(history)
         syncProgressToContent(history)
         synchronized(pendingUpdates) {
@@ -180,12 +196,22 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
     private fun syncProgressToContent(history: PlaybackHistory) {
         when (history.type) {
             "movie" -> {
-                movieBox.get(history.streamId)?.let { movie ->
+                val movie = movieBox.get(history.streamId)
+                if (movie != null) {
                     movie.watchProgress = history.lastPositionMs
                     movie.totalDuration = history.durationMs
                     movie.lastWatchedAt = history.lastPlayedAt
                     movieBox.put(movie)
                 }
+                tastePersonalizationRepository.recordWatchSignalAsync(
+                    streamId = history.streamId,
+                    contentType = "movie",
+                    title = movie?.name ?: history.name,
+                    categoryName = movie?.category?.target?.categoryName.orEmpty(),
+                    rawGenre = movie?.genre.orEmpty(),
+                    watchDurationMs = history.lastPositionMs,
+                    totalDurationMs = history.durationMs
+                )
             }
             "series", "series_episode" -> {
                 episodeBox.get(history.streamId)?.let { ep ->
@@ -194,6 +220,17 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
                     ep.lastWatchedAt = history.lastPlayedAt
                     episodeBox.put(ep)
                 }
+                val targetSeriesId = history.seriesId?.takeIf { it > 0L } ?: history.streamId
+                val series = seriesBox.get(targetSeriesId)
+                tastePersonalizationRepository.recordWatchSignalAsync(
+                    streamId = targetSeriesId,
+                    contentType = "series",
+                    title = series?.name ?: history.name,
+                    categoryName = series?.category?.target?.categoryName.orEmpty(),
+                    rawGenre = series?.genre.orEmpty(),
+                    watchDurationMs = history.lastPositionMs,
+                    totalDurationMs = history.durationMs
+                )
             }
         }
     }
@@ -205,13 +242,7 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
             _pendingUpdatesFlow.value = pendingUpdates.toMap()
         }
         
-        val entity = runCatching {
-            historyBox.query()
-                .equal(PlaybackHistory_.streamId, streamId)
-                .build().use { q ->
-                    q.find().firstOrNull { it.type == type && it.providerId == providerId }
-                }
-        }.getOrNull()
+        val entity = findDbEntry(streamId, type, providerId)
             
         if (entity != null) {
             historyBox.remove(entity.id)

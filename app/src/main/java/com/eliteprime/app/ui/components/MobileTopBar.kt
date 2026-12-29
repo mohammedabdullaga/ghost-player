@@ -183,6 +183,7 @@ fun MeemMobileRailScaffold(
         }
 
         // Floating glass collapsible left rail
+        val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
         Surface(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -190,11 +191,11 @@ fun MeemMobileRailScaffold(
                 .padding(start = 10.dp, top = 10.dp, bottom = 10.dp)
                 .width(railWidth)
                 .fillMaxHeight(),
-            shape = RoundedCornerShape(22.dp),
+            shape = brandStyle.railShape,
             color = AppColors.CanvasElevated.copy(alpha = if (isExpanded) 0.97f else 0.90f),
             border = BorderStroke(
-                1.dp,
-                if (isExpanded) AppColors.Brand.copy(alpha = 0.40f) else AppColors.Outline
+                brandStyle.borderWidthDp,
+                if (isExpanded) AppColors.Brand.copy(alpha = 0.50f) else AppColors.Outline
             ),
             shadowElevation = if (isExpanded) 16.dp else 8.dp
         ) {
@@ -218,7 +219,7 @@ fun MeemMobileRailScaffold(
                     }
                     Surface(
                         onClick = { isExpanded = !isExpanded },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = brandStyle.navItemShape,
                         color = if (isExpanded) AppColors.Surface else AppColors.Brand,
                         border = BorderStroke(
                             width = 1.5.dp,
@@ -334,14 +335,15 @@ private fun MobileRailItem(
     iconModifier: Modifier = Modifier,
     tintOverride: Color? = null
 ) {
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     Surface(
         onClick = onClick,
         modifier = Modifier
             .then(if (expanded) Modifier.fillMaxWidth() else Modifier.size(40.dp))
             .height(38.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = brandStyle.navItemShape,
         color = if (isSelected) AppColors.BrandMuted else Color.Transparent,
-        border = if (isSelected) BorderStroke(1.dp, AppColors.Brand.copy(alpha = 0.5f)) else null
+        border = if (isSelected) BorderStroke(brandStyle.borderWidthDp, AppColors.Brand.copy(alpha = 0.55f)) else null
     ) {
         Row(
             modifier = Modifier

@@ -1,50 +1,55 @@
 package com.eliteprime.app.data.config
 
-import android.content.Context
 import android.util.Log
 import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.domain.model.AppUpdateConfig
+import com.eliteprime.app.domain.model.BrandConfig
 import com.eliteprime.app.domain.model.ConfigResponse
 import com.eliteprime.app.domain.model.ControlPlaneConfig
 import com.eliteprime.app.domain.model.HostEntry
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.eliteprime.app.domain.model.LiveStreamFormatMode
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import com.google.firebase.crashlytics.FirebaseCrashlytics
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import javax.inject.Inject
 import javax.inject.Singleton
 
-import com.google.firebase.remoteconfig.FirebaseRemoteConfig
-import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-
+/**
+ * Unified app configuration facade backed exclusively by the Cloudflare Control Panel
+ * ([CloudflareConfigRepository]). Legacy `api.dropremax.site`, Firebase Remote Config,
+ * and Firestore `public_config` are no longer queried.
+ */
 @Singleton
 class ConfigRepository @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient,
-    private val json: Json,
     private val controlPlaneRepository: ControlPlaneRepository,
+    private val cloudflareConfigRepository: CloudflareConfigRepository,
     private val appUpdateManager: com.eliteprime.app.data.update.AppUpdateManager
 ) {
     private val TAG = "ConfigRepository"
-    @Volatile
-    private var cachedConfig: ConfigResponse? = null
-    @Volatile
-    private var lastConfigFetchMs: Long = 0L
-    @Volatile
-    private var lastRemoteConfigFetchMs: Long = 0L
-    private val CONFIG_ENDPOINT = "https://api.dropremax.site/api/config"
-    private val CONFIG_CACHE_TTL_MS = 60_000L
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val remoteConfig: FirebaseRemoteConfig = FirebaseRemoteConfig.getInstance()
-    private val _isByeDpiAvailable = MutableStateFlow(true)
-    val isByeDpiAvailable = _isByeDpiAvailable.asStateFlow()
+    val isByeDpiAvailable: StateFlow<Boolean> = cloudflareConfigRepository.brandConfig
+        .map { it.byedpiAvailable }
+        .stateIn(
+            scope = repoScope,
+            started = SharingStarted.Eagerly,
+            initialValue = cloudflareConfigRepository.currentConfig().byedpiAvailable
+        )
+
+    val defaultLiveStreamFormat: StateFlow<LiveStreamFormatMode> = cloudflareConfigRepository.brandConfig
+        .map { it.resolvedLiveStreamFormat() }
+        .stateIn(
+            scope = repoScope,
+            started = SharingStarted.Eagerly,
+            initialValue = cloudflareConfigRepository.currentConfig().resolvedLiveStreamFormat()
+        )
 
     private val _availableUpdate = MutableStateFlow<AppUpdateConfig?>(null)
     val availableUpdate: StateFlow<AppUpdateConfig?> = _availableUpdate.asStateFlow()
@@ -57,104 +62,36 @@ class ConfigRepository @Inject constructor(
     }
 
     init {
-        Log.d(TAG, "ConfigRepository initialized (session-only)")
-        setupRemoteConfig()
+        Log.d(TAG, "ConfigRepository initialized (Cloudflare-only)")
     }
 
-    private fun setupRemoteConfig() {
-        val configSettings = FirebaseRemoteConfigSettings.Builder()
-            .setMinimumFetchIntervalInSeconds(if (BuildConfig.DEBUG) 60 else 3600)
-            .build()
-        remoteConfig.setConfigSettingsAsync(configSettings)
-        remoteConfig.setDefaultsAsync(mapOf("byedpi_available" to true))
-        
-        // Immediately activate last known values from disk
-        remoteConfig.activate().addOnCompleteListener { 
-            val available = remoteConfig.getBoolean("byedpi_available")
-            Log.i(TAG, "Remote Config activated (cached values). byedpi_available=$available")
-            _isByeDpiAvailable.value = available
-        }
+    fun currentAppName(): String = cloudflareConfigRepository.currentAppName()
 
-        Log.d(TAG, "Firebase Remote Config initialized with default byedpi_available=true")
-        refreshRemoteConfig()
-    }
+    fun currentBrandConfig(): BrandConfig = cloudflareConfigRepository.currentConfig()
+
+    fun getDefaultLiveStreamFormat(): LiveStreamFormatMode =
+        cloudflareConfigRepository.currentConfig().resolvedLiveStreamFormat()
 
     fun refreshRemoteConfig(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && (now - lastRemoteConfigFetchMs) < CONFIG_CACHE_TTL_MS) {
-            return
+        cloudflareConfigRepository.triggerBackgroundRefresh(
+            forceRefresh = force,
+            ttlMs = CloudflareConfigRepository.FOREGROUND_REFRESH_TTL_MS
+        ) { updated ->
+            syncBrandConfigUpdate(updated)
         }
-        lastRemoteConfigFetchMs = now
-        Log.d(TAG, "refreshRemoteConfig() called")
-        remoteConfig.fetchAndActivate()
-            .addOnCompleteListener { task ->
-                if (task.isSuccessful) {
-                    val updated = task.result
-                    val available = remoteConfig.getBoolean("byedpi_available")
-                    Log.i(TAG, "Remote config fetch success. Updated: $updated, byedpi_available: $available")
-                    _isByeDpiAvailable.value = available
-                } else {
-                    val exception = task.exception
-                    Log.e(TAG, "Remote config fetch failed: ${exception?.message}", exception)
-                }
-            }
     }
 
     suspend fun fetchConfig(forceRefresh: Boolean = false): ConfigResponse? = withContext(Dispatchers.IO) {
-        val existing = cachedConfig
-        val now = System.currentTimeMillis()
-        if (!forceRefresh && existing != null && (now - lastConfigFetchMs) < CONFIG_CACHE_TTL_MS) {
-            return@withContext existing
-        }
-
-        Log.d(TAG, "fetchConfig() - Current remote byedpi_available state: ${remoteConfig.getBoolean("byedpi_available")}")
-        var attempts = 0
-        val maxAttempts = 3
-        
-        while (attempts < maxAttempts) {
-            Log.i(TAG, "Fetching remote config (Attempt ${attempts + 1}/$maxAttempts)")
-            val request = Request.Builder()
-                .url(CONFIG_ENDPOINT)
-                .get()
-                .header("Accept", "application/json")
-                .build()
-
-            try {
-                okHttpClient.newCall(request).execute().use { response ->
-                    val code = response.code
-                    val body = response.body?.string().orEmpty()
-
-                    if (response.isSuccessful) {
-                        val config = json.decodeFromString<ConfigResponse>(body)
-                        cachedConfig = config
-                        lastConfigFetchMs = System.currentTimeMillis()
-                        if (IN_APP_UPDATES_ENABLED) {
-                            checkForAppUpdate(config)
-                        } else {
-                            _availableUpdate.value = null
-                        }
-                        Log.i(TAG, "Config successfully fetched and parsed")
-                        return@withContext config
-                    } else {
-                        Log.e(TAG, "Failed to fetch config. Code: $code, Body: $body")
-                        FirebaseCrashlytics.getInstance().log("Config fetch failed: HTTP $code")
-                        FirebaseCrashlytics.getInstance().setCustomKey("config_error_code", code)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error fetching config: ${e.message}", e)
-                if (attempts == maxAttempts - 1) {
-                    FirebaseCrashlytics.getInstance().recordException(e)
-                }
-            }
-            attempts++
-            if (attempts < maxAttempts) delay(1000)
-        }
-        cachedConfig
+        val brand = cloudflareConfigRepository.refresh(
+            forceRefresh = forceRefresh,
+            ttlMs = if (forceRefresh) 0L else CloudflareConfigRepository.FOREGROUND_REFRESH_TTL_MS
+        )
+        syncBrandConfigUpdate(brand)
+        brand.toConfigResponse()
     }
 
     fun getActiveHosts(): List<HostEntry> {
-        val controlCfg = controlPlaneRepository.currentConfig()
+        val cfCfg = cloudflareConfigRepository.currentConfig()
         val combined = mutableListOf<HostEntry>()
 
         fun addUnique(url: String?) {
@@ -164,27 +101,21 @@ class ConfigRepository @Inject constructor(
             }
         }
 
-        addUnique(controlCfg.resolvedStreamBaseUrl())
-        controlCfg.resolvedBackupBaseUrls().forEach { addUnique(it) }
-        HARDCODED_HOSTS.forEach { addUnique(it.url) }
-
+        cfCfg.resolvedHosts().forEach { addUnique(it) }
+        if (combined.isEmpty()) {
+            HARDCODED_HOSTS.forEach { addUnique(it.url) }
+        }
         return combined.ifEmpty { HARDCODED_HOSTS }
     }
 
     fun getProxyHosts(): List<String> {
+        val cfCfg = cloudflareConfigRepository.currentConfig()
         val hosts = mutableListOf<String>()
-        val controlCfg = controlPlaneRepository.currentConfig()
-        controlCfg.resolvedHostName()?.let { hosts.add(it) }
-        controlCfg.resolvedBackupBaseUrls().forEach { backup ->
-            backup.removePrefix("http://").removePrefix("https://").substringBefore('/').substringBefore(':')
+        cfCfg.resolvedHosts().forEach { cfHost ->
+            cfHost.removePrefix("http://").removePrefix("https://").substringBefore('/').substringBefore(':')
                 .takeIf { it.isNotBlank() }?.let { hosts.add(it) }
         }
-        hosts.add("newbh4k.store")
-        val config = cachedConfig
-        if (config != null) {
-            config.proxy_host?.takeIf { it.isNotBlank() }?.let { hosts.add(it) }
-            hosts.addAll(config.proxy_hosts.filter { it.isNotBlank() })
-        }
+        hosts.addAll(cfCfg.resolvedProxyHosts())
         return hosts.distinct()
     }
 
@@ -193,8 +124,25 @@ class ConfigRepository @Inject constructor(
         return cfg.proxyEnabled to (cfg.resolvedProxyLeaseEndpoint() ?: "")
     }
 
+    /**
+     * Returns the TMDB API key configured in the Cloudflare Control Panel for this brand,
+     * or null when not configured / not yet loaded.
+     */
     fun getTmdbApiKey(): String? {
-        return cachedConfig?.tmdb_api_key?.takeIf { it.isNotBlank() }
+        return cloudflareConfigRepository.currentConfig().resolvedTmdbApiKey()
+    }
+
+    /**
+     * Returns the Cloudflare-provided TMDB API key immediately if available, or awaits
+     * a Cloudflare config refresh once before returning. Never falls back to a hardcoded key.
+     */
+    suspend fun ensureTmdbApiKey(): String? {
+        getTmdbApiKey()?.let { return it }
+        val refreshed = cloudflareConfigRepository.refresh(
+            forceRefresh = !cloudflareConfigRepository.hasRemoteConfig(),
+            ttlMs = CloudflareConfigRepository.FOREGROUND_REFRESH_TTL_MS
+        )
+        return refreshed.resolvedTmdbApiKey()
     }
 
     private var isDismissedForSession = false
@@ -212,14 +160,27 @@ class ConfigRepository @Inject constructor(
         _availableUpdate.value = null
     }
 
+    fun syncBrandConfigUpdate(
+        brandConfig: BrandConfig = cloudflareConfigRepository.currentConfig(),
+        ignoreSessionDismiss: Boolean = false
+    ): AppUpdateConfig? {
+        return syncControlPlaneUpdate(
+            controlConfig = controlPlaneRepository.currentConfig(),
+            brandConfig = brandConfig,
+            ignoreSessionDismiss = ignoreSessionDismiss
+        )
+    }
+
     fun syncControlPlaneUpdate(
         controlConfig: ControlPlaneConfig = controlPlaneRepository.currentConfig(),
-        ignoreSessionDismiss: Boolean = false
+        ignoreSessionDismiss: Boolean = false,
+        brandConfig: BrandConfig = cloudflareConfigRepository.currentConfig()
     ): AppUpdateConfig? {
         if (ignoreSessionDismiss) {
             appUpdateManager.clearIgnoredVersion()
         }
-        val update = controlConfig.toAppUpdateConfigOrNull(BuildConfig.VERSION_CODE)
+        val update = brandConfig.toAppUpdateConfigOrNull(BuildConfig.VERSION_CODE)
+            ?: controlConfig.toAppUpdateConfigOrNull(BuildConfig.VERSION_CODE)
         if (update != null) {
             if (!ignoreSessionDismiss && appUpdateManager.isVersionIgnored(update.resolvedVersionCode)) {
                 Log.i(TAG, "Suppressing ignored OTA update versionCode=${update.resolvedVersionCode} until a newer release or manual check")
@@ -229,7 +190,7 @@ class ConfigRepository @Inject constructor(
             val isForced = update.force_update || BuildConfig.VERSION_CODE < update.min_supported_version_code
             Log.i(
                 TAG,
-                "Control-plane update available: code=${update.resolvedVersionCode} vs current=${BuildConfig.VERSION_CODE}, forced=$isForced, ignoreDismiss=$ignoreSessionDismiss"
+                "Cloudflare update available: code=${update.resolvedVersionCode} vs current=${BuildConfig.VERSION_CODE}, forced=$isForced, ignoreDismiss=$ignoreSessionDismiss"
             )
             if (ignoreSessionDismiss) {
                 isDismissedForSession = false
@@ -245,7 +206,7 @@ class ConfigRepository @Inject constructor(
         return null
     }
 
-    fun checkForAppUpdate(config: ConfigResponse? = cachedConfig): AppUpdateConfig? {
+    fun checkForAppUpdate(config: ConfigResponse? = null): AppUpdateConfig? {
         syncControlPlaneUpdate()?.let { return it }
         if (!IN_APP_UPDATES_ENABLED) {
             Log.d(TAG, "In-app updates are disabled for this build.")
@@ -268,5 +229,19 @@ class ConfigRepository @Inject constructor(
             _availableUpdate.value = null
             null
         }
+    }
+
+    private fun BrandConfig.toConfigResponse(): ConfigResponse {
+        val entries = resolvedHosts().mapIndexed { idx, url ->
+            HostEntry(url = url, priority = idx + 1, status = "active")
+        }
+        val proxies = resolvedProxyHosts()
+        return ConfigResponse(
+            hosts = entries,
+            tmdb_api_key = resolvedTmdbApiKey().orEmpty(),
+            proxy_host = proxies.firstOrNull(),
+            proxy_hosts = proxies,
+            update = toAppUpdateConfigOrNull(BuildConfig.VERSION_CODE)
+        )
     }
 }

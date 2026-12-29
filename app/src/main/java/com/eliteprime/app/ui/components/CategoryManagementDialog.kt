@@ -52,17 +52,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private object CatMgmtTheme {
-    val PanelTop = Color(0xFF131926)
-    val PanelBottom = Color(0xFF0E131D)
-    val ListSurface = Color(0xFF090D14)
-    val ControlPanel = Color(0xFF151C2A)
-    val TabBarBg = Color(0xFF0A0E16)
-    val PrimaryTeal = Color(0xFF00D2C4)
-    val AccentCyan = Color(0xFF00E5FF)
-    val VisibleGreen = Color(0xFF4FD39A)
+    val PanelTop: Color get() = com.eliteprime.app.ui.theme.AppColors.CanvasElevated
+    val PanelBottom: Color get() = com.eliteprime.app.ui.theme.AppColors.Canvas
+    val ListSurface: Color get() = com.eliteprime.app.ui.theme.AppColors.Canvas
+    val ControlPanel: Color get() = com.eliteprime.app.ui.theme.AppColors.Surface
+    val TabBarBg: Color get() = com.eliteprime.app.ui.theme.AppColors.Canvas
+    val PrimaryTeal: Color get() = com.eliteprime.app.ui.theme.AppColors.Brand
+    val AccentCyan: Color get() = com.eliteprime.app.ui.theme.AppColors.BrandStrong
+    val VisibleGreen: Color get() = com.eliteprime.app.ui.theme.AppColors.Success
     val HiddenRed = Color(0xFFEF5350)
-    val TextWhite = Color(0xFFF2F5FA)
-    val TextMuted = Color(0xFF8A94A6)
+    val TextWhite: Color get() = com.eliteprime.app.ui.theme.AppColors.TextPrimary
+    val TextMuted: Color get() = com.eliteprime.app.ui.theme.AppColors.TextSecondary
 }
 
 @Composable

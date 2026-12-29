@@ -40,6 +40,8 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import com.eliteprime.app.data.remote.util.RateLimitInterceptor
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -95,6 +97,7 @@ class Media3PlayerEngine @Inject constructor(
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var positionUpdateJob: Job? = null
     private var currentBufferPolicy: PlaybackBufferPolicy? = null
+    private var dynamicLoadControl: DynamicPlaybackLoadControl? = null
     private var mediaSourceFactory: PlayerMediaSourceFactory? = null
     private val subtitleStyleController = SubtitleStyleController()
     private var prepareStartTime: Long = 0
@@ -175,18 +178,59 @@ class Media3PlayerEngine @Inject constructor(
         val timestampMs: Long
     )
     private val redirectTargetCache = java.util.concurrent.ConcurrentHashMap<String, CachedRedirectTarget>()
+    private val hlsPlaylistTokenInterceptor = HlsPlaylistTokenInterceptor()
+    private val streamingClientCache = java.util.concurrent.ConcurrentHashMap<String, OkHttpClient>()
     private val REDIRECT_CACHE_TTL_MS = 10 * 60 * 1000L // 10 minutes TTL for pinned VOD 302 edge URLs
 
     init {
         startWatchdog()
+        warmUpCodecInfoCacheAsync()
+    }
+
+    private fun warmUpCodecInfoCacheAsync() {
+        scope.launch(Dispatchers.IO) {
+            val commonMimeTypes = listOf(
+                MimeTypes.VIDEO_H264,
+                MimeTypes.VIDEO_H265,
+                MimeTypes.AUDIO_AAC,
+                MimeTypes.AUDIO_AC3,
+                MimeTypes.AUDIO_E_AC3,
+                MimeTypes.AUDIO_MPEG
+            )
+            for (mime in commonMimeTypes) {
+                runCatching {
+                    MediaCodecUtil.warmDecoderInfoCache(mime, false, false)
+                }
+            }
+        }
+    }
+
+    override fun warmUpPlayer() {
+        if (exoPlayer == null) {
+            val warmPolicy = PlaybackBufferPolicies.forPlayback(ResolvedStreamType.PROGRESSIVE)
+            initializePlayer(warmPolicy)
+        }
     }
 
     private fun buildPerStreamOkHttpClient(timeoutProfile: PlayerTimeoutProfile): OkHttpClient {
-        return okHttpClient.newBuilder()
-            .connectTimeout(timeoutProfile.connectTimeoutMs, TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutProfile.readTimeoutMs, TimeUnit.MILLISECONDS)
-            .writeTimeout(timeoutProfile.writeTimeoutMs, TimeUnit.MILLISECONDS)
-            .addInterceptor { chain ->
+        val cacheKey = "${timeoutProfile.connectTimeoutMs}:${timeoutProfile.readTimeoutMs}:${timeoutProfile.writeTimeoutMs}"
+        return streamingClientCache.getOrPut(cacheKey) {
+            val builder = okHttpClient.newBuilder()
+                // Never run streaming video bytes through OkHttp's 16 MB API disk Cache
+                .cache(null)
+                .connectTimeout(timeoutProfile.connectTimeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutProfile.readTimeoutMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(timeoutProfile.writeTimeoutMs, TimeUnit.MILLISECONDS)
+
+            // Strip API RateLimitInterceptor so video requests never sleep behind TMDB/Xtream metadata calls
+            builder.interceptors().removeAll { it is RateLimitInterceptor }
+
+            // Handle IPTV CDN HLS 302 redirects to short-lived tokenized edge playlists (HTTP 509/403 renewal)
+            builder.interceptors().add(0, hlsPlaylistTokenInterceptor)
+
+            // Insert 302 redirect-pinning interceptor so progressive VOD Range requests
+            // jump directly to the pinned edge CDN socket without another 302 redirect round-trip.
+            builder.interceptors().add(1, okhttp3.Interceptor { chain ->
                 val originalRequest = chain.request()
                 val originalUrl = originalRequest.url.toString()
 
@@ -210,7 +254,7 @@ class Media3PlayerEngine @Inject constructor(
                     try {
                         val pinnedResponse = chain.proceed(pinnedRequest)
                         if (pinnedResponse.isSuccessful || pinnedResponse.code == 206) {
-                            return@addInterceptor pinnedResponse
+                            return@Interceptor pinnedResponse
                         }
                         // Edge token expired or rejected (e.g. 401/403/404/410/5xx) -> evict and fall back to original URL
                         pinnedResponse.close()
@@ -231,8 +275,9 @@ class Media3PlayerEngine @Inject constructor(
                     }
                 }
                 response
-            }
-            .addNetworkInterceptor { chain ->
+            })
+
+            builder.addNetworkInterceptor { chain ->
                 val request = chain.request()
                 val url = request.url.toString()
                 val response = chain.proceed(request)
@@ -242,13 +287,15 @@ class Media3PlayerEngine @Inject constructor(
                 }
                 response
             }
-            .build()
+            builder.build()
+        }
     }
 
     private fun initializePlayer(bufferPolicy: PlaybackBufferPolicy) {
-        val streamInfo = activeStreamInfo ?: return
-        val timeoutProfile = PlayerTimeoutProfile.resolve(streamInfo, activeStreamType)
-        
+        val timeoutProfile = activeStreamInfo?.let {
+            PlayerTimeoutProfile.resolve(it, activeStreamType)
+        } ?: PlayerTimeoutProfile.PROGRESSIVE
+
         // MEDIA3 1.11.0: PROVIDE HIGHER INITIAL BITRATE FOR UHD TO AVOID STARTUP FLICKER
         val initialBitrate = if (bufferPolicy.label.contains("uhd")) 15_000_000L else 2_000_000L
         val meter = DefaultBandwidthMeter.Builder(context)
@@ -264,17 +311,8 @@ class Media3PlayerEngine @Inject constructor(
             .setTransferListener(meter)
         mediaSourceFactory = PlayerMediaSourceFactory(context, dataSourceFactory)
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                bufferPolicy.minBufferMs,
-                bufferPolicy.maxBufferMs,
-                bufferPolicy.playbackBufferMs,
-                bufferPolicy.rebufferMs
-            )
-            .setTargetBufferBytes(bufferPolicy.targetBufferBytes)
-            .setPrioritizeTimeOverSizeThresholds(bufferPolicy.prioritizeTimeOverSizeThresholds)
-            .setBackBuffer(0, false) // STABILITY FIX: DISABLE BACK BUFFER FOR 4K RAM
-            .build()
+        val loadControl = DynamicPlaybackLoadControl(bufferPolicy)
+        dynamicLoadControl = loadControl
 
         val decoderMode = preferenceRepository.decoderMode.value
         val codecSelector = CapabilityAwareMediaCodecSelector(context, decoderMode)
@@ -506,10 +544,12 @@ class Media3PlayerEngine @Inject constructor(
         networkReconnectJob?.cancel()
         networkReconnectAttempt = 0
         _retryStatus.value = null
+        _error.tryEmit(null)
         ramAudioDelayProcessor.setDelayMs(0L)
         audioDelayOffsetUs = 0L
         subtitleDelayOffsetUs = 0L
         prepareStartTime = System.currentTimeMillis()
+        hlsPlaylistTokenInterceptor.clear()
         activeStreamInfo = streamInfo
         _duration.value = 0L
         _videoFormat.value = VideoFormat(0, 0, 0f, 0)
@@ -531,6 +571,7 @@ class Media3PlayerEngine @Inject constructor(
             initializePlayer(bufferPolicy)
         } else {
             currentBufferPolicy = bufferPolicy
+            dynamicLoadControl?.updatePolicy(bufferPolicy)
             updateMediaSourceFactory(streamInfo)
             hasRenderedFirstFrame = false
             playbackStarted = false
@@ -573,11 +614,24 @@ class Media3PlayerEngine @Inject constructor(
         exoPlayer?.play()
     }
     override fun pause() { exoPlayer?.pause() }
+    private fun evictIdleStreamSockets() {
+        redirectTargetCache.clear()
+        hlsPlaylistTokenInterceptor.clear()
+        runCatching {
+            okHttpClient.dispatcher.executorService.execute {
+                runCatching { okHttpClient.connectionPool.evictAll() }
+            }
+        }
+    }
+
     override fun stop() {
         networkReconnectJob?.cancel()
         networkReconnectAttempt = 0
         _retryStatus.value = null
+        _error.tryEmit(null)
         exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        evictIdleStreamSockets()
         _playbackState.value = PlaybackState.IDLE
         _isPlaying.value = false
         playbackStarted = false
@@ -697,7 +751,9 @@ class Media3PlayerEngine @Inject constructor(
             boundPlayerView?.player = null
             lastMountedPlayerView = null
             exoPlayer?.stop()
+            exoPlayer?.clearMediaItems()
             exoPlayer?.release()
+            evictIdleStreamSockets()
         } catch (e: Exception) {
             Log.e(TAG, "Error releasing player", e)
             FirebaseCrashlytics.getInstance().recordException(e)
@@ -911,6 +967,30 @@ class Media3PlayerEngine @Inject constructor(
                 return
             }
 
+            val errorCategory = PlayerErrorClassifier.classify(e)
+            if (errorCategory == PlaybackErrorCategory.PROVIDER_LIMIT) {
+                Log.w(TAG, "onPlayerError: Provider connection limit reached (HTTP 458/460/461/462/509), attempt=$networkReconnectAttempt")
+                evictIdleStreamSockets()
+                if (networkReconnectAttempt == 0) {
+                    networkReconnectAttempt = 1
+                    val delayMs = 5_000L
+                    _retryStatus.value = PlayerRetryStatus(1, 1, delayMs)
+                    _playbackState.value = PlaybackState.BUFFERING
+                    networkReconnectJob?.cancel()
+                    networkReconnectJob = scope.launch {
+                        delay(delayMs)
+                        val info = activeStreamInfo ?: return@launch
+                        Log.i(TAG, "Executing single delayed retry after provider connection limit for ${info.name}")
+                        renewStreamUrl(info)
+                    }
+                    return
+                }
+                _retryStatus.value = null
+                _playbackState.value = PlaybackState.ERROR
+                _error.tryEmit(PlayerError.fromException(e))
+                return
+            }
+
             // FALLBACK HOST RETRY & AUTO RECONNECT:
             val errMsgs = chain.mapNotNull { it::class.simpleName + ": " + (it.message ?: "") }
             val hasSourceError = chain.any { cause ->
@@ -944,9 +1024,19 @@ class Media3PlayerEngine @Inject constructor(
                             val candidate = currentUrl.replace(Regex("https?://[^/]+"), hostUrl.trimEnd('/'))
                             if (candidate != currentUrl) add(candidate)
                         }
-                        if (activeStreamType.isLive && currentUrl.endsWith(".ts", ignoreCase = true)) {
-                            val hlsCandidate = currentUrl.substring(0, currentUrl.length - 3) + ".m3u8"
-                            if (hlsCandidate != currentUrl) add(hlsCandidate)
+                        if (activeStreamType.isLive) {
+                            val cleanPath = currentUrl.substringBefore('?')
+                            val querySuffix = if ('?' in currentUrl) "?" + currentUrl.substringAfter('?') else ""
+                            when {
+                                cleanPath.endsWith(".ts", ignoreCase = true) -> {
+                                    val hlsCandidate = cleanPath.dropLast(3) + ".m3u8" + querySuffix
+                                    if (hlsCandidate != currentUrl) add(hlsCandidate)
+                                }
+                                cleanPath.endsWith(".m3u8", ignoreCase = true) -> {
+                                    val tsCandidate = cleanPath.dropLast(5) + ".ts" + querySuffix
+                                    if (tsCandidate != currentUrl) add(tsCandidate)
+                                }
+                            }
                         }
                     }.distinct()
                     Log.w(TAG, "onPlayerError: Generated ${effectiveFallbacks.size} fallback URLs: $effectiveFallbacks")
@@ -960,10 +1050,20 @@ class Media3PlayerEngine @Inject constructor(
                         !activeStreamInfo!!.isLive -> StreamType.PROGRESSIVE
                         else -> StreamType.fromContainerExtension(nextExt)
                     }
-                    val updatedStream = activeStreamInfo!!.copy(
+                    val currentInfo = activeStreamInfo!!
+                    val nextLiveFormatMode = when {
+                        !currentInfo.isLive -> currentInfo.liveFormatMode
+                        nextStreamType == StreamType.MPEG_TS -> com.eliteprime.app.domain.model.LiveStreamFormatMode.MPEG_TS
+                        nextStreamType == StreamType.HLS && currentInfo.liveFormatMode == com.eliteprime.app.domain.model.LiveStreamFormatMode.M3U8 ->
+                            com.eliteprime.app.domain.model.LiveStreamFormatMode.M3U8
+                        nextStreamType == StreamType.HLS -> com.eliteprime.app.domain.model.LiveStreamFormatMode.HLS
+                        else -> currentInfo.liveFormatMode
+                    }
+                    val updatedStream = currentInfo.copy(
                         url = nextUrl,
                         streamType = nextStreamType,
-                        fallbackUrls = effectiveFallbacks.drop(1)
+                        fallbackUrls = effectiveFallbacks.drop(1),
+                        liveFormatMode = nextLiveFormatMode
                     )
                     activeStreamInfo = updatedStream
                     networkReconnectAttempt = 0 // Reset attempt counter when switching URL candidates
@@ -1028,6 +1128,7 @@ class Media3PlayerEngine @Inject constructor(
             networkReconnectAttempt = 0
             networkReconnectJob?.cancel()
             _retryStatus.value = null
+            _error.tryEmit(null)
         }
     }
 

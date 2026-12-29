@@ -219,4 +219,41 @@ class ControlPlaneConfigTest {
         assertTrue(com.eliteprime.app.domain.model.ProxyConfig.shouldBypassHost("127.0.0.1"))
         assertFalse(com.eliteprime.app.domain.model.ProxyConfig.shouldBypassHost("newbh4k.store"))
     }
+
+    @Test
+    fun `parseFromFirestoreRestJson handles maintenance toggle and cleared announcement banner`() {
+        val maintenanceOnPayload = """
+            {
+              "name": "projects/meem-tv-control/databases/(default)/documents/meem_control/public_config",
+              "fields": {
+                "maintenanceMode": { "booleanValue": true },
+                "maintenanceMessage": { "stringValue": "Upgrading edge servers" },
+                "announcementBanner": { "stringValue": "   " }
+              }
+            }
+        """.trimIndent()
+
+        val parsedOn = ControlPlaneRepository.parseFromFirestoreRestJson(maintenanceOnPayload)
+        assertNotNull(parsedOn)
+        assertTrue(parsedOn!!.maintenanceMode)
+        assertEquals("Upgrading edge servers", parsedOn.maintenanceMessage)
+        assertEquals("", parsedOn.announcementBanner)
+
+        val clearedPayload = """
+            {
+              "name": "projects/meem-tv-control/databases/(default)/documents/meem_control/public_config",
+              "fields": {
+                "maintenanceMode": { "booleanValue": false },
+                "maintenanceMessage": { "stringValue": "" },
+                "announcementBanner": { "stringValue": "" }
+              }
+            }
+        """.trimIndent()
+
+        val parsedCleared = ControlPlaneRepository.parseFromFirestoreRestJson(clearedPayload)
+        assertNotNull(parsedCleared)
+        assertFalse(parsedCleared!!.maintenanceMode)
+        assertEquals("", parsedCleared.maintenanceMessage)
+        assertEquals("", parsedCleared.announcementBanner)
+    }
 }

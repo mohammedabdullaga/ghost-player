@@ -38,7 +38,8 @@ private const val TAG = "ProviderQrPairing"
 @Singleton
 class ProviderQrPairingManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val xtreamRepository: XtreamRepository
+    private val xtreamRepository: XtreamRepository,
+    private val cloudflareConfigRepository: com.eliteprime.app.data.config.CloudflareConfigRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val secureRandom = SecureRandom()
@@ -190,9 +191,10 @@ class ProviderQrPairingManager @Inject constructor(
                     scope.launch {
                         val success = xtreamRepository.login(username, password)
                         if (success) {
+                            val activeAppName = cloudflareConfigRepository.currentAppName()
                             _state.value = _state.value.copy(
                                 status = ProviderQrPairingStatus.COMPLETE,
-                                message = "Provider added from phone: MeeM TV",
+                                message = "Provider added from phone: $activeAppName",
                                 username = username,
                                 password = password
                             )
@@ -301,281 +303,522 @@ class ProviderQrPairingManager @Inject constructor(
         return lang.equals("ar", ignoreCase = true)
     }
 
+    private fun brandWordmarkHtml(appName: String): String {
+        val parts = appName.trim().split(" ", limit = 2)
+        val first = parts.firstOrNull().orEmpty().escapeHtml()
+        val rest = parts.getOrNull(1)?.trim().orEmpty().escapeHtml()
+        return if (rest.isNotBlank()) "$first <span>$rest</span>" else first
+    }
+
     private fun formPage(token: String): String {
+        val brandConfig = cloudflareConfigRepository.currentConfig()
+        val appName = brandConfig.resolvedAppName()
+        val appNameHtml = appName.escapeHtml()
+        val brandMarkHtml = brandConfig.resolvedBrandMonogram().escapeHtml()
+        val brandWordmark = brandWordmarkHtml(appName)
+        val theme = brandConfig.theme.sanitized()
+        val bgHex = theme.backgroundHex
+        val surfaceHex = theme.surfaceHex
+        val primaryHex = theme.primaryHex
+        val secondaryHex = theme.secondaryHex
+
         val isAr = isArabicLocale()
         val htmlLang = if (isAr) "ar" else "en"
         val htmlDir = if (isAr) "rtl" else "ltr"
-        val pageTitle = if (isAr) "MeeM TV - إقران التلفزيون" else "MeeM TV - TV Pairing"
-        val subtitle = if (isAr) "تسجيل الدخول وإقران التلفزيون بسرعة وأمان" else "Fast and secure TV sign-in & pairing"
+        val pageTitle = if (isAr) "$appNameHtml — إقران التلفزيون" else "$appNameHtml — TV Sign-In"
+        val statusPill = if (isAr) "التلفزيون جاهز · الشبكة المحلية" else "TV Ready · Local Wi-Fi"
+        val heading = if (isAr) "تسجيل الدخول على التلفزيون" else "Sign in on your TV"
+        val subtitle = if (isAr) "أدخل بيانات اشتراكك لإرسالها مباشرة إلى شاشة التلفزيون بأمان." else "Enter your account credentials to send them directly to your TV."
         val usernameLabel = if (isAr) "اسم المستخدم" else "Username"
         val usernameHint = if (isAr) "أدخل اسم المستخدم" else "Enter username"
         val passwordLabel = if (isAr) "كلمة المرور" else "Password"
         val passwordHint = if (isAr) "أدخل كلمة المرور" else "Enter password"
-        val submitText = if (isAr) "إرسال إلى التلفزيون ✦" else "Send to TV ✦"
-        val securityHint = if (isAr) "🔒 يتم إرسال بياناتك بشكل آمن ومباشر عبر شبكتك المحلية." else "🔒 Your credentials are sent securely over your local Wi-Fi network."
-        val noSubTitle = if (isAr) "ليس لديك اشتراك؟" else "Don't have a subscription?"
-        val noSubDesc = if (isAr) "تواصل مع الموزع الخاص بك للحصول على اشتراكك" else "Contact your seller to get your subscription"
+        val submitText = if (isAr) "إرسال إلى التلفزيون" else "Continue on TV"
+        val submittingText = if (isAr) "جارٍ الإرسال إلى التلفزيون…" else "Sending to TV…"
+        val securityHint = if (isAr) "اتصال محلي مباشر — لا تغادر بياناتك شبكة Wi-Fi الخاصة بك." else "Direct local transfer — your credentials stay on your Wi-Fi network."
+        val noSubTitle = if (isAr) "ليس لديك اشتراك بعد؟" else "Don't have a subscription yet?"
+        val noSubDesc = if (isAr) "تواصل مع الموزع الخاص بك لتفعيل حسابك" else "Contact your provider to activate your account"
+        val togglePassLabel = if (isAr) "إظهار أو إخفاء كلمة المرور" else "Toggle password visibility"
+
         return """
         <!doctype html>
         <html lang="$htmlLang" dir="$htmlDir">
         <head>
           <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <meta name="theme-color" content="$bgHex">
           <title>$pageTitle</title>
-          <link rel="preconnect" href="https://fonts.googleapis.com">
-          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-          <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
           <style>
-            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
+            :root {
+              --bg: $bgHex;
+              --surface: $surfaceHex;
+              --surface-2: $bgHex;
+              --border: rgba(255, 255, 255, 0.09);
+              --border-focus: $primaryHex;
+              --accent: $primaryHex;
+              --accent-bright: $secondaryHex;
+              --accent-soft: ${primaryHex}22;
+              --ink-on-accent: #041314;
+              --text-1: #F4F7FB;
+              --text-2: #9AA7BC;
+              --text-3: #647289;
+              --success: #34D399;
+            }
+            * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+            html, body { height: 100%; }
             body {
-              background: #090514 radial-gradient(circle at 50% 0%, rgba(168, 85, 247, 0.2) 0%, transparent 60%);
-              color: #F8FAFC;
-              min-height: 100vh;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Display", "Cairo", Roboto, sans-serif;
+              background:
+                radial-gradient(ellipse 80% 45% at 50% -10%, rgba(0, 210, 196, 0.16), transparent 65%),
+                radial-gradient(circle at 85% 95%, rgba(0, 140, 180, 0.08), transparent 45%),
+                var(--bg);
+              color: var(--text-1);
+              min-height: 100dvh;
               display: flex;
               flex-direction: column;
               justify-content: center;
               align-items: center;
-              padding: 20px;
+              padding: 24px 18px;
             }
-            .card {
+            .shell {
               width: 100%;
-              max-width: 440px;
-              background: rgba(22, 13, 43, 0.92);
-              backdrop-filter: blur(20px);
-              border: 1px solid rgba(168, 85, 247, 0.35);
-              border-radius: 28px;
-              padding: 36px 30px;
-              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px rgba(168, 85, 247, 0.14);
-              position: relative;
-              overflow: hidden;
+              max-width: 420px;
+              display: flex;
+              flex-direction: column;
+              gap: 16px;
             }
-            .card::before {
-              content: '';
-              position: absolute;
-              top: 0; left: 0; right: 0;
-              height: 3px;
-              background: linear-gradient(90deg, transparent, #A855F7, #C084FC, transparent);
-            }
-            .logo {
-              font-size: 32px;
-              font-weight: 900;
-              text-align: center;
-              letter-spacing: 0.5px;
-              margin-bottom: 4px;
-            }
-            .logo span { color: #A855F7; }
-            .subtitle {
-              font-size: 14px;
-              color: rgba(255, 255, 255, 0.6);
-              text-align: center;
-              margin-bottom: 28px;
-              font-weight: 600;
-            }
-            .field-group {
-              margin-bottom: 18px;
-            }
-            label {
-              display: block;
-              margin-bottom: 8px;
-              font-size: 13px;
-              font-weight: 700;
-              color: rgba(255, 255, 255, 0.85);
-            }
-            .input-wrap {
-              position: relative;
-            }
-            input {
-              width: 100%;
-              padding: 15px 18px;
-              background: rgba(255, 255, 255, 0.05);
-              border: 1.5px solid rgba(255, 255, 255, 0.1);
-              border-radius: 14px;
-              color: #fff;
-              font-size: 15px;
-              font-weight: 600;
-              transition: all 0.25s ease;
-            }
-            input:focus {
-              outline: none;
-              border-color: #A855F7;
-              background: rgba(168, 85, 247, 0.08);
-              box-shadow: 0 0 15px rgba(168, 85, 247, 0.28);
-            }
-            .btn-submit {
-              width: 100%;
-              margin-top: 24px;
-              padding: 16px;
-              border: 0;
-              border-radius: 14px;
-              background: linear-gradient(135deg, #A855F7 0%, #7C3AED 100%);
-              color: #fff;
-              font-weight: 800;
-              font-size: 16px;
-              cursor: pointer;
-              transition: transform 0.15s ease, box-shadow 0.2s ease;
-              box-shadow: 0 8px 24px rgba(168, 85, 247, 0.35);
-            }
-            .btn-submit:hover {
-              box-shadow: 0 10px 28px rgba(168, 85, 247, 0.5);
-              transform: translateY(-1px);
-            }
-            .btn-submit:active {
-              transform: scale(0.98);
-            }
-            .hint {
-              font-size: 12px;
-              color: rgba(255, 255, 255, 0.45);
-              text-align: center;
-              margin-top: 16px;
-              font-weight: 600;
-            }
-            .store-box {
-              margin-top: 28px;
-              padding: 16px;
-              border-radius: 18px;
-              background: rgba(168, 85, 247, 0.1);
-              border: 1px solid rgba(168, 85, 247, 0.3);
+            .brand-bar {
               display: flex;
               align-items: center;
               justify-content: space-between;
+              padding: 0 4px;
+            }
+            .brand {
+              display: flex;
+              align-items: center;
+              gap: 9px;
+              font-size: 20px;
+              font-weight: 800;
+              letter-spacing: -0.3px;
+            }
+            .brand-mark {
+              width: 28px;
+              height: 28px;
+              border-radius: 9px;
+              background: linear-gradient(135deg, var(--accent) 0%, #0EA5A0 100%);
+              color: var(--ink-on-accent);
+              display: grid;
+              place-items: center;
+              font-size: 14px;
+              font-weight: 900;
+              box-shadow: 0 4px 14px rgba(0, 210, 196, 0.28);
+            }
+            .brand span { color: var(--accent); }
+            .status-pill {
+              display: inline-flex;
+              align-items: center;
+              gap: 7px;
+              padding: 5px 11px;
+              border-radius: 999px;
+              background: rgba(52, 211, 153, 0.1);
+              border: 1px solid rgba(52, 211, 153, 0.25);
+              color: var(--success);
+              font-size: 11px;
+              font-weight: 700;
+              letter-spacing: 0.1px;
+            }
+            .dot {
+              width: 6px;
+              height: 6px;
+              border-radius: 50%;
+              background: var(--success);
+              box-shadow: 0 0 8px var(--success);
+              animation: pulse 2s ease-in-out infinite;
+            }
+            @keyframes pulse {
+              0%, 100% { opacity: 1; transform: scale(1); }
+              50% { opacity: 0.45; transform: scale(0.85); }
+            }
+            .card {
+              background: var(--surface);
+              border: 1px solid var(--border);
+              border-radius: 22px;
+              padding: 26px 22px 22px;
+              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+            }
+            .header { margin-bottom: 22px; }
+            .header h1 {
+              font-size: 21px;
+              font-weight: 750;
+              letter-spacing: -0.3px;
+              color: var(--text-1);
+              margin-bottom: 6px;
+            }
+            .header p {
+              font-size: 13px;
+              line-height: 1.55;
+              color: var(--text-2);
+            }
+            .field { margin-bottom: 16px; }
+            .field label {
+              display: block;
+              font-size: 12px;
+              font-weight: 600;
+              color: var(--text-2);
+              margin-bottom: 7px;
+            }
+            .input-wrap {
+              position: relative;
+              display: flex;
+              align-items: center;
+            }
+            .input-icon {
+              position: absolute;
+              inset-inline-start: 14px;
+              width: 17px;
+              height: 17px;
+              color: var(--text-3);
+              pointer-events: none;
+              transition: color 0.2s ease;
+            }
+            .input-wrap input {
+              width: 100%;
+              height: 50px;
+              padding-inline-start: 42px;
+              padding-inline-end: 14px;
+              background: var(--surface-2);
+              border: 1.25px solid var(--border);
+              border-radius: 14px;
+              color: var(--text-1);
+              font-size: 15px;
+              font-weight: 500;
+              transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+            }
+            .input-wrap.has-toggle input {
+              padding-inline-end: 46px;
+            }
+            .input-wrap input::placeholder { color: var(--text-3); }
+            .input-wrap input:focus {
+              outline: none;
+              border-color: var(--border-focus);
+              background: #0E1522;
+              box-shadow: 0 0 0 3px rgba(0, 210, 196, 0.16);
+            }
+            .input-wrap:focus-within .input-icon { color: var(--accent); }
+            .eye-btn {
+              position: absolute;
+              inset-inline-end: 8px;
+              width: 34px;
+              height: 34px;
+              border: 0;
+              border-radius: 10px;
+              background: transparent;
+              color: var(--text-3);
+              display: grid;
+              place-items: center;
+              cursor: pointer;
+              transition: color 0.15s ease, background 0.15s ease;
+            }
+            .eye-btn:hover, .eye-btn:focus-visible {
+              color: var(--text-1);
+              background: rgba(255, 255, 255, 0.06);
+              outline: none;
+            }
+            .btn-submit {
+              width: 100%;
+              height: 50px;
+              margin-top: 8px;
+              border: 0;
+              border-radius: 999px;
+              background: var(--accent);
+              color: var(--ink-on-accent);
+              font-size: 15px;
+              font-weight: 800;
+              letter-spacing: 0.1px;
+              cursor: pointer;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              gap: 8px;
+              box-shadow: 0 10px 26px rgba(0, 210, 196, 0.24);
+              transition: background 0.18s ease, transform 0.12s ease, opacity 0.18s ease;
+            }
+            .btn-submit:hover { background: var(--accent-bright); }
+            .btn-submit:active { transform: scale(0.985); }
+            .btn-submit:disabled { opacity: 0.72; cursor: wait; }
+            .spinner {
+              display: none;
+              width: 16px;
+              height: 16px;
+              border: 2.2px solid rgba(4, 19, 20, 0.28);
+              border-top-color: var(--ink-on-accent);
+              border-radius: 50%;
+              animation: spin 0.75s linear infinite;
+            }
+            .btn-submit.loading .spinner { display: inline-block; }
+            .btn-submit.loading .btn-arrow { display: none; }
+            @keyframes spin { to { transform: rotate(360deg); } }
+            .security-note {
+              margin-top: 16px;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              gap: 7px;
+              color: var(--text-3);
+              font-size: 11.5px;
+              line-height: 1.45;
+              text-align: center;
+            }
+            .security-note svg {
+              width: 14px;
+              height: 14px;
+              flex-shrink: 0;
+              color: var(--accent);
+            }
+            .footer-card {
+              background: rgba(19, 25, 38, 0.65);
+              border: 1px solid var(--border);
+              border-radius: 16px;
+              padding: 14px 16px;
+              display: flex;
+              align-items: center;
               gap: 12px;
             }
-            .store-text {
-              flex: 1;
+            .footer-icon {
+              width: 34px;
+              height: 34px;
+              border-radius: 10px;
+              background: var(--accent-soft);
+              color: var(--accent);
+              display: grid;
+              place-items: center;
+              flex-shrink: 0;
             }
-            .store-text .title {
+            .footer-title {
               font-size: 12.5px;
-              font-weight: 800;
-              color: #fff;
+              font-weight: 700;
+              color: var(--text-1);
               margin-bottom: 2px;
             }
-            .store-text .desc {
-              font-size: 11px;
-              color: rgba(255, 255, 255, 0.6);
-            }
-            .store-btn {
-              padding: 8px 14px;
-              background: #A855F7;
-              color: #fff;
-              font-size: 12px;
-              font-weight: 800;
-              text-decoration: none;
-              border-radius: 10px;
-              white-space: nowrap;
-              transition: background 0.2s ease;
-            }
-            .store-btn:hover {
-              background: #9333EA;
+            .footer-desc {
+              font-size: 11.5px;
+              color: var(--text-3);
+              line-height: 1.4;
             }
           </style>
         </head>
         <body>
-        <main class="card">
-          <div class="logo">MeeM <span>TV</span></div>
-          <div class="subtitle">$subtitle</div>
-          <form method="post" action="/submit">
-            <input type="hidden" name="token" value="${token.escapeHtml()}">
-            <div class="field-group">
-              <label>$usernameLabel</label>
-              <input name="username" autocomplete="username" placeholder="$usernameHint" required>
+        <div class="shell">
+          <div class="brand-bar">
+            <div class="brand">
+              <div class="brand-mark">$brandMarkHtml</div>
+              <div>$brandWordmark</div>
             </div>
-            <div class="field-group">
-              <label>$passwordLabel</label>
-              <input name="password" type="password" autocomplete="current-password" placeholder="$passwordHint" required>
-            </div>
-            <button type="submit" class="btn-submit">$submitText</button>
-            <p class="hint">$securityHint</p>
-          </form>
+            <div class="status-pill"><span class="dot"></span>$statusPill</div>
+          </div>
 
-          <div class="store-box">
-            <div class="store-text">
-              <div class="title">$noSubTitle</div>
-              <div class="desc">$noSubDesc</div>
+          <main class="card">
+            <div class="header">
+              <h1>$heading</h1>
+              <p>$subtitle</p>
+            </div>
+
+            <form id="pairForm" method="post" action="/submit">
+              <input type="hidden" name="token" value="${token.escapeHtml()}">
+
+              <div class="field">
+                <label for="username">$usernameLabel</label>
+                <div class="input-wrap">
+                  <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+                  </svg>
+                  <input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="$usernameHint" required>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="password">$passwordLabel</label>
+                <div class="input-wrap has-toggle">
+                  <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                  <input id="password" name="password" type="password" autocomplete="current-password" placeholder="$passwordHint" required>
+                  <button type="button" class="eye-btn" id="togglePass" aria-label="$togglePassLabel">
+                    <svg id="eyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" id="submitBtn" class="btn-submit">
+                <span class="spinner" aria-hidden="true"></span>
+                <span id="submitLabel">$submitText</span>
+                <svg class="btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4 20-7z"/>
+                </svg>
+              </button>
+
+              <div class="security-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>
+                </svg>
+                <span>$securityHint</span>
+              </div>
+            </form>
+          </main>
+
+          <div class="footer-card">
+            <div class="footer-icon">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>
+              </svg>
+            </div>
+            <div>
+              <div class="footer-title">$noSubTitle</div>
+              <div class="footer-desc">$noSubDesc</div>
             </div>
           </div>
-        </main>
+        </div>
+        <script>
+          (function() {
+            var passInput = document.getElementById('password');
+            var toggleBtn = document.getElementById('togglePass');
+            var eyeIcon = document.getElementById('eyeIcon');
+            if (toggleBtn && passInput) {
+              toggleBtn.addEventListener('click', function() {
+                var hidden = passInput.type === 'password';
+                passInput.type = hidden ? 'text' : 'password';
+                eyeIcon.innerHTML = hidden
+                  ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/>'
+                  : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+              });
+            }
+            var form = document.getElementById('pairForm');
+            var btn = document.getElementById('submitBtn');
+            var label = document.getElementById('submitLabel');
+            if (form && btn && label) {
+              form.addEventListener('submit', function() {
+                btn.disabled = true;
+                btn.classList.add('loading');
+                label.textContent = "$submittingText";
+              });
+            }
+          })();
+        </script>
         </body>
         </html>
     """.trimIndent()
     }
 
     private fun successPage(): String {
+        val brandConfig = cloudflareConfigRepository.currentConfig()
+        val appName = brandConfig.resolvedAppName()
+        val appNameHtml = appName.escapeHtml()
+        val brandWordmark = brandWordmarkHtml(appName)
+        val theme = brandConfig.theme.sanitized()
+        val bgHex = theme.backgroundHex
+        val surfaceHex = theme.surfaceHex
+        val primaryHex = theme.primaryHex
+
         val isAr = isArabicLocale()
         val htmlLang = if (isAr) "ar" else "en"
         val htmlDir = if (isAr) "rtl" else "ltr"
-        val pageTitle = if (isAr) "MeeM TV - تم الإرسال بنجاح" else "MeeM TV - Sent Successfully"
-        val heading = if (isAr) "تم الإرسال إلى التلفزيون!" else "Sent to TV!"
-        val bodyText = if (isAr) "تم استلام بياناتك بنجاح. يرجى متابعة شاشة التلفزيون للاستمتاع بالمشاهدة." else "Your credentials were received. Please check your TV screen to start watching."
+        val pageTitle = if (isAr) "$appNameHtml — تم الإرسال بنجاح" else "$appNameHtml — Sent to TV"
+        val heading = if (isAr) "تم الإرسال إلى التلفزيون" else "Sent to your TV"
+        val bodyText = if (isAr) "تم استلام بيانات حسابك بنجاح. تابع شاشة التلفزيون لإكمال المزامنة والبدء بالمشاهدة." else "Your credentials were received securely. Look up at your TV screen to finish syncing."
+        val closeHint = if (isAr) "يمكنك إغلاق هذه الصفحة الآن." else "You can safely close this browser tab."
         return """
         <!doctype html>
         <html lang="$htmlLang" dir="$htmlDir">
         <head>
           <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <meta name="theme-color" content="$bgHex">
           <title>$pageTitle</title>
-          <link rel="preconnect" href="https://fonts.googleapis.com">
-          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-          <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
           <style>
-            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
+            * { box-sizing: border-box; margin: 0; padding: 0; }
             body {
-              background: #090514 radial-gradient(circle at 50% 0%, rgba(79, 211, 154, 0.15) 0%, transparent 60%);
-              color: #F8FAFC;
-              min-height: 100vh;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Display", "Cairo", Roboto, sans-serif;
+              background:
+                radial-gradient(ellipse 75% 45% at 50% -10%, rgba(52, 211, 153, 0.16), transparent 65%),
+                $bgHex;
+              color: #F4F7FB;
+              min-height: 100dvh;
               display: flex;
-              flex-direction: column;
-              justify-content: center;
               align-items: center;
-              padding: 20px;
+              justify-content: center;
+              padding: 24px 18px;
             }
             .card {
-              max-width: 420px;
+              max-width: 400px;
               width: 100%;
-              background: rgba(22, 13, 43, 0.94);
-              backdrop-filter: blur(20px);
-              border: 1px solid rgba(79, 211, 154, 0.35);
-              border-radius: 28px;
-              padding: 40px 30px;
+              background: $surfaceHex;
+              border: 1px solid rgba(52, 211, 153, 0.26);
+              border-radius: 22px;
+              padding: 36px 26px 28px;
               text-align: center;
-              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 35px rgba(79, 211, 154, 0.15);
+              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
             }
+            .brand {
+              font-size: 16px;
+              font-weight: 800;
+              color: #9AA7BC;
+              margin-bottom: 24px;
+              letter-spacing: -0.2px;
+            }
+            .brand span { color: $primaryHex; }
             .icon-wrap {
-              width: 72px;
-              height: 72px;
+              width: 68px;
+              height: 68px;
               margin: 0 auto 20px;
-              background: rgba(79, 211, 154, 0.15);
               border-radius: 50%;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              font-size: 34px;
-              color: #4FD39A;
-              border: 2px solid rgba(79, 211, 154, 0.3);
+              background: rgba(52, 211, 153, 0.12);
+              border: 1.5px solid rgba(52, 211, 153, 0.35);
+              color: #34D399;
+              display: grid;
+              place-items: center;
+              animation: pop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
             }
-            h1 { color: #4FD39A; margin-bottom: 12px; font-size: 24px; font-weight: 800; }
-            p { color: rgba(255, 255, 255, 0.7); line-height: 1.7; font-size: 14.5px; font-weight: 600; }
-            .logo { font-size: 22px; font-weight: 900; margin-bottom: 24px; }
-            .logo span { color: #A855F7; }
-            .store-link {
-              display: inline-block;
-              margin-top: 26px;
-              padding: 10px 20px;
-              background: rgba(168, 85, 247, 0.12);
-              border: 1px solid rgba(168, 85, 247, 0.3);
-              color: #A855F7;
-              font-size: 13px;
-              font-weight: 700;
-              text-decoration: none;
-              border-radius: 12px;
+            @keyframes pop {
+              from { transform: scale(0.75); opacity: 0; }
+              to { transform: scale(1); opacity: 1; }
+            }
+            h1 {
+              font-size: 22px;
+              font-weight: 750;
+              color: #F4F7FB;
+              margin-bottom: 10px;
+              letter-spacing: -0.2px;
+            }
+            p {
+              color: #9AA7BC;
+              line-height: 1.6;
+              font-size: 14px;
+            }
+            .divider {
+              height: 1px;
+              background: rgba(255, 255, 255, 0.07);
+              margin: 22px 0 14px;
+            }
+            .hint {
+              font-size: 12px;
+              color: #647289;
             }
           </style>
         </head>
         <body>
         <main class="card">
-          <div class="logo">MeeM <span>TV</span></div>
-          <div class="icon-wrap">✓</div>
+          <div class="brand">$brandWordmark</div>
+          <div class="icon-wrap">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+          </div>
           <h1>$heading</h1>
           <p>$bodyText</p>
+          <div class="divider"></div>
+          <div class="hint">$closeHint</div>
         </main>
         </body>
         </html>
@@ -583,68 +826,109 @@ class ProviderQrPairingManager @Inject constructor(
     }
 
     private fun errorPage(message: String): String {
+        val brandConfig = cloudflareConfigRepository.currentConfig()
+        val appName = brandConfig.resolvedAppName()
+        val appNameHtml = appName.escapeHtml()
+        val brandWordmark = brandWordmarkHtml(appName)
+        val theme = brandConfig.theme.sanitized()
+        val bgHex = theme.backgroundHex
+        val surfaceHex = theme.surfaceHex
+        val primaryHex = theme.primaryHex
+
         val isAr = isArabicLocale()
         val htmlLang = if (isAr) "ar" else "en"
         val htmlDir = if (isAr) "rtl" else "ltr"
-        val pageTitle = if (isAr) "MeeM TV - تنبيه" else "MeeM TV - Notice"
-        val heading = if (isAr) "تعذر الاتصال" else "Connection Error"
+        val pageTitle = if (isAr) "$appNameHtml — تنبيه" else "$appNameHtml — Pairing Notice"
+        val heading = if (isAr) "تعذر إكمال الإقران" else "Unable to complete pairing"
         val retryBtn = if (isAr) "الرجوع والمحاولة مجدداً" else "Go Back & Try Again"
         return """
         <!doctype html>
         <html lang="$htmlLang" dir="$htmlDir">
         <head>
           <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <meta name="theme-color" content="$bgHex">
           <title>$pageTitle</title>
-          <link rel="preconnect" href="https://fonts.googleapis.com">
-          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-          <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
           <style>
-            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif; }
+            * { box-sizing: border-box; margin: 0; padding: 0; }
             body {
-              background: #090514 radial-gradient(circle at 50% 0%, rgba(255, 82, 82, 0.15) 0%, transparent 60%);
-              color: #F8FAFC;
-              min-height: 100vh;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Display", "Cairo", Roboto, sans-serif;
+              background:
+                radial-gradient(ellipse 75% 45% at 50% -10%, rgba(248, 113, 113, 0.14), transparent 65%),
+                $bgHex;
+              color: #F4F7FB;
+              min-height: 100dvh;
               display: flex;
-              flex-direction: column;
-              justify-content: center;
               align-items: center;
-              padding: 20px;
+              justify-content: center;
+              padding: 24px 18px;
             }
             .card {
-              max-width: 420px;
+              max-width: 400px;
               width: 100%;
-              background: rgba(22, 13, 43, 0.94);
-              backdrop-filter: blur(20px);
-              border: 1px solid rgba(255, 82, 82, 0.35);
-              border-radius: 28px;
-              padding: 40px 30px;
+              background: $surfaceHex;
+              border: 1px solid rgba(248, 113, 113, 0.28);
+              border-radius: 22px;
+              padding: 36px 26px 28px;
               text-align: center;
-              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
             }
-            h1 { color: #FF5252; margin-bottom: 12px; font-size: 24px; font-weight: 800; }
-            p { color: rgba(255, 255, 255, 0.7); line-height: 1.6; font-size: 14.5px; }
+            .brand {
+              font-size: 16px;
+              font-weight: 800;
+              color: #9AA7BC;
+              margin-bottom: 24px;
+            }
+            .brand span { color: $primaryHex; }
+            .icon-wrap {
+              width: 64px;
+              height: 64px;
+              margin: 0 auto 18px;
+              border-radius: 50%;
+              background: rgba(248, 113, 113, 0.12);
+              border: 1.5px solid rgba(248, 113, 113, 0.35);
+              color: #F87171;
+              display: grid;
+              place-items: center;
+            }
+            h1 {
+              font-size: 20px;
+              font-weight: 750;
+              color: #F4F7FB;
+              margin-bottom: 10px;
+            }
+            p {
+              color: #9AA7BC;
+              line-height: 1.6;
+              font-size: 13.5px;
+            }
             button {
               margin-top: 24px;
-              padding: 12px 28px;
-              border: 0;
-              border-radius: 12px;
-              background: rgba(255, 255, 255, 0.12);
-              color: #fff;
+              width: 100%;
+              height: 46px;
+              border: 1px solid rgba(255, 255, 255, 0.12);
+              border-radius: 999px;
+              background: #192234;
+              color: #F4F7FB;
               font-weight: 700;
               font-size: 14px;
               cursor: pointer;
+              transition: background 0.15s ease;
             }
-            .logo { font-size: 22px; font-weight: 900; margin-bottom: 24px; }
-            .logo span { color: #A855F7; }
+            button:hover { background: #222F47; }
           </style>
         </head>
         <body>
         <main class="card">
-          <div class="logo">MeeM <span>TV</span></div>
+          <div class="brand">$brandWordmark</div>
+          <div class="icon-wrap">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </div>
           <h1>$heading</h1>
           <p>${message.escapeHtml()}</p>
-          <button onclick="window.history.back()">$retryBtn</button>
+          <button type="button" onclick="window.history.back()">$retryBtn</button>
         </main>
         </body>
         </html>

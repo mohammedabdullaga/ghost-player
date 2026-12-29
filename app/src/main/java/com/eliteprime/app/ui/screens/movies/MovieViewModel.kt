@@ -351,8 +351,7 @@ class MovieViewModel @Inject constructor(
             val targetHeroCount = 10
             if (prioritizeHeroList(enrichedById.values.toList()).size >= targetHeroCount) return@launch
 
-            val apiKey = configRepository.getTmdbApiKey()?.takeIf { it.isNotBlank() }
-                ?: "77db3c693088e47469e0df1feebb4a4c"
+            val apiKey = configRepository.ensureTmdbApiKey() ?: return@launch
             val preferredLang = if (Locale.getDefault().language.equals("ar", ignoreCase = true)) "ar" else "en-US"
 
             val genreMap = cachedMovieGenres.ifEmpty {

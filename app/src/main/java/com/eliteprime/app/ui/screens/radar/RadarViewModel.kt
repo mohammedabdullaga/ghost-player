@@ -7,6 +7,7 @@ import com.eliteprime.app.data.local.entity.Category_
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.model.MatchGoalEvent
 import com.eliteprime.app.data.model.MatchedRadarChannel
+import com.eliteprime.app.data.model.RadarLeagueChip
 import com.eliteprime.app.data.model.RadarMatch
 import com.eliteprime.app.data.model.RadarMatchStatus
 import com.eliteprime.app.data.model.ResolvedTrendingMedia
@@ -42,13 +43,25 @@ data class CompetitionMatchGroup(
     val leagueId: String,
     val league: WhitelistedLeague?,
     val fallbackName: String,
+    val leagueNameAr: String = "",
     val badgeUrl: String,
+    val isCup: Boolean = false,
+    val priority: Int = 500,
     val matches: List<RadarMatch>
-)
+) {
+    fun displayTitle(isArabicLocale: Boolean): String {
+        return if (isArabicLocale) {
+            leagueNameAr.ifBlank { league?.displayNameAr ?: fallbackName }
+        } else {
+            league?.displayNameEn ?: fallbackName.ifBlank { leagueNameAr }
+        }
+    }
+}
 
 data class RadarUiState(
     val activeSubTab: RadarSubTab = RadarSubTab.SPORTS_RADAR,
     val isLoadingMatches: Boolean = true,
+    val isRefreshing: Boolean = false,
     val matches: List<RadarMatch> = emptyList(),
     val selectedLeagueId: String? = null,
     val radarSource: SportsRadarSource? = null,
@@ -73,11 +86,51 @@ data class RadarUiState(
             return WhitelistedLeague.entries.filter { it.id in presentIds }
         }
 
+    /**
+     * Dynamically built filter chips for every competition currently present in [matches]
+     * (covering all famous global leagues, cups, international tournaments, and any
+     * remotely added competitions from `meem_control/sports_radar_config`).
+     */
+    val availableLeagueChips: List<RadarLeagueChip>
+        get() {
+            if (matches.isEmpty()) return emptyList()
+            val coreOrder = WhitelistedLeague.entries.withIndex().associate { it.value.id to (20 + it.index) }
+            return matches
+                .groupBy { it.idLeague }
+                .entries
+                .map { (leagueId, leagueMatches) ->
+                    val whitelisted = WhitelistedLeague.fromId(leagueId)
+                    val first = leagueMatches.first()
+                    val nameEn = first.leagueName.ifBlank { whitelisted?.displayNameEn ?: leagueId }
+                    val nameAr = first.leagueNameAr.ifBlank { whitelisted?.displayNameAr ?: nameEn }
+                    val badge = leagueMatches.firstNotNullOfOrNull { it.leagueBadgeSmallUrl.ifBlank { null } }.orEmpty()
+                    val priority = leagueMatches.minOf { m ->
+                        if (m.leaguePriority != 500) m.leaguePriority
+                        else coreOrder[leagueId] ?: 90
+                    }
+                    RadarLeagueChip(
+                        id = leagueId,
+                        displayNameEn = whitelisted?.displayNameEn ?: nameEn,
+                        displayNameAr = nameAr,
+                        badgeUrl = badge,
+                        isCup = leagueMatches.any { it.isCup } || whitelisted?.isCup == true,
+                        priority = priority,
+                        hasLiveMatch = leagueMatches.any { it.status.isLiveNow },
+                        matchCount = leagueMatches.size
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<RadarLeagueChip> { it.hasLiveMatch }
+                        .thenBy { it.priority }
+                        .thenBy { it.displayNameEn.lowercase() }
+                )
+        }
+
     val groupedMatches: List<CompetitionMatchGroup>
         get() {
             val list = filteredMatches
             if (list.isEmpty()) return emptyList()
-            val leagueOrder = WhitelistedLeague.entries.withIndex().associate { it.value.id to it.index }
+            val coreOrder = WhitelistedLeague.entries.withIndex().associate { it.value.id to (20 + it.index) }
             return list
                 .groupBy { it.idLeague }
                 .entries
@@ -87,20 +140,29 @@ data class RadarUiState(
                     val badge = leagueMatches.firstNotNullOfOrNull {
                         it.leagueBadgeSmallUrl.ifBlank { null }
                     }.orEmpty()
+                    val priority = leagueMatches.minOf { m ->
+                        if (m.leaguePriority != 500) m.leaguePriority
+                        else coreOrder[leagueId] ?: 90
+                    }
+                    val nameEn = first.leagueName.ifBlank { whitelisted?.displayNameEn ?: leagueId }
+                    val nameAr = first.leagueNameAr.ifBlank { whitelisted?.displayNameAr ?: nameEn }
                     CompetitionMatchGroup(
                         leagueId = leagueId,
                         league = whitelisted,
-                        fallbackName = first.leagueName,
+                        fallbackName = nameEn,
+                        leagueNameAr = nameAr,
                         badgeUrl = badge,
+                        isCup = leagueMatches.any { it.isCup } || whitelisted?.isCup == true,
+                        priority = priority,
                         matches = leagueMatches
                     )
                 }
                 .sortedWith(
                     compareByDescending<CompetitionMatchGroup> { group ->
                         group.matches.any { it.status.isLiveNow }
-                    }.thenBy { group ->
-                        leagueOrder[group.leagueId] ?: Int.MAX_VALUE
                     }
+                        .thenBy { group -> group.priority }
+                        .thenBy { group -> group.fallbackName.lowercase() }
                 )
         }
 
@@ -138,6 +200,8 @@ class RadarViewModel @Inject constructor(
     private var broadcasterPreWarmJob: Job? = null
 
     init {
+        // Cache-first on tab entry: serve fresh RAM/ObjectBox cache with zero re-fetch loops;
+        // updates happen via explicit user pull-to-refresh or Refresh button.
         if (initialCachedMatches == null) {
             loadMatches(forceRefresh = false)
         } else {
@@ -147,33 +211,6 @@ class RadarViewModel @Inject constructor(
             loadTrending(forceRefresh = false)
         }
         indexWarmupJob = ensureSportsChannelIndexWarmAsync()
-        startLiveScoreAutoRefreshLoop()
-    }
-
-    /**
-     * Silently refreshes live match scores every 5 minutes during 13:00–04:00 GMT
-     * (and every 60 minutes outside match hours) while the Radar screen is open,
-     * without showing a loading spinner or disturbing any open channel dialog.
-     */
-    private fun startLiveScoreAutoRefreshLoop() {
-        viewModelScope.launch {
-            while (isActive) {
-                val intervalMs = SportsRadarRepository.activeScoreRefreshIntervalMs()
-                delay(intervalMs)
-                if (_uiState.value.activeSubTab == RadarSubTab.SPORTS_RADAR) {
-                    val result = sportsRadarRepository.getTodayMatches(forceRefresh = false)
-                    if (result.matches.isNotEmpty()) {
-                        _uiState.update { state ->
-                            state.copy(
-                                isLoadingMatches = false,
-                                matches = result.matches,
-                                radarSource = result.source
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 
     fun selectSubTab(tab: RadarSubTab) {
@@ -201,6 +238,7 @@ class RadarViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoadingMatches = false,
+                        isRefreshing = false,
                         matches = cached.matches,
                         radarSource = cached.source
                     )
@@ -210,12 +248,22 @@ class RadarViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMatches = true) }
+            _uiState.update { state ->
+                if (forceRefresh && state.matches.isNotEmpty()) {
+                    state.copy(isRefreshing = true)
+                } else {
+                    state.copy(isLoadingMatches = true, isRefreshing = forceRefresh)
+                }
+            }
             val result = sportsRadarRepository.getTodayMatches(forceRefresh = forceRefresh)
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                val activeLeagueIds = result.matches.map { it.idLeague }.toSet()
+                val keptSelection = state.selectedLeagueId?.takeIf { it in activeLeagueIds }
+                state.copy(
                     isLoadingMatches = false,
+                    isRefreshing = false,
                     matches = result.matches,
+                    selectedLeagueId = keptSelection,
                     radarSource = result.source
                 )
             }
@@ -285,6 +333,18 @@ class RadarViewModel @Inject constructor(
     fun onMatchClicked(match: RadarMatch) {
         // Finished matches show goal scorers + goal minutes instead of live TV channels
         if (match.status == RadarMatchStatus.FINISHED) {
+            if (match.goals.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        selectedMatch = match,
+                        isLoadingChannels = false,
+                        matchedChannels = emptyList(),
+                        isLoadingGoals = false,
+                        matchGoals = match.goals
+                    )
+                }
+                return
+            }
             _uiState.update {
                 it.copy(
                     selectedMatch = match,

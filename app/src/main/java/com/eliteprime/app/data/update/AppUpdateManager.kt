@@ -275,11 +275,15 @@ class AppUpdateManager @Inject constructor(
             Log.i(TAG, "[${ts()}] Starting OTA APK download (fresh=$forceFreshDownload) from: $apkUrl")
             _updateState.value = UpdateState.Downloading(0f, 0L, -1L)
 
+            val safeAgentName = com.eliteprime.app.domain.model.BrandConfig.currentAppName
+                .replace(Regex("[^A-Za-z0-9._-]"), "-")
+                .trim('-')
+                .ifBlank { "IPTV-App" }
             val request = Request.Builder()
                 .url(apkUrl)
                 .get()
                 .header("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
-                .header("User-Agent", "MeeM-TV-Updater/1.0")
+                .header("User-Agent", "$safeAgentName-Updater/1.0")
                 .build()
 
             otaDownloadClient.newCall(request).execute().use { response ->
@@ -413,7 +417,8 @@ class AppUpdateManager @Inject constructor(
                 context.startActivity(intent)
             }.onFailure { e ->
                 Log.e(TAG, "Failed opening install permission settings: ${e.message}", e)
-                emitFailure("Unable to open Install Unknown Apps settings automatically. Enable it for MeeM TV in Android Settings and tap Retry.")
+                val activeAppName = com.eliteprime.app.domain.model.BrandConfig.currentAppName
+                emitFailure("Unable to open Install Unknown Apps settings automatically. Enable it for $activeAppName in Android Settings and tap Retry.")
             }
         }
     }

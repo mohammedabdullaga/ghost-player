@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -120,7 +119,7 @@ fun BrandArtworkCard(
     val scale by animateFloatAsState(
         targetValue = when {
             isPressed -> 0.96f
-            isFocused -> if (isTv) 1.06f else 1.03f
+            isFocused -> if (isTv) 1.04f else 1.03f
             else -> 1.0f
         },
         animationSpec = spring(
@@ -130,18 +129,26 @@ fun BrandArtworkCard(
         label = "brandCardScale"
     )
 
-    val shape = RoundedCornerShape(16.dp)
-    val borderWidth = if (isFocused) 2.2.dp else 1.dp
+    val palette = com.eliteprime.app.ui.theme.LocalBrandPalette.current
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
+    val shape = brandStyle.cardShape
+    val borderWidth = if (isFocused) brandStyle.focusedBorderWidthDp else brandStyle.borderWidthDp
     val borderColor = when {
-        isFocused -> AppColors.Brand
-        isPressed -> AppColors.Brand.copy(alpha = 0.72f)
-        else -> AppColors.Outline
+        isFocused -> palette.primary
+        isPressed -> palette.primary.copy(alpha = 0.72f)
+        else -> palette.divider
     }
 
     Box(
         modifier = modifier
             .aspectRatio(16f / 9f)
             .zIndex(if (isFocused) 2f else 0f)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -149,18 +156,12 @@ fun BrandArtworkCard(
             .shadow(
                 elevation = if (isFocused) 16.dp else 6.dp,
                 shape = shape,
-                ambientColor = if (isFocused) AppColors.Brand else AppColors.Canvas,
-                spotColor = if (isFocused) AppColors.BrandStrong else AppColors.Canvas
+                ambientColor = if (isFocused) palette.primary else palette.background,
+                spotColor = if (isFocused) palette.primary else palette.background
             )
             .clip(shape)
-            .background(AppColors.CanvasElevated)
+            .background(palette.surface)
             .border(width = borderWidth, color = borderColor, shape = shape)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
     ) {
         val drawableRes = brand.drawableRes
         if (drawableRes != null) {

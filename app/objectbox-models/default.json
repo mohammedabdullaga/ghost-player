@@ -1010,10 +1010,241 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "14:7456711166783309990",
+      "lastPropertyId": "5:5070414628830023369",
+      "name": "SportsRadarCacheEntity",
+      "properties": [
+        {
+          "id": "1:1667512845786315815",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:1038779959826998930",
+          "name": "dateRangeKey",
+          "indexId": "26:2628900977538581901",
+          "type": 9,
+          "flags": 2048
+        },
+        {
+          "id": "3:834690208932390309",
+          "name": "payloadJson",
+          "type": 9
+        },
+        {
+          "id": "4:2712578224028840759",
+          "name": "provider",
+          "type": 9
+        },
+        {
+          "id": "5:5070414628830023369",
+          "name": "updatedAtMs",
+          "type": 6
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "15:7389652594471229542",
+      "lastPropertyId": "8:6183627234150872212",
+      "name": "TasteProfileEntity",
+      "properties": [
+        {
+          "id": "1:1761277415804268302",
+          "name": "id",
+          "type": 6,
+          "flags": 129
+        },
+        {
+          "id": "2:5048893724186992017",
+          "name": "onboardingCompleted",
+          "type": 1
+        },
+        {
+          "id": "3:1575721760219062607",
+          "name": "onboardingSkipped",
+          "type": 1
+        },
+        {
+          "id": "4:4482209395537493502",
+          "name": "selectedGenresCsv",
+          "type": 9
+        },
+        {
+          "id": "5:1876986210949157157",
+          "name": "selectedBrandsCsv",
+          "type": 9
+        },
+        {
+          "id": "6:2772702501573975983",
+          "name": "selectedSeedTitlesJson",
+          "type": 9
+        },
+        {
+          "id": "7:2698984407718360451",
+          "name": "prewarmCompletedAtMs",
+          "type": 6
+        },
+        {
+          "id": "8:6183627234150872212",
+          "name": "updatedAtMs",
+          "type": 6
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "16:3368940665874488893",
+      "lastPropertyId": "11:4975258976366164137",
+      "name": "TasteSignalEntity",
+      "properties": [
+        {
+          "id": "1:2359134261497966608",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:941400263419955047",
+          "name": "contentKey",
+          "indexId": "27:6643371960244106547",
+          "type": 9,
+          "flags": 2048
+        },
+        {
+          "id": "3:6581949450235941152",
+          "name": "contentType",
+          "type": 9
+        },
+        {
+          "id": "4:7296253371549214637",
+          "name": "title",
+          "type": 9
+        },
+        {
+          "id": "5:4181957333793055999",
+          "name": "categoryName",
+          "type": 9
+        },
+        {
+          "id": "6:688761398080409804",
+          "name": "genresCsv",
+          "type": 9
+        },
+        {
+          "id": "7:6724842094274658652",
+          "name": "brandKey",
+          "type": 9
+        },
+        {
+          "id": "8:3314996737790105437",
+          "name": "signalType",
+          "indexId": "28:3261701763319819868",
+          "type": 9,
+          "flags": 2048
+        },
+        {
+          "id": "9:6558173095689689384",
+          "name": "weight",
+          "type": 8
+        },
+        {
+          "id": "10:2843450446396583156",
+          "name": "watchDurationMs",
+          "type": 6
+        },
+        {
+          "id": "11:4975258976366164137",
+          "name": "createdAtMs",
+          "type": 6
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "17:8576274212860443822",
+      "lastPropertyId": "13:2640303513368953599",
+      "name": "TmdbPrewarmItemEntity",
+      "properties": [
+        {
+          "id": "1:1189595277065769072",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:6021266415665254122",
+          "name": "tmdbId",
+          "indexId": "29:8609443934622387554",
+          "type": 5,
+          "flags": 8
+        },
+        {
+          "id": "3:6687538717933020886",
+          "name": "mediaType",
+          "type": 9
+        },
+        {
+          "id": "4:7939129861641751962",
+          "name": "sourceType",
+          "type": 9
+        },
+        {
+          "id": "5:8605193475789412488",
+          "name": "normalizedTitle",
+          "indexId": "30:3528668315970432505",
+          "type": 9,
+          "flags": 2048
+        },
+        {
+          "id": "6:3338794605393521039",
+          "name": "title",
+          "type": 9
+        },
+        {
+          "id": "7:5643989298722040671",
+          "name": "originalTitle",
+          "type": 9
+        },
+        {
+          "id": "8:4583878776908203512",
+          "name": "posterPath",
+          "type": 9
+        },
+        {
+          "id": "9:362854057839834555",
+          "name": "backdropPath",
+          "type": 9
+        },
+        {
+          "id": "10:2431902562278896405",
+          "name": "genreIdsCsv",
+          "type": 9
+        },
+        {
+          "id": "11:1716144885204189117",
+          "name": "voteAverage",
+          "type": 8
+        },
+        {
+          "id": "12:6178253351974126951",
+          "name": "relevanceScore",
+          "type": 8
+        },
+        {
+          "id": "13:2640303513368953599",
+          "name": "cachedAtMs",
+          "type": 6
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "13:3274072605128296060",
-  "lastIndexId": "25:8084169191951253757",
+  "lastEntityId": "17:8576274212860443822",
+  "lastIndexId": "30:3528668315970432505",
   "lastRelationId": "1:476970813737427691",
   "lastSequenceId": "0:0",
   "modelVersion": 5,

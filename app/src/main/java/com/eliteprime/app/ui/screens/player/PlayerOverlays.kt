@@ -24,9 +24,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eliteprime.app.R
@@ -75,7 +77,7 @@ fun DiagnosticsOverlay(
             HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 2.dp))
 
             DiagnosticRow(stringResource(R.string.diag_resolution), "${stats.width}x${stats.height}")
-            DiagnosticRow("Color / HDR", stats.colorTransfer)
+            DiagnosticRow(stringResource(R.string.diag_color_hdr), stats.colorTransfer)
             DiagnosticRow(stringResource(R.string.diag_video_codec), stats.videoCodec)
             DiagnosticRow(stringResource(R.string.diag_audio_codec), stats.audioCodec)
             DiagnosticRow(stringResource(R.string.diag_bitrate), "${stats.videoBitrate / 1000} kbps")
@@ -151,6 +153,8 @@ fun SkipSegmentActionButton(
         is ActiveSkipOverlay.SkipCredits -> Icons.Rounded.FastForward
     }
     val showCancelButton = countdownSec != null && onDismiss != null
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val towardCancelKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
 
     val containerColor = if (isFocused) Color.White else Color(0xD9121418)
     val contentColor = if (isFocused) Color.Black else Color.White
@@ -175,15 +179,19 @@ fun SkipSegmentActionButton(
                     if (event.type == KeyEventType.KeyDown) {
                         when (event.key) {
                             Key.DirectionLeft -> {
-                                onDpadLeft()
-                                true
+                                if (showCancelButton && event.key == towardCancelKey) {
+                                    false
+                                } else {
+                                    onDpadLeft()
+                                    true
+                                }
                             }
                             Key.DirectionRight -> {
-                                if (!showCancelButton) {
+                                if (showCancelButton && event.key == towardCancelKey) {
+                                    false
+                                } else {
                                     onDpadRight()
                                     true
-                                } else {
-                                    false
                                 }
                             }
                             Key.DirectionUp, Key.DirectionDown -> {

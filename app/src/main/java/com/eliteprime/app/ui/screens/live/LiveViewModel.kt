@@ -7,7 +7,6 @@ import android.app.Application
 import android.util.Log
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.*
-import com.eliteprime.app.data.remote.XtreamUrlFactory
 import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.XtreamRepository
@@ -15,6 +14,7 @@ import com.eliteprime.app.domain.model.StreamInfo
 import com.eliteprime.app.domain.model.StreamType
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.ui.navigation.LastDestinationStore
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
@@ -51,9 +51,12 @@ class LiveViewModel @Inject constructor(
     private val xtreamRepository: XtreamRepository,
     val preferenceRepository: PreferenceRepository,
     val liveAudioInjectorManager: LiveAudioInjectorManager,
+    private val lastDestinationStore: LastDestinationStore,
     private val application: Application,
     private val savedHandle: SavedStateHandle
 ) : ViewModel() {
+
+    fun consumeSuppressAutoPreview(): Boolean = lastDestinationStore.consumeSuppressAutoPreview()
 
     companion object {
         const val CAT_ID_FAVORITES = -1L
@@ -655,17 +658,20 @@ class LiveViewModel @Inject constructor(
 
         viewModelScope.launch {
             xtreamRepository.fetchEpgForChannel(channel)
-            val account = xtreamRepository.getAccount()
-            if (account != null) {
-                val url = XtreamUrlFactory.buildPlaybackUrl(
-                    serverUrl = account.serverUrl,
-                    username = account.username,
-                    password = account.password,
-                    kind = "live",
-                    streamId = channel.id
+            val plan = xtreamRepository.buildLivePlaybackPlan(channel.id)
+            if (plan != null) {
+                liveAudioInjectorManager.initSources(plan.primaryUrl)
+                playerEngine.prepare(
+                    StreamInfo(
+                        streamId = channel.id,
+                        name = channel.name,
+                        url = plan.primaryUrl,
+                        streamType = plan.streamType,
+                        isLive = true,
+                        fallbackUrls = plan.fallbackUrls,
+                        liveFormatMode = plan.formatMode
+                    )
                 )
-                liveAudioInjectorManager.initSources(url)
-                playerEngine.prepare(StreamInfo(channel.id, channel.name, url, StreamType.MPEG_TS, isLive = true))
                 playerEngine.play()
             }
         }

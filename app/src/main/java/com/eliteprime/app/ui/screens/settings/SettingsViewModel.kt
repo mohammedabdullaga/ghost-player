@@ -7,9 +7,12 @@ import androidx.lifecycle.viewModelScope
 import coil3.SingletonImageLoader
 import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.R
+import com.eliteprime.app.data.config.CloudflareConfigRepository
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.config.ControlPlaneRepository
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.personalization.TastePersonalizationRepository
+import com.eliteprime.app.data.personalization.TasteProfileState
 import com.eliteprime.app.data.repository.CategoryContentType
 import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.update.AppUpdateManager
@@ -18,8 +21,11 @@ import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.UserCloudSyncRepository
 import com.eliteprime.app.data.repository.UserCloudSyncState
 import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.domain.model.BrandConfig
 import com.eliteprime.app.domain.model.ControlPlaneConfig
 import com.eliteprime.app.domain.model.DownloadStorageConfig
+import com.eliteprime.app.domain.model.HomeShelfId
+import com.eliteprime.app.domain.model.HomeShelfItemConfig
 import com.eliteprime.app.domain.model.ProxyTestResult
 import com.eliteprime.app.domain.model.Socks5ProxyConfig
 import com.eliteprime.app.domain.repository.DownloadManager
@@ -67,6 +73,9 @@ data class SettingsUiState(
     val liveBufferSize: Int = 0,
     val decoderMode: String = "AUTO",
     val playerEngineMode: String = "EXO",
+    val liveStreamFormatMode: String = "AUTO",
+    val panelDefaultLiveStreamFormat: com.eliteprime.app.domain.model.LiveStreamFormatMode =
+        com.eliteprime.app.domain.model.LiveStreamFormatMode.HLS,
     val lastUpdateCheckTimestamp: Long = 0,
     val isCheckingForUpdates: Boolean = false,
     val latestVersion: String? = null,
@@ -80,7 +89,9 @@ class SettingsViewModel @Inject constructor(
     private val preferenceRepository: PreferenceRepository,
     private val configRepository: ConfigRepository,
     private val controlPlaneRepository: ControlPlaneRepository,
+    private val cloudflareConfigRepository: CloudflareConfigRepository,
     private val userCloudSyncRepository: UserCloudSyncRepository,
+    private val tastePersonalizationRepository: TastePersonalizationRepository,
     val appUpdateManager: AppUpdateManager,
     private val downloadManager: DownloadManager,
     private val speedTestRunner: InternetSpeedTestRunner,
@@ -108,9 +119,40 @@ class SettingsViewModel @Inject constructor(
 
     // SOCKS5 Proxy & Control Plane live test state
     val controlPlaneConfig: StateFlow<ControlPlaneConfig> = controlPlaneRepository.config
+    val brandConfig: StateFlow<BrandConfig> = cloudflareConfigRepository.brandConfig
+    val userThemePreset: StateFlow<String?> = preferenceRepository.userThemePreset
+    val tasteProfileState: StateFlow<TasteProfileState> = tastePersonalizationRepository.profileState
     val proxyConfig: StateFlow<Socks5ProxyConfig> = controlPlaneRepository.proxyConfig
+
+    fun prepareOnboardingRerun(onReady: () -> Unit) {
+        viewModelScope.launch {
+            tastePersonalizationRepository.resetOnboardingForRerun()
+            onReady()
+        }
+    }
     val proxyAuthWarning: StateFlow<String?> = controlPlaneRepository.proxyAuthWarning
     val cloudSyncState: StateFlow<UserCloudSyncState> = userCloudSyncRepository.syncState
+    val homeShelves: StateFlow<List<HomeShelfItemConfig>> = preferenceRepository.homeShelves
+
+    fun setUserThemePreset(preset: String?) {
+        preferenceRepository.setUserThemePreset(preset)
+    }
+
+    fun toggleHomeShelf(id: HomeShelfId) {
+        preferenceRepository.toggleHomeShelf(id)
+    }
+
+    fun moveHomeShelfUp(id: HomeShelfId) {
+        preferenceRepository.moveHomeShelfUp(id)
+    }
+
+    fun moveHomeShelfDown(id: HomeShelfId) {
+        preferenceRepository.moveHomeShelfDown(id)
+    }
+
+    fun resetHomeShelvesToDefault() {
+        preferenceRepository.resetHomeShelvesToDefault()
+    }
 
     fun triggerCloudUserSyncNow() {
         viewModelScope.launch {
@@ -176,7 +218,9 @@ class SettingsViewModel @Inject constructor(
         _lastUpdateCheckTimestamp,
         preferenceRepository.hideNonArContent,
         preferenceRepository.autoSkipIntroAndNext,
-        preferenceRepository.autoAssignArabicSubtitle
+        preferenceRepository.autoAssignArabicSubtitle,
+        preferenceRepository.liveStreamFormatMode,
+        configRepository.defaultLiveStreamFormat
     ) { params ->
         SettingsUiState(
             account = params[0] as? XtreamAccount,
@@ -205,7 +249,9 @@ class SettingsViewModel @Inject constructor(
             lastUpdateCheckTimestamp = params[23] as Long,
             hideNonArContent = params[24] as Boolean,
             autoSkipIntroAndNext = params[25] as Boolean,
-            autoAssignArabicSubtitle = params[26] as Boolean
+            autoAssignArabicSubtitle = params[26] as Boolean,
+            liveStreamFormatMode = params[27] as String,
+            panelDefaultLiveStreamFormat = params[28] as com.eliteprime.app.domain.model.LiveStreamFormatMode
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -235,6 +281,8 @@ class SettingsViewModel @Inject constructor(
             try {
                 val updated = controlPlaneRepository.refresh(force = true)
                 configRepository.syncControlPlaneUpdate(updated)
+                val updatedBrand = cloudflareConfigRepository.refresh(forceRefresh = true)
+                configRepository.syncBrandConfigUpdate(updatedBrand)
             } finally {
                 _isRefreshingPanel.value = false
             }
@@ -263,6 +311,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _isSyncing.value = true
             try {
+                val updatedBrand = cloudflareConfigRepository.refresh(forceRefresh = true)
+                configRepository.syncBrandConfigUpdate(updatedBrand)
                 xtreamRepository.syncCategories()
                 xtreamRepository.syncAllStreams(
                     onLiveProgress = {},
@@ -317,6 +367,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setPlayerEngineMode(mode: String) {
         preferenceRepository.setPlayerEngineMode(mode)
+    }
+
+    fun setLiveStreamFormatMode(mode: String) {
+        preferenceRepository.setLiveStreamFormatMode(mode)
     }
 
     fun checkForUpdates() {

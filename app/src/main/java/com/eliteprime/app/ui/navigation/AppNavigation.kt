@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.eliteprime.app.util.isTelevisionDevice
@@ -77,11 +79,14 @@ import io.objectbox.BoxStore
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Episode_
 import com.eliteprime.app.data.local.entity.PlaybackHistory
+import com.eliteprime.app.data.personalization.TastePersonalizationRepository
+import com.eliteprime.app.ui.screens.onboarding.TasteOnboardingScreen
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface AppNavigationEntryPoint {
     fun boxStore(): BoxStore
+    fun tastePersonalizationRepository(): TastePersonalizationRepository
 }
 
 @Composable
@@ -90,11 +95,45 @@ fun AppNavigation(
     playerEngine: PlayerEngine,
     globalPlayerState: GlobalPlayerState,
     preferenceRepository: PreferenceRepository,
+    lastDestinationStore: LastDestinationStore,
     modifier: Modifier = Modifier,
     startDestination: String = "login"
 ) {
+    val appContext = LocalContext.current.applicationContext
     val isTv = LocalContext.current.isTelevisionDevice()
     val defaultLanding = "home"
+    val tasteRepo = rememberSaveable(Unit) { true }.let {
+        runCatching {
+            EntryPointAccessors.fromApplication(appContext, AppNavigationEntryPoint::class.java)
+                .tastePersonalizationRepository()
+        }.getOrNull()
+    }
+    val needsFirstLaunchOnboarding = rememberSaveable(startDestination) {
+        startDestination == defaultLanding && tasteRepo != null && !tasteRepo.isOnboardingResolved()
+    }
+
+    val initialRestoreRoute = rememberSaveable(startDestination, needsFirstLaunchOnboarding) {
+        if (startDestination == defaultLanding && !needsFirstLaunchOnboarding) {
+            lastDestinationStore.resolveRestoreRoute(isTv = isTv).orEmpty()
+        } else {
+            ""
+        }
+    }.ifBlank { null }
+    val isBootstrappingState = rememberSaveable(startDestination, needsFirstLaunchOnboarding) {
+        mutableStateOf(initialRestoreRoute != null)
+    }
+    val effectiveStartDestination = when {
+        needsFirstLaunchOnboarding -> "onboarding"
+        initialRestoreRoute != null -> LastDestinationStore.BOOTSTRAP_ROUTE
+        else -> startDestination
+    }
+
+    RememberLastDestinationEffect(
+        navController = navController,
+        lastDestinationStore = lastDestinationStore,
+        isTv = isTv,
+        isBootstrapping = isBootstrappingState.value
+    )
 
     val stopPlayerAndNavigate = { route: String ->
         FirebaseCrashlytics.getInstance().log("Nav: StopPlayer -> $route")
@@ -164,7 +203,12 @@ fun AppNavigation(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val isPlayerRoute = currentRoute?.startsWith("player/") == true
-    val showMobileShell = isPortrait && currentRoute != null && currentRoute != "login" && !isPlayerRoute
+    val showMobileShell = isPortrait &&
+        currentRoute != null &&
+        currentRoute != "login" &&
+        currentRoute != "onboarding" &&
+        currentRoute != LastDestinationStore.BOOTSTRAP_ROUTE &&
+        !isPlayerRoute
 
     // The video is drawn by GlobalPlayerHost which sits BEHIND this navigation layer (see MainShell).
     // The Scaffold must be transparent whenever the global player is visible, otherwise its
@@ -173,12 +217,35 @@ fun AppNavigation(
     val isGlobalPlayerVisible = isPlayerRoute || globalPlayerMode != PlayerViewMode.HIDDEN
 
     val navGraphBuilder: NavGraphBuilder.() -> Unit = {
+        composable(LastDestinationStore.BOOTSTRAP_ROUTE) {
+            LaunchBootstrapScreen(
+                navController = navController,
+                lastDestinationStore = lastDestinationStore,
+                targetRoute = initialRestoreRoute,
+                isBootstrappingState = isBootstrappingState
+            )
+        }
         composable("login") {
             LoginScreen(viewModel = hiltViewModel<LoginViewModel>(), onLoginSuccess = {
-                navController.navigate(defaultLanding) {
+                val targetRoute = if (tasteRepo != null && !tasteRepo.isOnboardingResolved()) {
+                    "onboarding"
+                } else {
+                    defaultLanding
+                }
+                navController.navigate(targetRoute) {
                     popUpTo("login") { inclusive = true }
                 }
             })
+        }
+        composable("onboarding") {
+            TasteOnboardingScreen(
+                onFinished = {
+                    navController.navigate(defaultLanding) {
+                        popUpTo("onboarding") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            )
         }
         composable("home") {
             HomeScreen(
@@ -196,6 +263,10 @@ fun AppNavigation(
                 onNavigateToContinueWatching = { navController.navigate("my_area?tab=continue_watching") },
                 onMovieClick = { movie -> navController.navigate("movie_details/${movie.id}") },
                 onSeriesClick = { series -> navController.navigate("series_details/${series.id}") },
+                onChannelClick = { channel ->
+                    val safeTitle = channel.name.ifBlank { "Live" }
+                    navController.navigate("player/${channel.id}/live/${Uri.encode(safeTitle)}")
+                },
                 onCategoryClick = { catId, catName, type ->
                     navController.navigate("vod_category_detail/$type/$catId/${Uri.encode(catName)}")
                 },
@@ -210,6 +281,12 @@ fun AppNavigation(
                 },
                 onBrandClick = { brandKey ->
                     navController.navigate("brand_catalog/${Uri.encode(brandKey)}")
+                },
+                onDynamicBrandCardClick = { card ->
+                    navController.navigate("dynamic_brand_card/${card.id}")
+                },
+                onNavigateToRegionalHub = { hubKey ->
+                    navController.navigate("curated_hub/${Uri.encode(hubKey)}")
                 }
             )
         }
@@ -225,6 +302,40 @@ fun AppNavigation(
                     val fromParam = if (fromPortrait) "brand_portrait" else "brand"
                     navController.navigate("player/$streamId/live/${Uri.encode(safeTitle)}?from=$fromParam")
                 }
+            )
+        }
+        composable(
+            route = "dynamic_brand_card/{cardId}",
+            arguments = listOf(navArgument("cardId") { type = NavType.LongType })
+        ) { entry ->
+            val cardId = entry.arguments?.getLong("cardId") ?: 0L
+            com.eliteprime.app.ui.screens.brands.DynamicBrandCardScreen(
+                cardId = cardId,
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
+                onLiveClick = { streamId, title ->
+                    val safeTitle = title.ifBlank { "Live" }
+                    navController.navigate("player/$streamId/live/${Uri.encode(safeTitle)}")
+                },
+                onMovieClick = { movieId -> navController.navigate("movie_details/$movieId") },
+                onSeriesClick = { seriesId -> navController.navigate("series_details/$seriesId") }
+            )
+        }
+        composable(
+            route = "curated_hub/{hubKey}",
+            arguments = listOf(navArgument("hubKey") { type = NavType.StringType })
+        ) { entry ->
+            val hubKey = entry.arguments?.getString("hubKey").orEmpty()
+            com.eliteprime.app.ui.screens.brands.DynamicBrandCardScreen(
+                hubKey = hubKey,
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
+                onLiveClick = { streamId, title ->
+                    val safeTitle = title.ifBlank { "Live" }
+                    navController.navigate("player/$streamId/live/${Uri.encode(safeTitle)}")
+                },
+                onMovieClick = { movieId -> navController.navigate("movie_details/$movieId") },
+                onSeriesClick = { seriesId -> navController.navigate("series_details/$seriesId") }
             )
         }
         composable("trending") {
@@ -249,6 +360,9 @@ fun AppNavigation(
                     val title = channel.name.ifBlank { "Live" }
                     val fromParam = if (fromPortrait) "live_portrait" else "live_preview"
                     navController.navigate("player/${channel.id}/live/${Uri.encode(title)}?from=$fromParam")
+                },
+                onDynamicBrandCardClick = { card ->
+                    navController.navigate("dynamic_brand_card/${card.id}")
                 }
             )
         }
@@ -316,6 +430,9 @@ fun AppNavigation(
                 onVodBrandClick = { brandId ->
                     navController.navigate("brand_movies/${Uri.encode(brandId)}")
                 },
+                onDynamicBrandCardClick = { card ->
+                    navController.navigate("dynamic_brand_card/${card.id}")
+                },
                 onResumeHistoryItem = onResumeHistoryItem
             )
         }
@@ -354,6 +471,9 @@ fun AppNavigation(
                 },
                 onSeriesBrandClick = { brandId ->
                     navController.navigate("brand_series/${Uri.encode(brandId)}")
+                },
+                onDynamicBrandCardClick = { card ->
+                    navController.navigate("dynamic_brand_card/${card.id}")
                 },
                 onResumeHistoryItem = onResumeHistoryItem
             )
@@ -596,9 +716,13 @@ fun AppNavigation(
             SettingsScreen(
                 onBack = navigateToHome,
                 onLogout = {
+                    lastDestinationStore.clear()
                     navController.navigate("login") {
                         popUpTo(0) { inclusive = true }
                     }
+                },
+                onNavigateToOnboarding = {
+                    stopPlayerAndNavigate("onboarding")
                 }
             )
         }
@@ -646,6 +770,8 @@ fun AppNavigation(
         }
     }
 
+    val isHomeRoute = currentRoute == "home" || currentRoute == defaultLanding
+    val isVelvetRose = com.eliteprime.app.ui.theme.LocalBrandPalette.current.isVelvetRose
     val hideTopBar = currentRoute == "live" || 
         currentRoute == "radar" ||
         currentRoute == "catchup" ||
@@ -662,11 +788,11 @@ fun AppNavigation(
         currentRoute?.startsWith("series_category_detail") == true ||
         currentRoute?.startsWith("brand_catalog") == true ||
         currentRoute?.startsWith("brand_movies") == true ||
-        currentRoute?.startsWith("brand_series") == true
-    val isHomeRoute = currentRoute == "home" || currentRoute == defaultLanding
+        currentRoute?.startsWith("brand_series") == true ||
+        (isVelvetRose && isHomeRoute)
 
     Scaffold(
-        containerColor = if (isGlobalPlayerVisible) Color.Transparent else Color(0xFF0B0E14),
+        containerColor = if (isGlobalPlayerVisible) Color.Transparent else com.eliteprime.app.ui.theme.AppColors.Canvas,
         topBar = {
             if (showMobileShell && !hideTopBar) {
                 MeemCleanMobileTopBar(
@@ -688,7 +814,7 @@ fun AppNavigation(
                     onTabSelected = { route ->
                         if (currentRoute != route) {
                             navController.navigate(route) {
-                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                popUpTo(defaultLanding) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
@@ -707,7 +833,7 @@ fun AppNavigation(
             }
         }
     ) { innerPadding ->
-        val canSwipeBack = isPortrait && !isHomeRoute && currentRoute != "login" && currentRoute != "hub" && currentRoute != null
+        val canSwipeBack = isPortrait && !isHomeRoute && currentRoute != "login" && currentRoute != "hub" && currentRoute != LastDestinationStore.BOOTSTRAP_ROUTE && currentRoute != null
 
         Box(
             modifier = Modifier
@@ -727,7 +853,7 @@ fun AppNavigation(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = startDestination,
+                startDestination = effectiveStartDestination,
                 modifier = modifier.fillMaxSize(),
                 builder = navGraphBuilder
             )

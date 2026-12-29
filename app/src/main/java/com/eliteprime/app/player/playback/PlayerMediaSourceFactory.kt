@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.mkv.MatroskaExtractor
+import com.eliteprime.app.domain.model.LiveStreamFormatMode
 import com.eliteprime.app.domain.model.StreamInfo
 import com.eliteprime.app.domain.model.StreamType
 
@@ -42,14 +43,17 @@ class PlayerMediaSourceFactory(
         resolvedStreamType: ResolvedStreamType,
         retryPolicy: LoadErrorHandlingPolicy
     ): MediaSource {
-        val mediaItem = MediaItem.Builder()
+        val mediaItemBuilder = MediaItem.Builder()
             .setUri(Uri.parse(streamInfo.url))
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(streamInfo.name)
                     .build()
             )
-            .build()
+        if (resolvedStreamType == ResolvedStreamType.HLS) {
+            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        val mediaItem = mediaItemBuilder.build()
 
         // Extractor configuration for IPTV broadcast and VOD (MKV/MP4/TS)
         val extractorsFactory = if (resolvedStreamType == ResolvedStreamType.MPEG_TS_LIVE) {
@@ -76,7 +80,7 @@ class PlayerMediaSourceFactory(
 
         return when (resolvedStreamType) {
             ResolvedStreamType.HLS -> HlsMediaSource.Factory(dataSourceFactory)
-                .setAllowChunklessPreparation(true)
+                .setAllowChunklessPreparation(streamInfo.liveFormatMode != LiveStreamFormatMode.M3U8)
                 .setLoadErrorHandlingPolicy(retryPolicy)
                 .createMediaSource(mediaItem)
 
@@ -95,6 +99,7 @@ class PlayerMediaSourceFactory(
                 dataSourceFactory,
                 extractorsFactory
             )
+                .setContinueLoadingCheckIntervalBytes(256 * 1024)
                 .setLoadErrorHandlingPolicy(retryPolicy)
                 .createMediaSource(mediaItem)
         }

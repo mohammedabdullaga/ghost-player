@@ -36,13 +36,16 @@ import com.eliteprime.app.R
 import com.eliteprime.app.ui.components.MatchAudioSyncControllerDialog
 import com.eliteprime.app.ui.components.SilentCommentarySyncSurface
 import com.eliteprime.app.ui.components.TimeshiftWelcomeStudioDialog
+import com.eliteprime.app.ui.theme.LocalBrandConfig
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eliteprime.app.MainActivity
+import androidx.compose.ui.text.style.TextAlign
 import com.eliteprime.app.player.PlayerEngine
+import com.eliteprime.app.player.PlayerError
 import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
@@ -84,6 +87,7 @@ fun PlayerScreen(
     val preventStandby by viewModel.preventStandby.collectAsStateWithLifecycle()
     val channelLogoUrl by viewModel.channelLogoUrl.collectAsStateWithLifecycle()
     val retryStatus by viewModel.retryStatus.collectAsStateWithLifecycle()
+    val playerError by playerEngine.error.collectAsStateWithLifecycle(initialValue = null)
 
     var showAudioSyncDialog by remember { mutableStateOf(false) }
     var showTimeshiftWelcomeStudio by remember { mutableStateOf(false) }
@@ -120,9 +124,12 @@ fun PlayerScreen(
         }
         onDispose { restoreOrientation() }
     }
+    var isExiting by remember { mutableStateOf(false) }
+
     // Restore orientation and hand back preview ownership as soon as the user leaves
     // so the previous screen doesn't briefly lay out in landscape or wait for disposal.
     val exitPlayer: () -> Unit = {
+        isExiting = true
         restoreOrientation()
         viewModel.onPlayerScreenDisposed()
         onBack()
@@ -140,17 +147,41 @@ fun PlayerScreen(
 
     val audioTracks by playerEngine.availableAudioTracks.collectAsStateWithLifecycle()
     val subtitleTracks by playerEngine.availableSubtitleTracks.collectAsStateWithLifecycle()
+    val tmdbLogoUrl by viewModel.tmdbLogoUrl.collectAsStateWithLifecycle()
+    val episodeSubtitle by viewModel.episodeSubtitle.collectAsStateWithLifecycle()
 
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    val brandConfig = LocalBrandConfig.current
+    val studioConfig = brandConfig.commentaryStudio
+    val isLiveStudioAvailable = viewModel.type == "live" && studioConfig.isAvailableInApp()
+    val studioButtonLabel = studioConfig.resolvedButtonLabel(stringResource(R.string.player_audio_sync))
+    val openLiveCommentaryStudio: () -> Unit = {
+        if (isLiveStudioAvailable) {
+            if (studioConfig.showWelcomeDialog) {
+                showTimeshiftWelcomeStudio = true
+            } else {
+                showAudioSyncDialog = true
+            }
+        }
+    }
+    LaunchedEffect(isLiveStudioAvailable) {
+        if (viewModel.type == "live" && !isLiveStudioAvailable) {
+            showTimeshiftWelcomeStudio = false
+            showAudioSyncDialog = false
+        }
+    }
+
     val showForeignCommentaryBanner by viewModel.showForeignCommentaryBanner.collectAsStateWithLifecycle()
     val isAutoNextOverlayVisible = viewModel.type == "series" && autoNextCountdownSec != null && nextEpisode != null && !resumePrompt.show
     val isSkipActionOverlayVisible = activeSkipOverlay != null && !isAutoNextOverlayVisible && !resumePrompt.show
     val isAnyDialogOpen = showAudioDialog || showSubtitleDialog || showTimeshiftWelcomeStudio || showAudioSyncDialog
-    val isForeignCommentaryBannerVisible = showForeignCommentaryBanner && viewModel.type == "live" && !isAnyDialogOpen
+    val isForeignCommentaryBannerVisible = showForeignCommentaryBanner && isLiveStudioAvailable && studioConfig.autoPromptForeignChannels && !isAnyDialogOpen
+    val isPlaybackError = playbackState == PlaybackState.ERROR
     val autoNextPlayFocusRequester = remember { FocusRequester() }
     val skipActionFocusRequester = remember { FocusRequester() }
     val foreignBannerEnableFocusRequester = remember { FocusRequester() }
+    val retryFocusRequester = remember { FocusRequester() }
 
     // Auto-dismiss foreign commentary sync banner after 5 seconds if the user does not interact with it
     LaunchedEffect(isForeignCommentaryBannerVisible) {
@@ -166,20 +197,24 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-focus logic for TV (only when no dialog or overlay is open)
+    // Auto-focus logic for TV (only when no dialog or overlay is open and not exiting)
     LaunchedEffect(
+        isExiting,
         showControls,
         resumePrompt.show,
         isAnyDialogOpen,
+        isPlaybackError,
         isAutoNextOverlayVisible,
         isSkipActionOverlayVisible,
         isForeignCommentaryBannerVisible,
         activeSkipOverlay?.segmentId
     ) {
-        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen) {
+        if (!isExiting && isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen) {
             delay(100) // Ensure UI has settled
+            if (isExiting) return@LaunchedEffect
             try {
                 when {
+                    isPlaybackError -> retryFocusRequester.requestFocus()
                     isAutoNextOverlayVisible -> autoNextPlayFocusRequester.requestFocus()
                     isSkipActionOverlayVisible -> skipActionFocusRequester.requestFocus()
                     isForeignCommentaryBannerVisible -> foreignBannerEnableFocusRequester.requestFocus()
@@ -327,7 +362,7 @@ fun PlayerScreen(
 
         // 1. Background Key Trap (TV only, when UI and dialogs are hidden)
         // D-pad Left/Right: seek, Center: show controls, Up/Down/CH+/CH-: channel switch for live
-        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen && !isAutoNextOverlayVisible && !isSkipActionOverlayVisible && !isForeignCommentaryBannerVisible) {
+        if (isTv && !showControls && !resumePrompt.show && !isAnyDialogOpen && !isPlaybackError && !isAutoNextOverlayVisible && !isSkipActionOverlayVisible && !isForeignCommentaryBannerVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -392,7 +427,9 @@ fun PlayerScreen(
                 onOpenSubtitleTracks = { showSubtitleDialog = true },
                 onOpenAudioTracks = { showAudioDialog = true },
                 onOpenAudioSync = {
-                    if (viewModel.type != "live") {
+                    if (viewModel.type == "live") {
+                        openLiveCommentaryStudio()
+                    } else {
                         showAudioSyncDialog = true
                     }
                 },
@@ -411,7 +448,11 @@ fun PlayerScreen(
                 onNextEpisode = { viewModel.playNextEpisode() },
                 onPreviousEpisode = { viewModel.playPreviousEpisode() },
                 channelLogoUrl = channelLogoUrl,
+                tmdbLogoUrl = tmdbLogoUrl,
+                subtitle = episodeSubtitle,
                 videoFormat = videoFormat,
+                showLiveCommentaryStudio = isLiveStudioAvailable,
+                commentaryStudioLabel = studioButtonLabel,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -480,33 +521,60 @@ fun PlayerScreen(
             }
 
             if (playbackState == PlaybackState.ERROR) {
+                val isProviderLimit = playerError is PlayerError.ProviderLimitError
                 Surface(
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .widthIn(max = 420.dp)
+                        .padding(horizontal = 24.dp),
                     color = Color(0xE614161B),
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                    border = BorderStroke(
+                        1.dp,
+                        if (isProviderLimit) Color(0x66FFB300) else Color.White.copy(alpha = 0.18f)
+                    )
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = "Error",
-                            tint = Color.White.copy(alpha = 0.9f),
+                            tint = if (isProviderLimit) Color(0xFFFFB300) else Color.White.copy(alpha = 0.9f),
                             modifier = Modifier.size(40.dp)
                         )
                         Text(
-                            text = stringResource(R.string.player_error_title),
+                            text = stringResource(
+                                if (isProviderLimit) R.string.player_error_provider_limit_title
+                                else R.string.player_error_title
+                            ),
                             color = Color.White,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
                         )
+                        if (isProviderLimit) {
+                            Text(
+                                text = stringResource(R.string.player_error_provider_limit_message),
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        var isRetryFocused by remember { mutableStateOf(false) }
                         Button(
                             onClick = { viewModel.retry() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                            shape = RoundedCornerShape(8.dp)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isRetryFocused) Color(0xFF00E5FF) else Color.White,
+                                contentColor = Color.Black
+                            ),
+                            border = if (isRetryFocused) BorderStroke(2.dp, Color.White) else null,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .focusRequester(retryFocusRequester)
+                                .onFocusChanged { isRetryFocused = it.isFocused }
                         ) {
                             Text(text = stringResource(R.string.player_retry), fontWeight = FontWeight.Bold)
                         }
@@ -581,9 +649,9 @@ fun PlayerScreen(
                 }
             }
 
-            // Time-Shift Studio commentary sync prompt disabled
+            // Panel-controlled foreign sports channel Arabic commentary prompt banner
             AnimatedVisibility(
-                visible = false,
+                visible = isForeignCommentaryBannerVisible,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
                 modifier = Modifier
@@ -632,7 +700,7 @@ fun PlayerScreen(
                                 .onFocusChanged { isEnableFocused = it.isFocused }
                                 .clickable {
                                     viewModel.dismissForeignCommentaryBanner()
-                                    showAudioSyncDialog = true
+                                    openLiveCommentaryStudio()
                                 }
                         ) {
                             Box(
@@ -690,6 +758,40 @@ fun PlayerScreen(
                 if (showAudioSyncDialog) {
                     viewModel.keepControlsOpen()
                 }
+            }
+
+            if (viewModel.type == "live" && showTimeshiftWelcomeStudio) {
+                TimeshiftWelcomeStudioDialog(
+                    onReady = {
+                        showTimeshiftWelcomeStudio = false
+                        showAudioSyncDialog = true
+                    },
+                    onDismiss = {
+                        showTimeshiftWelcomeStudio = false
+                    },
+                    studioConfig = studioConfig
+                )
+            }
+
+            if (showAudioSyncDialog && viewModel.type == "live") {
+                val commentarySources by viewModel.commentarySources.collectAsStateWithLifecycle()
+                val currentUrl by viewModel.currentAudioSourceUrl.collectAsStateWithLifecycle()
+                val commentaryDelayMs by viewModel.commentaryAudioDelayMs.collectAsStateWithLifecycle()
+
+                MatchAudioSyncControllerDialog(
+                    currentSelectedUrl = currentUrl,
+                    sources = commentarySources,
+                    currentDelayMs = commentaryDelayMs,
+                    onSourceSelected = { viewModel.switchAudioSource(it) },
+                    onDelayChanged = { viewModel.setAudioDelay(it) },
+                    onAdjustAudioSync = { viewModel.adjustAudioSync(it) },
+                    onResetAudioSync = { viewModel.resetAudioSync() },
+                    onHoldPrimaryStream = { viewModel.holdPrimaryStream(it) },
+                    liveAudioInjectorManager = viewModel.liveAudioInjectorManager,
+                    onApply = { showAudioSyncDialog = false },
+                    onClose = { showAudioSyncDialog = false },
+                    studioConfig = studioConfig
+                )
             }
 
             if (showAudioSyncDialog && viewModel.type != "live") {

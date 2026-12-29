@@ -35,15 +35,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -54,6 +57,7 @@ import coil3.size.Size
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
+import com.eliteprime.app.ui.components.DetailTitleOrLogo
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
 import com.eliteprime.app.ui.components.InlineMetaPill
@@ -85,16 +89,21 @@ fun TvSeriesDetailsScreen(
     viewModel: SeriesDetailsViewModel = hiltViewModel()
 ) {
     val series by viewModel.series.collectAsState()
+    val tmdbLogoUrl by viewModel.tmdbLogoUrl.collectAsState()
     val seasons by viewModel.seasons.collectAsState()
     val selectedSeason by viewModel.selectedSeason.collectAsState()
     val resumeEpisode by viewModel.resumeEpisode.collectAsState()
     val episodeDownloads by viewModel.episodeDownloads.collectAsState()
     val relatedSeries by viewModel.relatedSeries.collectAsState()
+    val pendingReturnEpisodeId by viewModel.pendingReturnEpisodeId.collectAsState()
 
     val playFocusRequester = remember { FocusRequester() }
+    val episodeFocusRequesters = remember { mutableStateMapOf<Long, FocusRequester>() }
     val scrollState = rememberLazyListState()
+    val episodesRowListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var heroHasFocus by remember { mutableStateOf(false) }
+    var screenHasFocus by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
 
@@ -108,11 +117,50 @@ fun TvSeriesDetailsScreen(
         }
     }
 
-    LaunchedEffect(series?.id) {
-        if (series != null) {
+    // Restore D-pad focus reliably on initial entry AND when returning from PlayerScreen.
+    // Re-assert across the NavHost pop animation window so exiting PlayerScreen detachment
+    // can never clear focus and leave the screen stranded without a focused element.
+    LaunchedEffect(series?.id, selectedSeason?.season?.id, pendingReturnEpisodeId) {
+        val currentSeries = series ?: return@LaunchedEffect
+        val returnEpisodeId = pendingReturnEpisodeId
+        val episodes = selectedSeason?.episodes.orEmpty()
+
+        if (returnEpisodeId != null && episodes.isNotEmpty()) {
+            val targetEpId = resumeEpisode?.id?.takeIf { id -> episodes.any { it.id == id } }
+                ?: returnEpisodeId
+            val epIdx = episodes.indexOfFirst { it.id == targetEpId }
+            if (epIdx >= 0) {
+                val shelfVisible = scrollState.layoutInfo.visibleItemsInfo.any {
+                    it.key == "series_seasons_episodes_${currentSeries.id}"
+                }
+                if (!shelfVisible) {
+                    scrollState.scrollToItem(1)
+                }
+                episodesRowListState.scrollToItem(epIdx)
+                val retryDelays = longArrayOf(60L, 140L, 260L, 400L, 540L)
+                for (waitMs in retryDelays) {
+                    withFrameNanos { }
+                    delay(waitMs)
+                    if (!screenHasFocus) {
+                        val requester = episodeFocusRequesters[targetEpId] ?: playFocusRequester
+                        runCatching { requester.requestFocus() }
+                    }
+                }
+                viewModel.clearPendingReturnEpisode()
+                return@LaunchedEffect
+            }
+        }
+
+        if (returnEpisodeId == null && !screenHasFocus) {
             scrollState.scrollToItem(0, 0)
-            delay(180)
-            runCatching { playFocusRequester.requestFocus() }
+            val retryDelays = longArrayOf(60L, 140L, 260L, 400L, 540L)
+            for (waitMs in retryDelays) {
+                withFrameNanos { }
+                delay(waitMs)
+                if (!screenHasFocus) {
+                    runCatching { playFocusRequester.requestFocus() }
+                }
+            }
         }
     }
 
@@ -134,6 +182,7 @@ fun TvSeriesDetailsScreen(
     if (!isTv && isPortrait && series != null) {
         MobilePortraitSeriesDetailScreen(
             series = series!!,
+            tmdbLogoUrl = tmdbLogoUrl,
             seasons = seasons,
             selectedSeason = selectedSeason,
             resumeEpisode = resumeEpisode,
@@ -153,6 +202,7 @@ fun TvSeriesDetailsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(AppColors.Canvas)
+            .onFocusChanged { screenHasFocus = it.hasFocus }
     ) {
         if (series == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -209,16 +259,18 @@ fun TvSeriesDetailsScreen(
                                 )
                             }
 
+                            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                            val heroWashColors = listOf(
+                                AppColors.CanvasElevated.copy(alpha = 0.72f),
+                                AppColors.CanvasElevated.copy(alpha = 0.90f),
+                                AppColors.CanvasElevated.copy(alpha = 0.97f)
+                            )
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
                                     .background(
                                         Brush.horizontalGradient(
-                                            colors = listOf(
-                                                AppColors.CanvasElevated.copy(alpha = 0.72f),
-                                                AppColors.CanvasElevated.copy(alpha = 0.90f),
-                                                AppColors.CanvasElevated.copy(alpha = 0.97f)
-                                            )
+                                            colors = if (isRtl) heroWashColors.reversed() else heroWashColors
                                         )
                                     )
                             )
@@ -374,15 +426,15 @@ fun TvSeriesDetailsScreen(
                                         }
                                     }
 
-                                    // Crisp Editorial Title
-                                    Text(
-                                        text = cleanedSeriesName,
-                                        color = AppColors.TextPrimary,
+                                    // TMDB Title Logo with crisp editorial title fallback
+                                    DetailTitleOrLogo(
+                                        title = cleanedSeriesName,
+                                        logoUrl = tmdbLogoUrl,
+                                        logoMaxHeight = 68.dp,
+                                        logoMaxWidth = 380.dp,
                                         fontSize = 27.sp,
-                                        fontWeight = FontWeight.ExtraBold,
                                         lineHeight = 32.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 2
                                     )
 
                                     // Synopsis
@@ -420,7 +472,10 @@ fun TvSeriesDetailsScreen(
                                                 val target = resumeEpisode
                                                     ?: selectedSeason?.episodes?.firstOrNull()
                                                     ?: seasons.firstOrNull()?.episodes?.firstOrNull()
-                                                target?.let { onPlayEpisode(it, s.name) }
+                                                target?.let {
+                                                    viewModel.markEpisodeLaunched(it.id, fromEpisodeShelf = false)
+                                                    onPlayEpisode(it, s.name)
+                                                }
                                             }
                                         )
 
@@ -489,15 +544,25 @@ fun TvSeriesDetailsScreen(
                                     val episodes = selectedSeason?.episodes.orEmpty()
                                     if (episodes.isNotEmpty()) {
                                         LazyRow(
+                                            state = episodesRowListState,
                                             horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 6.dp)
+                                            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 8.dp)
                                         ) {
                                             items(episodes, key = { "tv_ep_${it.id}" }) { episode ->
+                                                val epRequester = remember(episode.id) { FocusRequester() }
+                                                DisposableEffect(episode.id) {
+                                                    episodeFocusRequesters[episode.id] = epRequester
+                                                    onDispose { episodeFocusRequesters.remove(episode.id) }
+                                                }
                                                 TvEpisodeEditorialCard(
                                                     episode = episode,
                                                     fallbackImageUrl = posterUrl,
                                                     isResumeEpisode = resumeEpisode?.id == episode.id,
-                                                    onClick = { onPlayEpisode(episode, s.name) }
+                                                    focusRequester = epRequester,
+                                                    onClick = {
+                                                        viewModel.markEpisodeLaunched(episode.id, fromEpisodeShelf = true)
+                                                        onPlayEpisode(episode, s.name)
+                                                    }
                                                 )
                                             }
                                         }
@@ -586,6 +651,7 @@ private fun TvEpisodeEditorialCard(
     episode: Episode,
     fallbackImageUrl: String? = null,
     isResumeEpisode: Boolean = false,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -602,14 +668,17 @@ private fun TvEpisodeEditorialCard(
     }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.04f else 1.0f,
-        animationSpec = tween(200),
+        targetValue = if (isFocused) 1.035f else 1.0f,
+        animationSpec = tween(150),
         label = "tvEpisodeScale"
     )
 
     Column(
         modifier = Modifier
             .width(268.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -629,8 +698,6 @@ private fun TvEpisodeEditorialCard(
             )
             .clip(RoundedCornerShape(18.dp))
             .background(AppColors.CanvasElevated)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
     ) {
         // 16:9 Thumbnail
         Box(
@@ -756,15 +823,18 @@ private fun TvRelatedSeriesEditorialCard(
     val languageTag = remember(series.name) { extractLanguageTag(series.name) }
     val yearTag = remember(series.releaseDate) { series.releaseDate?.take(4)?.takeIf { it.length == 4 } }
 
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
-        animationSpec = tween(200),
+        targetValue = if (isFocused) 1.04f else 1.0f,
+        animationSpec = tween(150),
         label = "relatedSeriesScale"
     )
 
     Column(
         modifier = Modifier
             .width(140.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -772,16 +842,14 @@ private fun TvRelatedSeriesEditorialCard(
             .then(
                 if (isFocused) {
                     Modifier
-                        .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
-                        .border(2.dp, AppColors.Brand, RoundedCornerShape(16.dp))
+                        .shadow(14.dp, brandStyle.posterShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                        .border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.posterShape)
                 } else {
-                    Modifier.border(1.dp, AppColors.Outline, RoundedCornerShape(16.dp))
+                    Modifier.border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.posterShape)
                 }
             )
-            .clip(RoundedCornerShape(16.dp))
+            .clip(brandStyle.posterShape)
             .background(AppColors.CanvasElevated)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
     ) {
         Box(
             modifier = Modifier

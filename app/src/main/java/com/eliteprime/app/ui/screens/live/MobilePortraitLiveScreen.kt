@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
@@ -62,10 +63,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.LiveStream
+import com.eliteprime.app.domain.model.BrandCardConfig
 import com.eliteprime.app.player.PlayerRenderSurfaceType
 import com.eliteprime.app.player.PlayerViewMode
+import com.eliteprime.app.ui.components.DynamicBrandCardsRow
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.PlayerRenderView
+import com.eliteprime.app.ui.theme.LocalBrandConfig
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.launch
@@ -98,6 +102,7 @@ fun extractResolutionBadge(channelName: String): String? {
 fun MobilePortraitLiveScreen(
     viewModel: LiveViewModel = hiltViewModel(),
     onNavigate: (String) -> Unit,
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val previewChannel by viewModel.previewChannel.collectAsState()
@@ -196,16 +201,21 @@ fun MobilePortraitLiveScreen(
         ChannelItem(it.id.toString(), "1", it.name, logoUrl = it.streamIcon)
     } ?: allLiveCategories.firstOrNull()?.channels?.firstOrNull()
 
+    val allowInitialAutoPreview = remember { !viewModel.consumeSuppressAutoPreview() }
+
     // Returning from fullscreen: PlayerViewModel enters PREVIEW mode (or HIDDEN).
     // Ensure openingFullscreen flag resets, sync current playing stream, and playback resumes if stopped.
+    // On cold-launch restore, skip auto-streaming the first channel until the user picks one.
     LaunchedEffect(globalMode) {
         if (globalMode == PlayerViewMode.PREVIEW || globalMode == PlayerViewMode.HIDDEN) {
             openingFullscreen.value = false
             val currentStreamId = viewModel.playerEngine.prepareStatus.value?.streamId
             val channel = if (currentStreamId != null) {
                 viewModel.getLiveStream(currentStreamId)
-            } else {
+            } else if (previewChannel != null || allowInitialAutoPreview) {
                 previewChannel ?: activeChannel?.let { ch -> viewModel.getLiveStream(ch.id.toLongOrNull() ?: 0L) }
+            } else {
+                null
             }
             if (channel != null) {
                 if (!viewModel.playerEngine.isPlaying.value) {
@@ -324,6 +334,55 @@ fun MobilePortraitLiveScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+
+                        val portraitStudioConfig = LocalBrandConfig.current.commentaryStudio
+                        val isPortraitStudioAvailable = portraitStudioConfig.isAvailableInApp()
+                        val portraitStudioLabel = portraitStudioConfig.resolvedButtonLabel(
+                            stringResource(R.string.player_audio_sync)
+                        )
+                        LaunchedEffect(isPortraitStudioAvailable) {
+                            if (!isPortraitStudioAvailable) {
+                                showTimeshiftWelcomeStudio = false
+                                showAudioSyncSheet = false
+                            }
+                        }
+
+                        if (isPortraitStudioAvailable && (previewChannel != null || activeChannel != null)) {
+                            Surface(
+                                onClick = {
+                                    if (portraitStudioConfig.showWelcomeDialog) {
+                                        showTimeshiftWelcomeStudio = true
+                                    } else {
+                                        showAudioSyncSheet = true
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = AppColors.CanvasElevated.copy(alpha = 0.90f),
+                                border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.6f)),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.GraphicEq,
+                                        contentDescription = portraitStudioLabel,
+                                        tint = Color(0xFF00E5FF),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = portraitStudioLabel,
+                                        color = AppColors.TextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
 
                         // Quick Mute Pill
                         Surface(
@@ -546,7 +605,9 @@ fun MobilePortraitLiveScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // D. EXPANDABLE ACCORDION LIST
+                // D. LIVE NETWORK BRAND CARDS + EXPANDABLE ACCORDION LIST
+                val brandConfig = LocalBrandConfig.current
+                val liveBrandCards = remember(brandConfig) { brandConfig.liveBrandCards() }
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier
@@ -556,6 +617,18 @@ fun MobilePortraitLiveScreen(
                     contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (liveBrandCards.isNotEmpty()) {
+                        item(key = "portrait_live_cf_brand_cards") {
+                            DynamicBrandCardsRow(
+                                cards = liveBrandCards,
+                                onCardClick = onDynamicBrandCardClick,
+                                title = stringResource(R.string.home_explore_by_brand),
+                                isTv = false,
+                                horizontalPadding = 0.dp,
+                                cardWidth = 132.dp
+                            )
+                        }
+                    }
                     allLiveCategories.distinctBy { it.id }.forEachIndexed { index, category ->
                         val isExpanded = expandedCategoryIds[category.id] == true
                         val isSelected = selectedCategoryId == category.id

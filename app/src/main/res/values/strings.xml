@@ -113,6 +113,8 @@
     <string name="player_resume_btn">Resume</string>
     <string name="player_buffering">Buffering...</string>
     <string name="player_error_title">Playback Error</string>
+    <string name="player_error_provider_limit_title">Account In Use on Another Device</string>
+    <string name="player_error_provider_limit_message">Your subscription reached its maximum simultaneous connections. Stop playback on the other device, wait a few seconds, then tap Retry.</string>
     <string name="player_retry">Retry</string>
 
     <!-- Generic / Shared -->
@@ -270,6 +272,13 @@
     <string name="settings_subtitle_text_color">Text Color</string>
     <string name="settings_subtitle_background">Background</string>
 
+    <string name="settings_live_stream_format">Live Stream Format</string>
+    <string name="settings_select_live_stream_format">Select Live Stream Format</string>
+    <string name="settings_live_format_auto">Auto (Default: %1$s)</string>
+    <string name="settings_live_format_hls">HLS (.m3u8 Adaptive)</string>
+    <string name="settings_live_format_m3u8">M3U8 (.m3u8 Playlist)</string>
+    <string name="settings_live_format_ts">TS (.ts MPEG-TS)</string>
+
     <string name="settings_live_buffer_size">Live Buffer Size</string>
     <string name="settings_select_buffer_size">Select Live Buffer</string>
     <string name="settings_buffer_auto">Auto (Default)</string>
@@ -307,7 +316,7 @@
     <string name="settings_speed_test_fhd_good">Good for Full HD</string>
     <string name="settings_account_expires">EXPIRES ON: %1$s</string>
     <string name="settings_clear_cache">CLEAR CACHE</string>
-    <string name="settings_clear_cache_desc">Free space</string>
+    <string name="settings_clear_cache_desc">Clear cached posters, network responses &amp; temporary EPG guide data</string>
     <string name="settings_syncing">Syncing...</string>
     <string name="settings_sync_data">SYNC DATA</string>
     <string name="settings_refresh_data_desc">Update channels and VOD lists</string>
@@ -799,4 +808,132 @@
     <string name="series_brand_tag_turkish">Turkish</string>
     <string name="series_brand_action_seasons">Seasons</string>
     <string name="series_brand_empty_title">No series match your filters</string>
+
+    <!-- Redesigned Settings Categories & Home Shelf Customizer -->
+    <string name="settings_cat_account">Account &amp; Sync</string>
+    <string name="settings_cat_account_desc">Subscription details, playlist sync, cloud profile &amp; sign out</string>
+    <string name="settings_cat_home_display">Home &amp; Display</string>
+    <string name="settings_cat_home_display_desc">App language and customizable Home screen shelves</string>
+    <string name="settings_cat_content">Content &amp; Storage</string>
+    <string name="settings_cat_content_desc">Language filters, category order, downloads &amp; cache</string>
+    <string name="settings_cat_playback">Playback</string>
+    <string name="settings_cat_playback_desc">Player engine, hardware decoding, VOD &amp; Live TV behavior</string>
+    <string name="settings_cat_subtitles">Subtitles</string>
+    <string name="settings_cat_subtitles_desc">Auto-language preference, typography, colors &amp; preview</string>
+    <string name="settings_cat_network">Network &amp; Speed</string>
+    <string name="settings_cat_network_desc">Secure proxy connection, control panel &amp; speed test</string>
+    <string name="settings_cat_about">About &amp; Updates</string>
+    <string name="settings_cat_about_desc">App version, software updates &amp; support contacts</string>
+
+    <string name="settings_home_shelves_title">Customize Home Shelves</string>
+    <string name="settings_home_shelves_desc">Show, hide, or reorder shelves on your Home screen. Turn on extra rows to put your favorites or top-rated titles right on Home.</string>
+    <string name="settings_home_shelves_active_count">%1$d / %2$d active</string>
+    <string name="settings_home_shelves_reset">Reset Default</string>
+    <string name="settings_home_shelf_extra_badge">EXTRA</string>
+    <string name="settings_move_up">Move up</string>
+    <string name="settings_move_down">Move down</string>
+    <string name="settings_state_on">ON</string>
+    <string name="settings_state_off">OFF</string>
+
+    <string name="settings_storage_cache_section">Storage &amp; Cache</string>
+    <string name="settings_clear_cache_title">Clear App Cache</string>
+    <string name="settings_playback_vod_section">Movies &amp; Series Playback</string>
+    <string name="settings_playback_live_section">Live TV Playback</string>
+    <string name="settings_subtitles_behavior_section">Subtitle Behavior</string>
+
+    <string name="home_shelf_hero_title">Featured Spotlight</string>
+    <string name="home_shelf_hero_desc">Rotating cinematic hero showcase at the top of Home</string>
+    <string name="home_shelf_brands_title">Explore by Brand</string>
+    <string name="home_shelf_brands_desc">Quick access cards for channels by network &amp; brand</string>
+    <string name="home_shelf_matches_desc">Today &amp; tomorrow matches for top European football clubs</string>
+    <string name="home_shelf_trending_desc">Weekly most watched movies &amp; series across %1$s</string>
+    <string name="home_shelf_continue_watching_desc">Resume movies &amp; episodes right where you left off</string>
+    <string name="home_shelf_recently_added_desc">Newest movies and series added to your playlist</string>
+    <string name="home_shelf_favorite_channels">Favorite Channels</string>
+    <string name="home_shelf_favorite_channels_desc">One-tap access to your starred Live TV channels</string>
+    <string name="home_shelf_favorite_vod">Favorite Movies &amp; Series</string>
+    <string name="home_shelf_favorite_vod_desc">Your saved favorite movies and shows on Home</string>
+    <string name="home_shelf_top_rated_movies">Top Rated Movies</string>
+    <string name="home_shelf_top_rated_movies_desc">Highest rated films available in your catalog</string>
+    <string name="home_shelf_top_rated_series">Top Rated Series</string>
+    <string name="home_shelf_top_rated_series_desc">Highest rated TV series available in your catalog</string>
+    <string name="home_shelf_recent_movies">Latest Movies</string>
+    <string name="home_shelf_recent_movies_desc">Dedicated shelf for the newest movies added</string>
+    <string name="home_shelf_recent_series">Latest Series</string>
+    <string name="home_shelf_recent_series_desc">Dedicated shelf for the newest series added</string>
+
+    <!-- Curated Home Shelves & Smart Navbar -->
+    <string name="home_trending_turkish">Trending Turkish</string>
+    <string name="home_arabic_drama">Arabic Drama &amp; Khaliji</string>
+    <string name="home_because_you_watched">Because You Watched %1$s</string>
+    <string name="home_picked_for_you">Picked For You</string>
+    <string name="nav_turkish">Turkish</string>
+    <string name="nav_khaliji_shahid">Khaliji / Shahid</string>
+
+    <!-- Dynamic Brand Cards & Regional Hubs -->
+    <string name="brand_card_featured">Featured</string>
+    <string name="brand_card_inactive">This card is no longer active.</string>
+    <string name="brand_card_empty">No matching channels or titles in your playlist yet.</string>
+    <string name="brand_card_titles_count">%1$d titles</string>
+    <string name="brand_card_channels_count">%1$d channels</string>
+    <string name="brand_card_curated_count">%1$d curated titles</string>
+
+    <!-- Theme & Visual Style Picker -->
+    <string name="settings_theme_section_title">Theme &amp; Visual Style</string>
+    <string name="settings_theme_section_subtitle">Changes colors, atmosphere, corners, hero framing &amp; badges across the entire app</string>
+    <string name="theme_meem_classic_title">%1$s Classic</string>
+    <string name="theme_meem_classic_badge">MAIN</string>
+    <string name="theme_meem_classic_subtitle">Original Obsidian &amp; Teal</string>
+    <string name="theme_meem_classic_style">Balanced Cinema</string>
+    <string name="theme_midnight_title">Midnight Cinema</string>
+    <string name="theme_midnight_subtitle">Royal Navy &amp; Gold</string>
+    <string name="theme_midnight_style">Sharp Architectural</string>
+    <string name="theme_velvet_title">Velvet Rose</string>
+    <string name="theme_velvet_subtitle">Plum &amp; Champagne</string>
+    <string name="theme_velvet_style">Luxury Plush</string>
+
+    <!-- Taste & Personalization Onboarding -->
+    <string name="settings_taste_section_title">Taste &amp; Personalization</string>
+    <string name="settings_taste_section_subtitle">Pick genres, brands, and 3–5 titles to pre-warm local TMDB recommendations</string>
+    <string name="settings_taste_rerun_title">Re-run Taste Onboarding</string>
+    <string name="settings_taste_summary">%1$d genres • %2$d brands • %3$d picks</string>
+    <string name="onboarding_step1_eyebrow">Step 1 of 2 • Your Taste</string>
+    <string name="onboarding_step2_eyebrow">Step 2 of 2 • Pick 3–5 Titles</string>
+    <string name="onboarding_step1_title">Personalize Your Home</string>
+    <string name="onboarding_step2_title">Choose Titles You Love</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_step1_desc">Select your favorite genres and networks so %1$s ranks movies, Turkish, and Arabic drama for you locally.</string>
+    <string name="onboarding_step2_desc">Pick 3 to 5 titles (%1$d/%2$d selected). We\'ll run a one-shot TMDB pre-warm and cache recommendations on-device.</string>
+    <string name="onboarding_favorite_genres">Favorite Genres</string>
+    <string name="onboarding_favorite_brands">Favorite Platforms &amp; Brands</string>
+    <string name="onboarding_filter_placeholder">Filter titles...</string>
+    <string name="onboarding_selected_counts">%1$d genres • %2$d brands</string>
+    <string name="onboarding_next_pick_titles">Next: Pick Titles</string>
+    <string name="onboarding_save_preferences">Save Preferences</string>
+    <string name="onboarding_personalize_home_count">Personalize Home (%1$d)</string>
+
+    <!-- Player Diagnostics & Audio Tracks -->
+    <string name="diag_color_hdr">Color / HDR</string>
+    <string name="player_audio_tracks">Audio Tracks</string>
+
+    <!-- Cross-Device Cloud Sync -->
+    <string name="settings_cross_device_sync">Cross-Device Sync</string>
+    <string name="cloud_sync_title">Cloud Favorites &amp; History Sync</string>
+    <string name="cloud_sync_linked_user">Linked to @%1$s · no password stored</string>
+    <string name="cloud_sync_linked_default">Linked by Xtream username only</string>
+    <string name="cloud_sync_now">Sync Now</string>
+    <string name="cloud_sync_syncing">Syncing…</string>
+    <string name="cloud_sync_disabled">Disabled by Admin in Control Panel</string>
+    <string name="cloud_sync_syncing_desc">Syncing favorites &amp; watch history…</string>
+    <string name="cloud_sync_idle_desc">Syncs Favorites &amp; Continue Watching across devices by username</string>
+
+    <!-- Custom Buyer Theme & Opening Intro -->
+    <string name="theme_custom_title">Brand Custom</string>
+    <string name="theme_custom_subtitle">Custom Brand Colors</string>
+    <string name="theme_custom_style">Owner Palette</string>
+    <string name="intro_skip">Skip</string>
+    <string name="action_my_list">My List</string>
+    <string name="action_in_my_list">In My List</string>
+    <string name="hero_badge_new_episode">New Episode</string>
+    <string name="hero_badge_featured">Featured</string>
 </resources>

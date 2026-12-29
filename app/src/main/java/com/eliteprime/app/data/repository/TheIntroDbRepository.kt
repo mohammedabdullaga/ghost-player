@@ -29,7 +29,6 @@ class TheIntroDbRepository @Inject constructor(
 ) {
     companion object {
         private const val TAG = "TheIntroDbRepo"
-        private const val FALLBACK_TMDB_API_KEY = "77db3c693088e47469e0df1feebb4a4c"
         private const val MAX_CACHE_ENTRIES = 128
 
         private val PREFIX_TAG_REGEX = Regex(
@@ -234,7 +233,7 @@ class TheIntroDbRepository @Inject constructor(
 
             val yearFromMetadata = movie?.releaseDate?.take(4)?.toIntOrNull()
             val year = yearFromMetadata ?: yearFromTitle
-            val apiKey = configRepository.getTmdbApiKey() ?: FALLBACK_TMDB_API_KEY
+            val apiKey = configRepository.ensureTmdbApiKey() ?: return@withContext null
 
             Log.d(TAG, "Searching TMDB movie for '$rawTitle' -> '$cleanedTitle' (year=$year)")
             val firstResult = safeSearch {
@@ -273,7 +272,7 @@ class TheIntroDbRepository @Inject constructor(
 
             val yearFromMetadata = series?.releaseDate?.take(4)?.toIntOrNull()
             val year = yearFromMetadata ?: yearFromTitle
-            val apiKey = configRepository.getTmdbApiKey() ?: FALLBACK_TMDB_API_KEY
+            val apiKey = configRepository.ensureTmdbApiKey() ?: return@withContext null
 
             Log.d(TAG, "Searching TMDB TV for '$rawTitle' -> '$cleanedTitle' (year=$year)")
             val firstResult = safeSearch {

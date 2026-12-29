@@ -40,9 +40,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -50,6 +52,7 @@ import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
+import com.eliteprime.app.ui.components.DetailTitleOrLogo
 import com.eliteprime.app.ui.components.MeemEditorialSectionHeader
 import com.eliteprime.app.ui.components.InlineMetaPill
 import com.eliteprime.app.ui.components.MobilePortraitMovieDetailScreen
@@ -70,11 +73,13 @@ fun TvMovieDetailsScreen(
     viewModel: MovieDetailViewModel = hiltViewModel()
 ) {
     val movie by viewModel.movie.collectAsState()
+    val tmdbLogoUrl by viewModel.tmdbLogoUrl.collectAsState()
     val relatedMovies by viewModel.relatedMovies.collectAsState()
     val downloadItem by viewModel.downloadItem.collectAsState()
     val playFocusRequester = remember { FocusRequester() }
     val scrollState = rememberLazyListState()
     var heroHasFocus by remember { mutableStateOf(false) }
+    var screenHasFocus by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
 
@@ -89,11 +94,18 @@ fun TvMovieDetailsScreen(
         }
     }
 
+    // Re-assert focus across the NavHost pop animation window when returning from PlayerScreen
     LaunchedEffect(movie?.id) {
         if (movie != null) {
             scrollState.scrollToItem(0, 0)
-            delay(180)
-            runCatching { playFocusRequester.requestFocus() }
+            val retryDelays = longArrayOf(60L, 140L, 260L, 400L, 540L)
+            for (waitMs in retryDelays) {
+                withFrameNanos { }
+                delay(waitMs)
+                if (!screenHasFocus) {
+                    runCatching { playFocusRequester.requestFocus() }
+                }
+            }
         }
     }
 
@@ -111,6 +123,7 @@ fun TvMovieDetailsScreen(
     if (!isTv && isPortrait && movie != null) {
         MobilePortraitMovieDetailScreen(
             movie = movie!!,
+            tmdbLogoUrl = tmdbLogoUrl,
             relatedMovies = relatedMovies,
             downloadItem = downloadItem,
             onBack = onBack,
@@ -126,6 +139,7 @@ fun TvMovieDetailsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(AppColors.Canvas)
+            .onFocusChanged { screenHasFocus = it.hasFocus }
     ) {
         if (movie == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -181,16 +195,18 @@ fun TvMovieDetailsScreen(
                                 )
                             }
 
+                            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                            val heroWashColors = listOf(
+                                AppColors.CanvasElevated.copy(alpha = 0.72f),
+                                AppColors.CanvasElevated.copy(alpha = 0.90f),
+                                AppColors.CanvasElevated.copy(alpha = 0.97f)
+                            )
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
                                     .background(
                                         Brush.horizontalGradient(
-                                            colors = listOf(
-                                                AppColors.CanvasElevated.copy(alpha = 0.72f),
-                                                AppColors.CanvasElevated.copy(alpha = 0.90f),
-                                                AppColors.CanvasElevated.copy(alpha = 0.97f)
-                                            )
+                                            colors = if (isRtl) heroWashColors.reversed() else heroWashColors
                                         )
                                     )
                             )
@@ -350,15 +366,15 @@ fun TvMovieDetailsScreen(
                                         }
                                     }
 
-                                    // Crisp Editorial Title
-                                    Text(
-                                        text = cleanTitle,
-                                        color = AppColors.TextPrimary,
+                                    // TMDB Title Logo with crisp editorial title fallback
+                                    DetailTitleOrLogo(
+                                        title = cleanTitle,
+                                        logoUrl = tmdbLogoUrl,
+                                        logoMaxHeight = 68.dp,
+                                        logoMaxWidth = 380.dp,
                                         fontSize = 28.sp,
-                                        fontWeight = FontWeight.ExtraBold,
                                         lineHeight = 33.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 2
                                     )
 
                                     // Synopsis
@@ -530,15 +546,18 @@ private fun TvRelatedMovieEditorialCard(
     val languageTag = remember(movie.name) { extractLanguageTag(movie.name) }
     val yearTag = remember(movie.releaseDate) { movie.releaseDate?.take(4)?.takeIf { it.length == 4 } }
 
+    val brandStyle = com.eliteprime.app.ui.theme.LocalBrandStyle.current
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
-        animationSpec = tween(200),
+        targetValue = if (isFocused) 1.04f else 1.0f,
+        animationSpec = tween(150),
         label = "relatedMovieScale"
     )
 
     Column(
         modifier = Modifier
             .width(140.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -546,16 +565,14 @@ private fun TvRelatedMovieEditorialCard(
             .then(
                 if (isFocused) {
                     Modifier
-                        .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
-                        .border(2.dp, AppColors.Brand, RoundedCornerShape(16.dp))
+                        .shadow(14.dp, brandStyle.posterShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                        .border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.posterShape)
                 } else {
-                    Modifier.border(1.dp, AppColors.Outline, RoundedCornerShape(16.dp))
+                    Modifier.border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.posterShape)
                 }
             )
-            .clip(RoundedCornerShape(16.dp))
+            .clip(brandStyle.posterShape)
             .background(AppColors.CanvasElevated)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
     ) {
         Box(
             modifier = Modifier

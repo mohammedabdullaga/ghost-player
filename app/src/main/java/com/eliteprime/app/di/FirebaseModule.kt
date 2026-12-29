@@ -17,9 +17,9 @@ import javax.inject.Singleton
 
 /**
  * Qualifier for the secondary FirebaseApp (`elitprime-a6b59`) that hosts legacy
- * `trending_media` and `sports_radar*` collections while the primary `[DEFAULT]`
- * FirebaseApp (`meem-tv-control`) handles Remote Config, Auth, Crashlytics,
- * Performance, and the MeeM TV Control Panel.
+ * `trending_media` documents while the primary `[DEFAULT]` FirebaseApp
+ * (`meem-tv-control`) handles Control Panel config, User Sync, Sports Radar
+ * (`sports_radar/{date}`), Auth, Remote Config, Crashlytics, and Performance.
  */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
@@ -98,15 +98,48 @@ object FirebaseModule {
         return FirebaseAuth.getInstance(legacyApp)
     }
 
-    @Provides
-    @Singleton
-    fun provideFirebaseFirestore(): FirebaseFirestore {
-        return FirebaseFirestore.getInstance()
+    private const val USER_SYNC_APP_NAME = "user_sync_control"
+    private const val USER_SYNC_PROJECT_ID = "meem-tv-control"
+    private const val USER_SYNC_APP_ID = "1:409339608246:android:aea5a96c30390afc47fa17"
+    private const val USER_SYNC_API_KEY = "AIzaSyBEIyi4tX3Hr4aChyaISqTG_FSXn2KaGr4"
+    private const val USER_SYNC_GCM_SENDER_ID = "409339608246"
+    private const val USER_SYNC_STORAGE_BUCKET = "meem-tv-control.firebasestorage.app"
+
+    private fun resolveUserSyncFirebaseApp(context: Context): FirebaseApp {
+        val defaultApp = runCatching { FirebaseApp.getInstance() }.getOrNull()
+        if (defaultApp != null && defaultApp.options.projectId == USER_SYNC_PROJECT_ID) {
+            return defaultApp
+        }
+        FirebaseApp.getApps(context).firstOrNull { it.name == USER_SYNC_APP_NAME }?.let {
+            return it
+        }
+        val options = FirebaseOptions.Builder()
+            .setProjectId(USER_SYNC_PROJECT_ID)
+            .setApplicationId(USER_SYNC_APP_ID)
+            .setApiKey(USER_SYNC_API_KEY)
+            .setGcmSenderId(USER_SYNC_GCM_SENDER_ID)
+            .setStorageBucket(USER_SYNC_STORAGE_BUCKET)
+            .build()
+        return try {
+            FirebaseApp.initializeApp(context, options, USER_SYNC_APP_NAME)
+        } catch (_: IllegalStateException) {
+            FirebaseApp.getInstance(USER_SYNC_APP_NAME)
+        }
     }
 
     @Provides
     @Singleton
-    fun provideFirebaseAuth(): FirebaseAuth {
-        return FirebaseAuth.getInstance()
+    fun provideFirebaseFirestore(
+        @ApplicationContext context: Context
+    ): FirebaseFirestore {
+        return FirebaseFirestore.getInstance(resolveUserSyncFirebaseApp(context))
+    }
+
+    @Provides
+    @Singleton
+    fun provideFirebaseAuth(
+        @ApplicationContext context: Context
+    ): FirebaseAuth {
+        return FirebaseAuth.getInstance(resolveUserSyncFirebaseApp(context))
     }
 }

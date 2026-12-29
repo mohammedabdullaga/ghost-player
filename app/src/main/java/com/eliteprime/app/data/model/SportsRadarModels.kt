@@ -14,6 +14,7 @@ import java.util.Locale
 
 enum class WhitelistedLeague(
     val id: String,
+    val apiFootballId: Int,
     val espnSlug: String,
     val displayNameEn: String,
     val displayNameAr: String,
@@ -23,6 +24,7 @@ enum class WhitelistedLeague(
     // ---- Major Leagues & Continental Tournaments ----
     PREMIER_LEAGUE(
         id = "4328",
+        apiFootballId = 39,
         espnSlug = "eng.1",
         displayNameEn = "Premier League",
         displayNameAr = "الدوري الإنجليزي",
@@ -31,6 +33,7 @@ enum class WhitelistedLeague(
     ),
     LA_LIGA(
         id = "4335",
+        apiFootballId = 140,
         espnSlug = "esp.1",
         displayNameEn = "La Liga",
         displayNameAr = "الدوري الإسباني",
@@ -39,6 +42,7 @@ enum class WhitelistedLeague(
     ),
     SERIE_A(
         id = "4332",
+        apiFootballId = 135,
         espnSlug = "ita.1",
         displayNameEn = "Serie A",
         displayNameAr = "الدوري الإيطالي",
@@ -47,6 +51,7 @@ enum class WhitelistedLeague(
     ),
     BUNDESLIGA(
         id = "4331",
+        apiFootballId = 78,
         espnSlug = "ger.1",
         displayNameEn = "Bundesliga",
         displayNameAr = "الدوري الألماني",
@@ -55,6 +60,7 @@ enum class WhitelistedLeague(
     ),
     LIGUE_1(
         id = "4334",
+        apiFootballId = 61,
         espnSlug = "fra.1",
         displayNameEn = "Ligue 1",
         displayNameAr = "الدوري الفرنسي",
@@ -63,6 +69,7 @@ enum class WhitelistedLeague(
     ),
     UEFA_CHAMPIONS_LEAGUE(
         id = "4480",
+        apiFootballId = 2,
         espnSlug = "uefa.champions",
         displayNameEn = "Champions League",
         displayNameAr = "دوري أبطال أوروبا",
@@ -71,6 +78,7 @@ enum class WhitelistedLeague(
     ),
     UEFA_EUROPA_LEAGUE(
         id = "4481",
+        apiFootballId = 3,
         espnSlug = "uefa.europa",
         displayNameEn = "Europa League",
         displayNameAr = "الدوري الأوروبي",
@@ -79,6 +87,7 @@ enum class WhitelistedLeague(
     ),
     AFC_CHAMPIONS_LEAGUE_ELITE(
         id = "4804",
+        apiFootballId = 17,
         espnSlug = "afc.champions",
         displayNameEn = "AFC Champions League",
         displayNameAr = "دوري أبطال آسيا للنخبة",
@@ -89,6 +98,7 @@ enum class WhitelistedLeague(
     // ---- Major Domestic Cups ----
     FA_CUP(
         id = "4482",
+        apiFootballId = 45,
         espnSlug = "eng.fa",
         displayNameEn = "English FA Cup",
         displayNameAr = "كأس الاتحاد الإنجليزي",
@@ -97,6 +107,7 @@ enum class WhitelistedLeague(
     ),
     EFL_CARABAO_CUP(
         id = "4570",
+        apiFootballId = 48,
         espnSlug = "eng.league_cup",
         displayNameEn = "EFL Carabao Cup",
         displayNameAr = "كأس الرابطة الإنجليزية",
@@ -105,6 +116,7 @@ enum class WhitelistedLeague(
     ),
     COPA_DEL_REY(
         id = "4483",
+        apiFootballId = 143,
         espnSlug = "esp.copa_del_rey",
         displayNameEn = "Copa del Rey",
         displayNameAr = "كأس ملك إسبانيا",
@@ -113,6 +125,7 @@ enum class WhitelistedLeague(
     ),
     COPPA_ITALIA(
         id = "4506",
+        apiFootballId = 137,
         espnSlug = "ita.coppa_italia",
         displayNameEn = "Coppa Italia",
         displayNameAr = "كأس إيطاليا",
@@ -121,6 +134,7 @@ enum class WhitelistedLeague(
     ),
     DFB_POKAL(
         id = "4484",
+        apiFootballId = 81,
         espnSlug = "ger.dfb_pokal",
         displayNameEn = "DFB-Pokal",
         displayNameAr = "كأس ألمانيا",
@@ -129,6 +143,7 @@ enum class WhitelistedLeague(
     ),
     COUPE_DE_FRANCE(
         id = "4485",
+        apiFootballId = 66,
         espnSlug = "fra.coupe_de_france",
         displayNameEn = "Coupe de France",
         displayNameAr = "كأس فرنسا",
@@ -137,6 +152,7 @@ enum class WhitelistedLeague(
     ),
     SAUDI_KING_CUP(
         id = "4898",
+        apiFootballId = 504,
         espnSlug = "ksa.kings_cup",
         displayNameEn = "Saudi King Cup",
         displayNameAr = "كأس خادم الحرمين",
@@ -146,8 +162,15 @@ enum class WhitelistedLeague(
 
     companion object {
         val ALL_IDS: Set<String> = entries.map { it.id }.toSet()
+        val ALL_API_FOOTBALL_IDS: Set<Int> = entries.map { it.apiFootballId }.toSet()
 
         fun fromId(id: String?): WhitelistedLeague? = entries.firstOrNull { it.id == id }
+
+        fun fromApiFootballId(id: Int?): WhitelistedLeague? =
+            if (id == null || id <= 0) null else entries.firstOrNull { it.apiFootballId == id }
+
+        fun fromAnyLeagueId(canonicalId: String?, apiFootballId: Int? = null): WhitelistedLeague? =
+            fromId(canonicalId?.trim()) ?: fromApiFootballId(apiFootballId)
     }
 }
 
@@ -166,9 +189,9 @@ enum class RadarMatchStatus {
             return when {
                 s.isEmpty() || s == "NS" || s == "NOT STARTED" || s == "SCHEDULED" || s == "TIME TO BE DEFINED" || s == "TBD" -> NOT_STARTED
                 s == "HT" || s == "HALF TIME" || s == "HALFTIME" || s == "BT" || s == "BREAK TIME" -> HALFTIME
-                s == "FT" || s == "AET" || s == "PEN" || s == "FT-PENS" || s == "FINAL" || s == "FULL TIME" || s == "MATCH FINISHED" -> FINISHED
-                s == "PST" || s == "CANC" || s == "ABD" || s == "POSTPONED" || s == "CANCELED" -> POSTPONED
-                s == "1H" || s == "2H" || s == "ET" || s == "P" || s == "PENALTIES" || s == "LIVE" || s == "IN PLAY" || s.endsWith("'") -> LIVE
+                s == "FT" || s == "AET" || s == "PEN" || s == "FT-PENS" || s == "FINAL" || s == "FULL TIME" || s == "MATCH FINISHED" || s == "AWD" || s == "WO" -> FINISHED
+                s == "PST" || s == "CANC" || s == "ABD" || s == "POSTPONED" || s == "CANCELED" || s == "CANCELLED" -> POSTPONED
+                s == "1H" || s == "2H" || s == "ET" || s == "P" || s == "PENALTIES" || s == "LIVE" || s == "IN PLAY" || s == "INT" || s == "SUSP" || s.endsWith("'") -> LIVE
                 else -> NOT_STARTED
             }
         }
@@ -238,10 +261,35 @@ data class RadarMatch(
     @SerializedName("homeScore") val homeScore: String = "",
     @SerializedName("awayScore") val awayScore: String = "",
     @SerializedName("venue") val venue: String = "",
-    @SerializedName("tvChannels") val tvChannels: List<MatchTvBroadcaster> = emptyList()
+    @SerializedName("tvChannels") val tvChannels: List<MatchTvBroadcaster> = emptyList(),
+    @SerializedName("apiFootballFixtureId") val apiFootballFixtureId: Int = 0,
+    @SerializedName("apiFootballLeagueId") val apiFootballLeagueId: Int = 0,
+    @SerializedName("statusShort") val statusShort: String = "",
+    @SerializedName("elapsedMinute") val elapsedMinute: Int? = null,
+    @SerializedName("extraMinute") val extraMinute: Int? = null,
+    @SerializedName("leagueRound") val leagueRound: String = "",
+    @SerializedName("goals") val goals: List<MatchGoalEvent> = emptyList(),
+    @SerializedName("leagueNameAr") val leagueNameAr: String = "",
+    @SerializedName("leaguePriority") val leaguePriority: Int = 500,
+    @SerializedName("isCup") val isCup: Boolean = false
 ) {
     val status: RadarMatchStatus
-        get() = RadarMatchStatus.fromRaw(rawStatus)
+        get() = RadarMatchStatus.fromRaw(rawStatus.ifBlank { statusShort })
+
+    val displayStatusLabel: String
+        get() {
+            val raw = rawStatus.trim()
+            if (raw.isNotEmpty()) return raw
+            val short = statusShort.trim().uppercase(Locale.US)
+            if (elapsedMinute != null && elapsedMinute > 0 && short in setOf("1H", "2H", "ET", "LIVE")) {
+                return if (extraMinute != null && extraMinute > 0) {
+                    "${elapsedMinute}+${extraMinute}'"
+                } else {
+                    "${elapsedMinute}'"
+                }
+            }
+            return short.ifEmpty { "NS" }
+        }
 
     val homeBadgeSmallUrl: String
         get() = homeBadgeUrl.toSmallSportsDbImage()
@@ -318,12 +366,12 @@ fun String.toSmallSportsDbImage(): String {
 }
 
 enum class SportsRadarSource {
+    CLOUDFLARE_API_FOOTBALL,
     FIRESTORE,
+    FIRESTORE_API_FOOTBALL,
     IN_MEMORY_CACHE,
     LOCAL_FALLBACK_CACHE,
-    THESPORTSDB_V2_PREMIUM,
-    ESPN_LIVE_FALLBACK,
-    THESPORTSDB_LIVE_FALLBACK
+    ESPN_LIVE_FALLBACK
 }
 
 data class SportsRadarResult(
@@ -332,6 +380,25 @@ data class SportsRadarResult(
     val source: SportsRadarSource,
     val updatedAtEpochMs: Long
 )
+
+/**
+ * Dynamic filter chip model representing any active competition returned by the
+ * centralized Sports Radar cache (core leagues, international tournaments, or
+ * remotely added leagues from `meem_control/sports_radar_config`).
+ */
+data class RadarLeagueChip(
+    val id: String,
+    val displayNameEn: String,
+    val displayNameAr: String,
+    val badgeUrl: String = "",
+    val isCup: Boolean = false,
+    val priority: Int = 500,
+    val hasLiveMatch: Boolean = false,
+    val matchCount: Int = 0
+) {
+    fun displayTitle(isArabicLocale: Boolean): String =
+        if (isArabicLocale) displayNameAr.ifBlank { displayNameEn } else displayNameEn.ifBlank { displayNameAr }
+}
 
 enum class ChannelMatchTier {
     TIER_1_BROADCASTER,

@@ -4,6 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.data.local.entity.*
+import com.eliteprime.app.data.personalization.TastePersonalizationRepository
+import com.eliteprime.app.data.repository.SimilarTitlesRepository
+import com.eliteprime.app.data.repository.TmdbLogoRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.domain.model.DownloadContentType
 import com.eliteprime.app.domain.model.DownloadRequest
@@ -14,7 +17,6 @@ import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
-import io.objectbox.query.QueryBuilder.StringOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -29,8 +31,11 @@ data class SeasonWithEpisodes(
 class SeriesDetailsViewModel @Inject constructor(
     private val boxStore: BoxStore,
     private val xtreamRepository: XtreamRepository,
+    private val similarTitlesRepository: SimilarTitlesRepository,
+    private val tmdbLogoRepository: TmdbLogoRepository,
     private val downloadManager: DownloadManager,
     private val playbackHistoryRepository: PlaybackHistoryRepository,
+    private val tastePersonalizationRepository: TastePersonalizationRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -42,6 +47,26 @@ class SeriesDetailsViewModel @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val series = seriesBox.query().equal(Series_.id, seriesId).build().flow().map { it.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val tmdbLogoUrl: StateFlow<String?> = series
+        .distinctUntilChangedBy { s -> s?.let { "${it.id}|${it.tmdbId}" } }
+        .mapLatest { s ->
+            if (s == null) null
+            else try {
+                tmdbLogoRepository.resolveLogoForMedia(
+                    streamId = s.id,
+                    rawTitle = s.name,
+                    isSeries = true,
+                    knownTmdbId = s.tmdbId.takeIf { it > 0L }?.toInt()
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _selectedSeasonNumber = MutableStateFlow<Int?>(null)
@@ -86,30 +111,15 @@ class SeriesDetailsViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val relatedSeries = series.flatMapLatest { s ->
-        if (s == null) flowOf(emptyList())
-        else {
-            val catId = s.remoteCategoryId ?: ""
-            seriesBox.query()
-                .apply {
-                    if (catId.isNotEmpty()) {
-                        equal(Series_.remoteCategoryId, catId, StringOrder.CASE_INSENSITIVE)
-                    }
-                }
-                .notEqual(Series_.id, s.id)
-                .build()
-                .flow()
-                .map { list ->
-                    if (list.isEmpty()) {
-                        runCatching {
-                            seriesBox.query().notEqual(Series_.id, s.id).build().use { it.find(0, 12) }
-                        }.getOrDefault(emptyList())
-                    } else {
-                        list.take(12)
-                    }
-                }
+    val relatedSeries = series
+        .distinctUntilChangedBy { s ->
+            s?.let { "${it.id}|${it.tmdbId}|${it.genre.orEmpty()}|${it.remoteCategoryId.orEmpty()}" }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .flatMapLatest { s ->
+            if (s == null) flowOf(emptyList())
+            else similarTitlesRepository.observeSimilarSeries(s)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val episodeDownloads = downloadManager.observeAllDownloads()
         .map { downloads ->
@@ -131,6 +141,17 @@ class SeriesDetailsViewModel @Inject constructor(
         }
     }
 
+    private val _pendingReturnEpisodeId = MutableStateFlow<Long?>(null)
+    val pendingReturnEpisodeId: StateFlow<Long?> = _pendingReturnEpisodeId.asStateFlow()
+
+    fun markEpisodeLaunched(episodeId: Long, fromEpisodeShelf: Boolean) {
+        _pendingReturnEpisodeId.value = if (fromEpisodeShelf) episodeId else null
+    }
+
+    fun clearPendingReturnEpisode() {
+        _pendingReturnEpisodeId.value = null
+    }
+
     fun selectSeason(swE: SeasonWithEpisodes) {
         _selectedSeasonNumber.value = swE.season.seasonNumber
     }
@@ -140,6 +161,14 @@ class SeriesDetailsViewModel @Inject constructor(
             val current = series.value ?: return@launch
             current.isFavorite = !current.isFavorite
             seriesBox.put(current)
+            tastePersonalizationRepository.recordFavoriteSignalAsync(
+                streamId = current.id,
+                contentType = "series",
+                title = current.name,
+                categoryName = current.category.target?.categoryName.orEmpty(),
+                rawGenre = current.genre.orEmpty(),
+                isFavorite = current.isFavorite
+            )
             _userMessage.emit(if (current.isFavorite) addedMsg else removedMsg)
         }
     }

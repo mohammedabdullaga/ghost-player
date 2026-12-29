@@ -8,13 +8,17 @@ import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.model.RadarMatch
 import com.eliteprime.app.data.model.RadarMatchStatus
 import com.eliteprime.app.data.model.TopEuropeanClubs
+import com.eliteprime.app.data.personalization.TastePersonalizationRepository
+import com.eliteprime.app.data.personalization.TasteScoringEngine
 import com.eliteprime.app.data.radar.SportsChannelMatcher
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.remote.TmdbGenreResponse
 import com.eliteprime.app.data.repository.PreferenceRepository
 import com.eliteprime.app.data.repository.SportsRadarRepository
+import com.eliteprime.app.data.repository.TmdbLogoRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.domain.model.HomeShelfId
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -47,16 +51,24 @@ class DashboardViewModel @Inject constructor(
     private val xtreamRepository: XtreamRepository,
     private val trendingMediaRepository: TrendingMediaRepository,
     private val sportsRadarRepository: SportsRadarRepository,
-    private val sportsChannelMatcher: SportsChannelMatcher
+    private val sportsChannelMatcher: SportsChannelMatcher,
+    private val tmdbLogoRepository: TmdbLogoRepository,
+    private val tastePersonalizationRepository: TastePersonalizationRepository
 ) : ViewModel() {
 
+    private val liveBox = boxStore.boxFor(LiveStream::class.java)
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val seriesBox = boxStore.boxFor(Series::class.java)
     private val trendingBox = boxStore.boxFor(TrendingCache::class.java)
     
     private val gson = Gson()
 
-    private val _uiState = MutableStateFlow(DashboardUiState())
+    private val _uiState = MutableStateFlow(
+        DashboardUiState(
+            homeShelves = preferenceRepository.homeShelves.value,
+            hasCustomHomeShelves = preferenceRepository.hasCustomHomeShelves.value
+        )
+    )
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     private val _isSyncing = MutableStateFlow(false)
@@ -67,6 +79,7 @@ class DashboardViewModel @Inject constructor(
     var lastClickedBrandKey: String? = null
 
     private var homeSwimlanesJob: Job? = null
+    private var optionalShelvesJob: Job? = null
     private var recentArtworkJob: Job? = null
     private var appTrendingJob: Job? = null
     private var topMatchesJob: Job? = null
@@ -82,6 +95,8 @@ class DashboardViewModel @Inject constructor(
                 xtreamRepository.syncAllStreams({}, {}, {})
                 preferenceRepository.setLastSyncTimestamp(System.currentTimeMillis())
                 sportsChannelMatcher.clearMatchResultCache()
+                loadHomeSwimlanes()
+                loadOptionalHomeShelves()
                 loadAppTrending(forceRefresh = true)
                 loadTopTeamMatches(forceRefresh = true)
                 withContext(Dispatchers.Main) {
@@ -102,19 +117,50 @@ class DashboardViewModel @Inject constructor(
         // Always observe core data (account, stats, history) regardless of mode
         observeData()
 
-        // Always load trending — TMDB API call is lightweight
+        // Local ObjectBox shelves load immediately so the Dashboard is ready fast
         loadTrendingFromCache()
-
-        // Load dynamic home swimlanes (Recently Added & Xtream API Categories) + Weekly App Trending + Top European Matches
         loadHomeSwimlanes()
-        loadAppTrending()
-        loadTopTeamMatches()
-        startTopMatchesAutoRefreshLoop()
+        loadOptionalHomeShelves()
+        loadCuratedRegionalRows()
         observeCategoryChanges()
+
+        // Stagger secondary network/heavy shelves so initial Dashboard paint stays fast and jank-free
+        viewModelScope.launch {
+            delay(350)
+            loadAppTrending()
+            delay(250)
+            loadTopTeamMatches()
+            delay(250)
+            fetchTrending(forceRefresh = false)
+        }
+
+        // Re-rank local Home shelves automatically when onboarding finishes or user signals change (zero network reads)
+        tastePersonalizationRepository.tasteVersion
+            .drop(1)
+            .onEach {
+                loadHomeSwimlanes()
+                loadCuratedRegionalRows()
+            }
+            .launchIn(viewModelScope)
+
+        // Observe Home shelf layout preferences reactively
+        preferenceRepository.homeShelves
+            .onEach { shelves ->
+                _uiState.update { it.copy(homeShelves = shelves) }
+                loadOptionalHomeShelves()
+            }
+            .launchIn(viewModelScope)
+
+        preferenceRepository.hasCustomHomeShelves
+            .onEach { hasCustom ->
+                _uiState.update { it.copy(hasCustomHomeShelves = hasCustom) }
+            }
+            .launchIn(viewModelScope)
 
         // One-time lightweight prune of any stale/deleted live streams from prior builds/providers
         if (!xtreamRepository.isLiveCatalogPruned()) {
             viewModelScope.launch(Dispatchers.IO) {
+                delay(2500)
                 try {
                     xtreamRepository.ensureLiveCatalogPrunedOnce()
                 } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -143,12 +189,6 @@ class DashboardViewModel @Inject constructor(
             }
         }
 
-        // Refresh from TMDB
-        viewModelScope.launch {
-            // Use TTL logic - only refresh if stale (>24h)
-            fetchTrending(forceRefresh = false)
-        }
-
         // Re-fetch on language change
         preferenceRepository.language
             .drop(1)
@@ -160,6 +200,7 @@ class DashboardViewModel @Inject constructor(
             .drop(1)
             .onEach {
                 loadHomeSwimlanes()
+                loadOptionalHomeShelves()
                 loadAppTrending()
             }
             .launchIn(viewModelScope)
@@ -238,6 +279,7 @@ class DashboardViewModel @Inject constructor(
             .conflate()
             .onEach {
                 loadHomeSwimlanes()
+                loadOptionalHomeShelves()
                 loadAppTrending()
             }
             .launchIn(viewModelScope)
@@ -248,44 +290,232 @@ class DashboardViewModel @Inject constructor(
         homeSwimlanesJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val hideNonAr = preferenceRepository.hideNonArContent.value
+                val tasteSnapshot = tastePersonalizationRepository.getScoringSnapshot()
+                val affinity = tasteSnapshot.affinityProfile
 
-                // Lightweight Home: only Recently Added (Movies + Series); dynamic category rows live in Movies/Series tabs.
-                val recentMovies = runCatching {
+                // Lightweight Home: Recently Added (Movies + Series), boosted locally by TasteScoringEngine.
+                val rawRecentMovies = runCatching {
                     movieBox.query().orderDesc(Movie_.id).build().use { q ->
                         if (hideNonAr) {
-                            q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
+                            q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(40)
                         } else {
-                            q.find(0, 15)
+                            q.find(0, 40)
                         }
                     }
                 }.getOrDefault(emptyList())
 
-                val recentSeries = runCatching {
+                val rawRecentSeries = runCatching {
                     seriesBox.query().orderDesc(Series_.id).build().use { q ->
                         if (hideNonAr) {
-                            q.find(0, 80).filter { shouldShowByContentFilter(it.name, true) }.take(15)
+                            q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(40)
                         } else {
-                            q.find(0, 15)
+                            q.find(0, 40)
                         }
                     }
                 }.getOrDefault(emptyList())
 
-                val combinedRecent = (recentMovies + recentSeries).sortedByDescending { item ->
-                    when (item) {
-                        is Movie -> item.id
-                        is Series -> item.id
-                        else -> 0L
-                    }
-                }.take(20)
+                val recentMovies = TasteScoringEngine.rankItems(
+                    items = rawRecentMovies,
+                    profile = affinity,
+                    filterSkipped = true,
+                    descriptorOf = ::movieDescriptor
+                ).take(20)
+
+                val recentSeries = TasteScoringEngine.rankItems(
+                    items = rawRecentSeries,
+                    profile = affinity,
+                    filterSkipped = true,
+                    descriptorOf = ::seriesDescriptor
+                ).take(20)
+
+                val combinedRecent = TasteScoringEngine.rankItems(
+                    items = (recentMovies + recentSeries).sortedByDescending { item ->
+                        when (item) {
+                            is Movie -> item.id
+                            is Series -> item.id
+                            else -> 0L
+                        }
+                    },
+                    profile = affinity,
+                    filterSkipped = true,
+                    descriptorOf = ::mediaDescriptor
+                ).take(20)
+
+                // Build "Because You Watched" shelf locally from ObjectBox catalog + TMDB prewarm cache
+                val continueKeys = _uiState.value.continueWatching.map { h ->
+                    val targetId = if (h.type == "movie") h.streamId else (h.seriesId?.takeIf { it > 0L } ?: h.streamId)
+                    TasteScoringEngine.contentKey(h.type, targetId)
+                }.toSet()
+
+                val recommendationPool: List<Any> = if (affinity.hasPersonalizationData) {
+                    val extraTopMovies = runCatching {
+                        movieBox.query().orderDesc(Movie_.rating).build().use { q ->
+                            q.find(0, 80).filter { !hideNonAr || shouldShowByContentFilter(it.name, true) }
+                        }
+                    }.getOrDefault(emptyList())
+                    val extraTopSeries = runCatching {
+                        seriesBox.query().orderDesc(Series_.rating).build().use { q ->
+                            q.find(0, 80).filter { !hideNonAr || shouldShowByContentFilter(it.name, true) }
+                        }
+                    }.getOrDefault(emptyList())
+                    (rawRecentMovies + rawRecentSeries + extraTopMovies + extraTopSeries)
+                        .distinctBy { mediaDescriptor(it).contentKey }
+                } else {
+                    emptyList()
+                }
+
+                val becauseYouWatched = TasteScoringEngine.selectBecauseYouWatched(
+                    candidates = recommendationPool,
+                    profile = affinity,
+                    excludeKeys = continueKeys,
+                    limit = 20,
+                    descriptorOf = ::mediaDescriptor
+                )
 
                 _uiState.update {
                     it.copy(
                         recentlyAdded = combinedRecent,
+                        recentlyAddedMovies = recentMovies,
+                        recentlyAddedSeries = recentSeries,
+                        becauseYouWatched = becauseYouWatched,
+                        becauseYouWatchedAnchor = affinity.anchorTitle,
                         categoryRows = emptyList()
                     )
                 }
 
                 enrichHomeRecentlyAddedArtwork(recentMovies, recentSeries)
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
+        }
+    }
+
+    private fun movieDescriptor(movie: Movie): TasteScoringEngine.CandidateDescriptor =
+        TasteScoringEngine.CandidateDescriptor(
+            contentKey = TasteScoringEngine.contentKey("movie", movie.id),
+            contentType = "movie",
+            title = movie.name,
+            categoryName = movie.category.target?.categoryName.orEmpty(),
+            genreText = movie.genre.orEmpty(),
+            tmdbId = movie.tmdbId.toInt(),
+            rating = movie.rating
+        )
+
+    private fun seriesDescriptor(series: Series): TasteScoringEngine.CandidateDescriptor =
+        TasteScoringEngine.CandidateDescriptor(
+            contentKey = TasteScoringEngine.contentKey("series", series.id),
+            contentType = "series",
+            title = series.name,
+            categoryName = series.category.target?.categoryName.orEmpty(),
+            genreText = series.genre.orEmpty(),
+            tmdbId = series.tmdbId.toInt(),
+            rating = series.rating
+        )
+
+    private fun mediaDescriptor(item: Any): TasteScoringEngine.CandidateDescriptor = when (item) {
+        is Movie -> movieDescriptor(item)
+        is Series -> seriesDescriptor(item)
+        else -> TasteScoringEngine.CandidateDescriptor("", "movie", "")
+    }
+
+    /**
+     * Loads user-enabled optional Home shelves (Favorite Channels, Favorite Movies & Series,
+     * Top Rated Movies, Top Rated Series) on-demand so disabled shelves incur zero I/O cost.
+     */
+    fun loadOptionalHomeShelves() {
+        val enabledIds = preferenceRepository.homeShelves.value
+            .filter { it.enabled }
+            .map { it.id }
+            .toSet()
+
+        val needFavChannels = HomeShelfId.FAVORITE_CHANNELS in enabledIds
+        val needFavVod = HomeShelfId.FAVORITE_VOD in enabledIds
+        val needTopMovies = HomeShelfId.TOP_RATED_MOVIES in enabledIds
+        val needTopSeries = HomeShelfId.TOP_RATED_SERIES in enabledIds
+
+        if (!needFavChannels && !needFavVod && !needTopMovies && !needTopSeries) return
+
+        optionalShelvesJob?.cancel()
+        optionalShelvesJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val hideNonAr = preferenceRepository.hideNonArContent.value
+
+                val favChannels = if (needFavChannels) {
+                    runCatching {
+                        liveBox.query()
+                            .equal(LiveStream_.isFavorite, true)
+                            .order(LiveStream_.order)
+                            .build()
+                            .use { it.find(0, 30) }
+                    }.getOrDefault(emptyList())
+                } else {
+                    _uiState.value.favoriteChannels
+                }
+
+                val favVod: List<Any> = if (needFavVod) {
+                    val favMovies = runCatching {
+                        movieBox.query()
+                            .equal(Movie_.isFavorite, true)
+                            .orderDesc(Movie_.id)
+                            .build()
+                            .use { it.find(0, 20) }
+                    }.getOrDefault(emptyList())
+                    val favSeries = runCatching {
+                        seriesBox.query()
+                            .equal(Series_.isFavorite, true)
+                            .orderDesc(Series_.id)
+                            .build()
+                            .use { it.find(0, 20) }
+                    }.getOrDefault(emptyList())
+                    (favMovies + favSeries).take(25)
+                } else {
+                    _uiState.value.favoriteVod
+                }
+
+                val topMovies = if (needTopMovies) {
+                    runCatching {
+                        movieBox.query()
+                            .greater(Movie_.rating, 0.0)
+                            .orderDesc(Movie_.rating)
+                            .build()
+                            .use { q ->
+                                if (hideNonAr) {
+                                    q.find(0, 100).filter { shouldShowByContentFilter(it.name, true) }.take(20)
+                                } else {
+                                    q.find(0, 20)
+                                }
+                            }
+                    }.getOrDefault(emptyList())
+                } else {
+                    _uiState.value.topRatedMovies
+                }
+
+                val topSeries = if (needTopSeries) {
+                    runCatching {
+                        seriesBox.query()
+                            .greater(Series_.rating, 0.0)
+                            .orderDesc(Series_.rating)
+                            .build()
+                            .use { q ->
+                                if (hideNonAr) {
+                                    q.find(0, 100).filter { shouldShowByContentFilter(it.name, true) }.take(20)
+                                } else {
+                                    q.find(0, 20)
+                                }
+                            }
+                    }.getOrDefault(emptyList())
+                } else {
+                    _uiState.value.topRatedSeries
+                }
+
+                _uiState.update {
+                    it.copy(
+                        favoriteChannels = favChannels,
+                        favoriteVod = favVod,
+                        topRatedMovies = topMovies,
+                        topRatedSeries = topSeries
+                    )
+                }
             } finally {
                 runCatching { boxStore.closeThreadResources() }
             }
@@ -305,7 +535,13 @@ class DashboardViewModel @Inject constructor(
                         val updatedRecent = state.recentlyAdded.map { item ->
                             if (item is Movie && item.id == updatedMovie.id) updatedMovie else item
                         }
-                        state.copy(recentlyAdded = updatedRecent)
+                        val updatedRecentMovies = state.recentlyAddedMovies.map { item ->
+                            if (item.id == updatedMovie.id) updatedMovie else item
+                        }
+                        state.copy(
+                            recentlyAdded = updatedRecent,
+                            recentlyAddedMovies = updatedRecentMovies
+                        )
                     }
                 }
             }
@@ -315,7 +551,13 @@ class DashboardViewModel @Inject constructor(
                         val updatedRecent = state.recentlyAdded.map { item ->
                             if (item is Series && item.id == updatedSeries.id) updatedSeries else item
                         }
-                        state.copy(recentlyAdded = updatedRecent)
+                        val updatedRecentSeries = state.recentlyAddedSeries.map { item ->
+                            if (item.id == updatedSeries.id) updatedSeries else item
+                        }
+                        state.copy(
+                            recentlyAdded = updatedRecent,
+                            recentlyAddedSeries = updatedRecentSeries
+                        )
                     }
                 }
             }
@@ -403,9 +645,6 @@ class DashboardViewModel @Inject constructor(
             // Staggered Dashboard Init: Allow first frame to render from cache first
             delay(1500)
             
-            // Fallback hardcoded key in case config endpoint is slow or unreachable
-            val HARDCODED_KEY = "77db3c693088e47469e0df1feebb4a4c"
-            
             val allCached = trendingBox.all
             val lastUpdate = allCached.firstOrNull()?.lastUpdated ?: 0L
             val now = System.currentTimeMillis()
@@ -419,17 +658,11 @@ class DashboardViewModel @Inject constructor(
 
             _uiState.update { it.copy(isTrendingLoading = true) }
             
-            var apiKey = configRepository.getTmdbApiKey()
-            if (apiKey == null) {
-                configRepository.fetchConfig()
-                apiKey = configRepository.getTmdbApiKey()
-            }
-            
-            // Fallback hardcoded key if config endpoint doesn't provide one.
-            // This ensures trending always works even on a fresh install with no config.
-            if (apiKey == null) {
-                apiKey = HARDCODED_KEY
-                Log.d("DashboardVM", "Using hardcoded TMDB key as fallback")
+            val apiKey = configRepository.ensureTmdbApiKey()
+            if (apiKey.isNullOrBlank()) {
+                Log.d("DashboardVM", "No TMDB API key configured in Cloudflare panel; skipping TMDB trending call.")
+                _uiState.update { it.copy(isTrendingLoading = false) }
+                return@launch
             }
             
             val langAr = "ar"
@@ -676,11 +909,147 @@ class DashboardViewModel @Inject constructor(
     fun toggleFavorite(movie: Movie) {
         movie.isFavorite = !movie.isFavorite
         movieBox.put(movie)
+        tastePersonalizationRepository.recordFavoriteSignalAsync(
+            streamId = movie.id,
+            contentType = "movie",
+            title = movie.name,
+            categoryName = movie.category.target?.categoryName.orEmpty(),
+            rawGenre = movie.genre.orEmpty(),
+            isFavorite = movie.isFavorite
+        )
+        loadOptionalHomeShelves()
     }
 
     fun toggleFavorite(series: Series) {
         series.isFavorite = !series.isFavorite
         seriesBox.put(series)
+        tastePersonalizationRepository.recordFavoriteSignalAsync(
+            streamId = series.id,
+            contentType = "series",
+            title = series.name,
+            categoryName = series.category.target?.categoryName.orEmpty(),
+            rawGenre = series.genre.orEmpty(),
+            isFavorite = series.isFavorite
+        )
+        loadOptionalHomeShelves()
+    }
+
+    /**
+     * Records an explicit skip / dismissal signal locally so the dismissed item is immediately
+     * demoted/hidden from personalized Home rows without any backend request.
+     */
+    fun dismissRecommendedItem(item: Any) {
+        when (item) {
+            is Movie -> tastePersonalizationRepository.recordSkipOrDismissAsync(
+                streamId = item.id,
+                contentType = "movie",
+                title = item.name,
+                categoryName = item.category.target?.categoryName.orEmpty(),
+                rawGenre = item.genre.orEmpty()
+            )
+            is Series -> tastePersonalizationRepository.recordSkipOrDismissAsync(
+                streamId = item.id,
+                contentType = "series",
+                title = item.name,
+                categoryName = item.category.target?.categoryName.orEmpty(),
+                rawGenre = item.genre.orEmpty()
+            )
+        }
+    }
+
+    private val inFlightHeroLogoKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun resolveHeroLogo(
+        heroKey: String,
+        streamId: Long,
+        rawTitle: String,
+        isSeries: Boolean,
+        knownTmdbId: Int? = null
+    ) {
+        if (heroKey.isBlank()) return
+        if (_uiState.value.heroLogoUrls.containsKey(heroKey)) return
+        if (!inFlightHeroLogoKeys.add(heroKey)) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val url = tmdbLogoRepository.resolveLogoForMedia(
+                    streamId = streamId,
+                    rawTitle = rawTitle,
+                    isSeries = isSeries,
+                    knownTmdbId = knownTmdbId
+                )
+                _uiState.update { state ->
+                    state.copy(heroLogoUrls = state.heroLogoUrls + (heroKey to url))
+                }
+            } finally {
+                inFlightHeroLogoKeys.remove(heroKey)
+            }
+        }
+    }
+
+    private fun loadCuratedRegionalRows() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val allCategories = boxStore.boxFor(Category::class.java).all
+                val affinity = tastePersonalizationRepository.getScoringSnapshot().affinityProfile
+                val turkishKeywords = listOf("turk", "turkish", "ترك", "تركي", "تركية", "تركيا")
+                val arabicKeywords = listOf(
+                    "shahid", "khalij", "khaleej", "ramadan", "arabic", "drama",
+                    "شاهد", "خليج", "خليجي", "رمضان", "عربي", "عربية", "دراما", "مصري", "سوري"
+                )
+
+                fun fetchByKeywords(keywords: List<String>, limit: Int): List<Any> {
+                    val fetchPoolSize = (limit * 2).toLong()
+                    val seriesCatIds = allCategories
+                        .filter { cat ->
+                            cat.type.equals("series", ignoreCase = true) &&
+                                keywords.any { kw -> cat.categoryName.contains(kw, ignoreCase = true) }
+                        }
+                        .map { it.categoryId }
+                        .distinct()
+                        .toTypedArray()
+                    val movieCatIds = allCategories
+                        .filter { cat ->
+                            cat.type.equals("movie", ignoreCase = true) &&
+                                keywords.any { kw -> cat.categoryName.contains(kw, ignoreCase = true) }
+                        }
+                        .map { it.categoryId }
+                        .distinct()
+                        .toTypedArray()
+
+                    val seriesList = if (seriesCatIds.isNotEmpty()) {
+                        seriesBox.query(Series_.remoteCategoryId.oneOf(seriesCatIds, StringOrder.CASE_INSENSITIVE))
+                            .build().use { it.find(0, fetchPoolSize) }
+                    } else emptyList()
+
+                    val movieList = if (movieCatIds.isNotEmpty()) {
+                        movieBox.query(Movie_.remoteCategoryId.oneOf(movieCatIds, StringOrder.CASE_INSENSITIVE))
+                            .build().use { it.find(0, fetchPoolSize) }
+                    } else emptyList()
+
+                    val combined = (seriesList + movieList)
+                    return TasteScoringEngine.rankItems(
+                        items = combined,
+                        profile = affinity,
+                        filterSkipped = true,
+                        descriptorOf = ::mediaDescriptor
+                    ).take(limit)
+                }
+
+                val turkish = fetchByKeywords(turkishKeywords, 20)
+                val arabic = fetchByKeywords(arabicKeywords, 20)
+                _uiState.update { state ->
+                    state.copy(
+                        turkishItems = turkish,
+                        arabicDramaItems = arabic
+                    )
+                }
+            } catch (e: Exception) {
+                Log.d("DashboardVM", "Curated regional rows load skipped: ${e.message}")
+            } finally {
+                runCatching { boxStore.closeThreadResources() }
+            }
+        }
     }
 
     fun loadTopTeamMatches(forceRefresh: Boolean = false) {
@@ -709,26 +1078,6 @@ class DashboardViewModel @Inject constructor(
             val topMatches = TopEuropeanClubs.filterHomeMatches(result.matches, limit = 20)
             _uiState.update { it.copy(topTeamMatches = topMatches) }
             scheduleTopMatchesBroadcasterPreWarm(topMatches)
-        }
-    }
-
-    private fun startTopMatchesAutoRefreshLoop() {
-        viewModelScope.launch {
-            while (true) {
-                val intervalMs = SportsRadarRepository.activeScoreRefreshIntervalMs()
-                delay(intervalMs)
-                val result = try {
-                    sportsRadarRepository.getTodayMatches(forceRefresh = false)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                } ?: continue
-                if (result.matches.isNotEmpty()) {
-                    val topMatches = TopEuropeanClubs.filterHomeMatches(result.matches, limit = 20)
-                    _uiState.update { it.copy(topTeamMatches = topMatches) }
-                }
-            }
         }
     }
 
@@ -836,6 +1185,18 @@ class DashboardViewModel @Inject constructor(
     fun onMatchClicked(match: RadarMatch) {
         // Finished matches show goal scorers + goal minutes instead of live TV channels
         if (match.status == RadarMatchStatus.FINISHED) {
+            if (match.goals.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        selectedMatch = match,
+                        isLoadingMatchChannels = false,
+                        matchedMatchChannels = emptyList(),
+                        isLoadingMatchGoals = false,
+                        matchGoals = match.goals
+                    )
+                }
+                return
+            }
             _uiState.update {
                 it.copy(
                     selectedMatch = match,

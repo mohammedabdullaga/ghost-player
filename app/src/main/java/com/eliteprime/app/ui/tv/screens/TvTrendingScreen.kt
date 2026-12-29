@@ -65,16 +65,16 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private object MyAreaTvTheme {
-    val Background = Color(0xFF0B0E14)
-    val PanelTop = Color(0xFF131926)
-    val PanelBottom = Color(0xFF0E131D)
-    val CardTitleBg = Color(0xFF151B26)
-    val PrimaryTeal = Color(0xFF00D2C4)
-    val AccentCyan = Color(0xFF00E5FF)
-    val TextWhite = Color(0xFFF2F5FA)
-    val TextMuted = Color(0xFF8A94A6)
+    val Background: Color get() = com.eliteprime.app.ui.theme.AppColors.Canvas
+    val PanelTop: Color get() = com.eliteprime.app.ui.theme.AppColors.CanvasElevated
+    val PanelBottom: Color get() = com.eliteprime.app.ui.theme.AppColors.Canvas
+    val CardTitleBg: Color get() = com.eliteprime.app.ui.theme.AppColors.Surface
+    val PrimaryTeal: Color get() = com.eliteprime.app.ui.theme.AppColors.Brand
+    val AccentCyan: Color get() = com.eliteprime.app.ui.theme.AppColors.BrandStrong
+    val TextWhite: Color get() = com.eliteprime.app.ui.theme.AppColors.TextPrimary
+    val TextMuted: Color get() = com.eliteprime.app.ui.theme.AppColors.TextSecondary
     val DangerRed = Color(0xFFFF5252)
-    val StarGold = Color(0xFFFFC107)
+    val StarGold: Color get() = com.eliteprime.app.ui.theme.AppColors.Gold
 }
 
 @Composable
@@ -1070,7 +1070,7 @@ private fun TvMyAreaVodCard(
                 // Static Language Tag anchored to bottom-start corner with inverted curvature
                 if (languageTag != null) {
                     Surface(
-                        color = Color(0xFF00D2C4),
+                        color = MyAreaTvTheme.PrimaryTeal,
                         shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
                         modifier = Modifier.align(Alignment.BottomStart)
                     ) {
@@ -1268,7 +1268,7 @@ private fun TvMyAreaContinueWatchingCard(
                 // Static Language Tag anchored to bottom-start corner with inverted curvature
                 if (languageTag != null) {
                     Surface(
-                        color = Color(0xFF00D2C4),
+                        color = MyAreaTvTheme.PrimaryTeal,
                         shape = RoundedCornerShape(bottomStart = 14.dp, topEnd = 10.dp),
                         modifier = Modifier.align(Alignment.BottomStart)
                     ) {

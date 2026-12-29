@@ -16,7 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.theme.LocalBrandPalette
+import com.eliteprime.app.ui.theme.LocalBrandShapes
 
 @Composable
 fun MobilePrimaryButton(
@@ -25,12 +26,14 @@ fun MobilePrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
     Surface(
         onClick = onClick,
         modifier = modifier.height(38.dp),
-        shape = RoundedCornerShape(19.dp),
-        color = AppColors.Brand,
-        border = BorderStroke(1.dp, AppColors.BrandStrong),
+        shape = shapes.buttonShape,
+        color = palette.primary,
+        border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.85f)),
         shadowElevation = 4.dp
     ) {
         Row(
@@ -42,13 +45,13 @@ fun MobilePrimaryButton(
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    tint = AppColors.Canvas,
+                    tint = palette.onPrimary,
                     modifier = Modifier.size(16.dp)
                 )
             }
             Text(
                 text = text,
-                color = AppColors.Canvas,
+                color = palette.onPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -65,12 +68,14 @@ fun MobileSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
     Surface(
         onClick = onClick,
         modifier = modifier.height(38.dp),
-        shape = RoundedCornerShape(19.dp),
-        color = AppColors.SurfaceElevated,
-        border = BorderStroke(1.dp, AppColors.Outline)
+        shape = shapes.buttonShape,
+        color = palette.surfaceElevated,
+        border = BorderStroke(1.dp, palette.divider)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
@@ -81,13 +86,13 @@ fun MobileSecondaryButton(
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    tint = AppColors.TextPrimary,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(15.dp)
                 )
             }
             Text(
                 text = text,
-                color = AppColors.TextPrimary,
+                color = palette.textPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -98,7 +103,7 @@ fun MobileSecondaryButton(
 }
 
 /**
- * Unified mobile filter / date / category pill chip (16dp corner radius).
+ * Unified mobile filter / date / category pill chip adapting to Cloudflare button shape & palette.
  */
 @Composable
 fun MeemMobilePillChip(
@@ -109,14 +114,16 @@ fun MeemMobilePillChip(
     icon: ImageVector? = null,
     badge: String? = null
 ) {
+    val palette = LocalBrandPalette.current
+    val shapes = LocalBrandShapes.current
     Surface(
         onClick = onClick,
         modifier = modifier.height(36.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) AppColors.BrandMuted else AppColors.Surface,
+        shape = shapes.chipShape,
+        color = if (selected) palette.primary.copy(alpha = 0.20f) else palette.surface,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) AppColors.Brand else AppColors.Outline
+            color = if (selected) palette.primary else palette.divider
         )
     ) {
         Row(
@@ -128,13 +135,13 @@ fun MeemMobilePillChip(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected) AppColors.Brand else AppColors.TextSecondary,
+                    tint = if (selected) palette.primary else palette.textSecondary,
                     modifier = Modifier.size(15.dp)
                 )
             }
             Text(
                 text = label,
-                color = if (selected) AppColors.TextPrimary else AppColors.TextSecondary,
+                color = if (selected) palette.textPrimary else palette.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
@@ -144,12 +151,12 @@ fun MeemMobilePillChip(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(AppColors.CanvasElevated)
+                        .background(palette.background)
                         .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = badge,
-                        color = AppColors.Brand,
+                        color = palette.primary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )

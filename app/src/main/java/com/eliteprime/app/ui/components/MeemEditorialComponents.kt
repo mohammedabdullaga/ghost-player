@@ -47,12 +47,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import com.eliteprime.app.R
 import com.eliteprime.app.ui.theme.AppColors
+import com.eliteprime.app.ui.theme.LocalBrandStyle
+import com.eliteprime.app.ui.theme.SectionAccentStyle
+import com.eliteprime.app.ui.tv.core.suppressParentVerticalScroll
 import com.eliteprime.app.ui.tv.screens.ShimmerBox
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
 import com.eliteprime.app.ui.tv.screens.extractLanguageTag
@@ -62,7 +67,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
 /**
- * Displays the MeeM TV app logo centered on a clean dark surface whenever a VOD poster
+ * Displays the active brand logo centered on a clean dark surface whenever a VOD poster
  * or Live Channel logo is missing, blank, or fails to load.
  */
 @Composable
@@ -70,25 +75,64 @@ fun MeemAppLogoPlaceholder(
     modifier: Modifier = Modifier,
     logoScale: Float = 0.50f
 ) {
+    val brandConfig = com.eliteprime.app.ui.theme.LocalBrandConfig.current
+    val palette = com.eliteprime.app.ui.theme.LocalBrandPalette.current
+    val appName = brandConfig.resolvedAppName()
+    val remoteLogoUrl = brandConfig.resolvedInsideLogoUrl()
+    var logoFailed by remember(remoteLogoUrl) { mutableStateOf(false) }
+
     Box(
         modifier = modifier.background(AppColors.Surface),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.app_logo),
-            contentDescription = "MeeM TV",
-            modifier = Modifier.fillMaxSize(logoScale),
-            contentScale = ContentScale.Fit
-        )
+        if (!remoteLogoUrl.isNullOrBlank() && !logoFailed) {
+            coil3.compose.AsyncImage(
+                model = remoteLogoUrl,
+                contentDescription = appName,
+                onError = { logoFailed = true },
+                modifier = Modifier.fillMaxSize(logoScale),
+                contentScale = ContentScale.Fit
+            )
+        } else if (brandConfig.isCustomBrandName()) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(palette.primary.copy(alpha = 0.85f), palette.secondary.copy(alpha = 0.85f))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = brandConfig.resolvedBrandMonogram(),
+                    color = palette.onPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1
+                )
+            }
+        } else {
+            Image(
+                painter = painterResource(id = R.drawable.app_logo),
+                contentDescription = appName,
+                modifier = Modifier.fillMaxSize(logoScale),
+                contentScale = ContentScale.Fit
+            )
+        }
     }
 }
 
 /**
  * Ensures cards always render a non-empty label so missing/stripped titles never collapse height.
  */
-fun resolveCardDisplayTitle(rawTitle: String?): String {
+fun resolveCardDisplayTitle(
+    rawTitle: String?,
+    fallbackTitle: String = com.eliteprime.app.domain.model.BrandConfig.currentAppName
+): String {
     val raw = rawTitle.orEmpty()
-    return cleanStreamName(raw).ifBlank { raw.trim().ifBlank { "MeeM TV" } }
+    return cleanStreamName(raw).ifBlank { raw.trim().ifBlank { fallbackTitle } }
 }
 
 /**
@@ -112,6 +156,7 @@ fun MeemEditorialHeroStage(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit
 ) {
+    val brandStyle = LocalBrandStyle.current
     val stageHeight = if (isCompact) 216.dp else 248.dp
     val posterWidth = if (isCompact) 118.dp else 140.dp
     val posterHeight = if (isCompact) 174.dp else 204.dp
@@ -120,9 +165,9 @@ fun MeemEditorialHeroStage(
         modifier = modifier
             .fillMaxWidth()
             .height(stageHeight),
-        shape = RoundedCornerShape(24.dp),
+        shape = brandStyle.heroShape,
         color = AppColors.CanvasElevated,
-        border = BorderStroke(1.dp, AppColors.Outline),
+        border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline),
         shadowElevation = 10.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -137,7 +182,7 @@ fun MeemEditorialHeroStage(
                     contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.22f),
+                        .alpha(brandStyle.heroWashAlpha),
                     contentScale = ContentScale.Crop
                 )
             }
@@ -157,6 +202,23 @@ fun MeemEditorialHeroStage(
                     )
             )
 
+            // Theme-signature atmospheric tint overlay (active in Midnight Cinema & Velvet Rose)
+            if (brandStyle.heroAccentTintAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    AppColors.Brand.copy(alpha = brandStyle.heroAccentTintAlpha),
+                                    Color.Transparent,
+                                    AppColors.BrandStrong.copy(alpha = brandStyle.heroAccentTintAlpha * 0.85f)
+                                )
+                            )
+                        )
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -164,22 +226,26 @@ fun MeemEditorialHeroStage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (isCompact) 18.dp else 28.dp)
             ) {
-                // Start: Angled layered poster showcase
+                // Start: Theme-styled layered poster showcase (angled in Classic/Velvet, sharp stacked in Midnight)
                 Box(
                     modifier = Modifier
                         .width(posterWidth + 16.dp)
                         .height(posterHeight + 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Offset tilted ghost frame behind primary poster for layered editorial depth
+                    // Offset ghost frame behind primary poster for layered editorial depth
                     Box(
                         modifier = Modifier
                             .size(posterWidth, posterHeight)
                             .offset(x = (-6).dp, y = 4.dp)
-                            .rotate(-4.5f)
-                            .clip(RoundedCornerShape(18.dp))
+                            .rotate(brandStyle.posterTiltDegrees)
+                            .clip(brandStyle.posterShape)
                             .background(AppColors.SurfaceEmphasis)
-                            .border(1.dp, AppColors.Brand.copy(alpha = 0.30f), RoundedCornerShape(18.dp))
+                            .border(
+                                brandStyle.borderWidthDp,
+                                AppColors.Brand.copy(alpha = 0.35f),
+                                brandStyle.posterShape
+                            )
                     )
 
                     // Foreground framed poster card
@@ -187,9 +253,9 @@ fun MeemEditorialHeroStage(
                         modifier = Modifier
                             .size(posterWidth, posterHeight)
                             .offset(x = 4.dp),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = brandStyle.posterShape,
                         color = AppColors.Surface,
-                        border = BorderStroke(1.5.dp, AppColors.Outline),
+                        border = BorderStroke(brandStyle.borderWidthDp + 0.5.dp, AppColors.Outline),
                         shadowElevation = 12.dp
                     ) {
                         Crossfade(
@@ -223,9 +289,9 @@ fun MeemEditorialHeroStage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = brandStyle.chipShape,
                                 color = AppColors.BrandMuted,
-                                border = BorderStroke(1.dp, AppColors.Brand.copy(alpha = 0.50f))
+                                border = BorderStroke(brandStyle.borderWidthDp, AppColors.Brand.copy(alpha = 0.50f))
                             ) {
                                 Text(
                                     text = eyebrow.uppercase(),
@@ -239,9 +305,9 @@ fun MeemEditorialHeroStage(
 
                             if (rating != null && rating > 0.0) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = brandStyle.chipShape,
                                     color = AppColors.Surface,
-                                    border = BorderStroke(1.dp, AppColors.Outline)
+                                    border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -265,9 +331,9 @@ fun MeemEditorialHeroStage(
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = brandStyle.chipShape,
                                 color = AppColors.Surface,
-                                border = BorderStroke(1.dp, AppColors.Outline)
+                                border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
                             ) {
                                 Text(
                                     text = qualityTag,
@@ -346,7 +412,7 @@ fun MeemEditorialHeroStage(
                                         modifier = Modifier
                                             .height(5.dp)
                                             .width(if (dotIdx == activeDot) 18.dp else 5.dp)
-                                            .clip(CircleShape)
+                                            .clip(brandStyle.chipShape)
                                             .background(
                                                 if (dotIdx == activeDot) AppColors.Brand
                                                 else AppColors.Outline
@@ -380,11 +446,12 @@ fun MeemPortraitEditorialHeroStage(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit
 ) {
+    val brandStyle = LocalBrandStyle.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = brandStyle.heroShape,
         color = AppColors.CanvasElevated,
-        border = BorderStroke(1.dp, AppColors.Outline),
+        border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline),
         shadowElevation = 8.dp
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -398,7 +465,7 @@ fun MeemPortraitEditorialHeroStage(
                     contentDescription = null,
                     modifier = Modifier
                         .matchParentSize()
-                        .alpha(0.22f),
+                        .alpha(brandStyle.heroWashAlpha),
                     contentScale = ContentScale.Crop
                 )
             }
@@ -416,6 +483,22 @@ fun MeemPortraitEditorialHeroStage(
                     )
             )
 
+            if (brandStyle.heroAccentTintAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    AppColors.Brand.copy(alpha = brandStyle.heroAccentTintAlpha),
+                                    Color.Transparent,
+                                    AppColors.BrandStrong.copy(alpha = brandStyle.heroAccentTintAlpha * 0.85f)
+                                )
+                            )
+                        )
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -427,7 +510,7 @@ fun MeemPortraitEditorialHeroStage(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Angled layered portrait poster
+                    // Layered portrait poster adapting tilt & corners to active theme style
                     Box(
                         modifier = Modifier.size(104.dp, 148.dp),
                         contentAlignment = Alignment.Center
@@ -436,18 +519,22 @@ fun MeemPortraitEditorialHeroStage(
                             modifier = Modifier
                                 .size(94.dp, 138.dp)
                                 .offset(x = (-4).dp, y = 3.dp)
-                                .rotate(-4f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .rotate(brandStyle.posterTiltDegrees * 0.9f)
+                                .clip(brandStyle.posterShape)
                                 .background(AppColors.SurfaceEmphasis)
-                                .border(1.dp, AppColors.Brand.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+                                .border(
+                                    brandStyle.borderWidthDp,
+                                    AppColors.Brand.copy(alpha = 0.35f),
+                                    brandStyle.posterShape
+                                )
                         )
                         Surface(
                             modifier = Modifier
                                 .size(94.dp, 138.dp)
                                 .offset(x = 3.dp),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = brandStyle.posterShape,
                             color = AppColors.Surface,
-                            border = BorderStroke(1.dp, AppColors.Outline),
+                            border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline),
                             shadowElevation = 10.dp
                         ) {
                             val heroPosterModel = posterUrl?.takeIf { it.isNotBlank() } ?: backdropUrl?.takeIf { it.isNotBlank() }
@@ -482,9 +569,9 @@ fun MeemPortraitEditorialHeroStage(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = brandStyle.chipShape,
                                 color = AppColors.BrandMuted,
-                                border = BorderStroke(1.dp, AppColors.Brand.copy(alpha = 0.5f))
+                                border = BorderStroke(brandStyle.borderWidthDp, AppColors.Brand.copy(alpha = 0.5f))
                             ) {
                                 Text(
                                     text = eyebrow.uppercase(),
@@ -504,9 +591,9 @@ fun MeemPortraitEditorialHeroStage(
                                 )
                             }
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = brandStyle.chipShape,
                                 color = AppColors.Surface,
-                                border = BorderStroke(0.8.dp, AppColors.Outline)
+                                border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
                             ) {
                                 Text(
                                     text = qualityTag,
@@ -570,7 +657,7 @@ fun MeemPortraitEditorialHeroStage(
                                 modifier = Modifier
                                     .height(4.dp)
                                     .width(if (dotIdx == activeDot) 18.dp else 4.dp)
-                                    .clip(CircleShape)
+                                    .clip(brandStyle.chipShape)
                                     .background(
                                         if (dotIdx == activeDot) AppColors.Brand
                                         else AppColors.Outline
@@ -689,7 +776,12 @@ fun MeemEditorialSectionHeader(
     onActionClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+    val brandStyle = LocalBrandStyle.current
+    Column(
+        modifier = Modifier
+            .padding(vertical = 4.dp)
+            .suppressParentVerticalScroll()
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -704,6 +796,33 @@ fun MeemEditorialSectionHeader(
                     .weight(1f, fill = false)
                     .then(if (onActionClick != null && actionLabel == null) Modifier.clickable { onActionClick() } else Modifier)
             ) {
+                when (brandStyle.sectionAccentStyle) {
+                    SectionAccentStyle.VERTICAL_BAR -> {
+                        Box(
+                            modifier = Modifier
+                                .width(3.5.dp)
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(AppColors.Brand, AppColors.BrandStrong)
+                                    )
+                                )
+                        )
+                    }
+                    SectionAccentStyle.CHAMPAGNE_DOT -> {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .rotate(45f)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(AppColors.BrandStrong)
+                                .border(1.dp, AppColors.Brand.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                        )
+                    }
+                    SectionAccentStyle.NONE -> Unit
+                }
+
                 Text(
                     text = title,
                     color = AppColors.TextPrimary,
@@ -714,9 +833,9 @@ fun MeemEditorialSectionHeader(
                 )
                 if (!badge.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = brandStyle.chipShape,
                         color = AppColors.Surface,
-                        border = BorderStroke(1.dp, AppColors.Outline)
+                        border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
                     ) {
                         Text(
                             text = badge,
@@ -732,9 +851,9 @@ fun MeemEditorialSectionHeader(
             if (onActionClick != null && !actionLabel.isNullOrBlank()) {
                 Surface(
                     onClick = onActionClick,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = brandStyle.chipShape,
                     color = AppColors.Surface,
-                    border = BorderStroke(1.dp, AppColors.Outline)
+                    border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -776,14 +895,15 @@ fun MeemTvEditorialLandscapeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val brandStyle = LocalBrandStyle.current
     var isFocused by remember { mutableStateOf(false) }
     val cleanTitle = remember(rawTitle) { resolveCardDisplayTitle(rawTitle) }
     val qualityTag = remember(rawTitle) { extractQualityTag(rawTitle) }
     val languageTag = remember(rawTitle) { extractLanguageTag(rawTitle) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.04f else 1.0f,
-        animationSpec = tween(200),
+        targetValue = if (isFocused) 1.035f else 1.0f,
+        animationSpec = tween(150),
         label = "tvLandscapeScale"
     )
 
@@ -791,20 +911,23 @@ fun MeemTvEditorialLandscapeCard(
         modifier = modifier
             .width(276.dp)
             .height(132.dp)
-            .scale(scale)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .then(
                 if (isFocused) {
                     Modifier
-                        .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
-                        .border(2.dp, AppColors.Brand, RoundedCornerShape(18.dp))
+                        .shadow(14.dp, brandStyle.cardShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                        .border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.cardShape)
                 } else {
-                    Modifier.border(1.dp, AppColors.Outline, RoundedCornerShape(18.dp))
+                    Modifier.border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.cardShape)
                 }
             )
-            .clip(RoundedCornerShape(18.dp))
+            .clip(brandStyle.cardShape)
             .background(if (isFocused) AppColors.Brand else AppColors.CanvasElevated)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
     ) {
         // Subtle atmospheric background wash when unfocused
         if (!isFocused && !artworkUrl.isNullOrBlank()) {
@@ -830,12 +953,12 @@ fun MeemTvEditorialLandscapeCard(
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(brandStyle.posterShape)
                     .background(AppColors.Surface)
                     .border(
-                        1.dp,
+                        brandStyle.borderWidthDp,
                         if (isFocused) AppColors.Canvas.copy(alpha = 0.25f) else AppColors.Outline,
-                        RoundedCornerShape(12.dp)
+                        brandStyle.posterShape
                     )
             ) {
                 if (!artworkUrl.isNullOrBlank()) {
@@ -925,6 +1048,7 @@ fun MeemMobileEditorialLandscapeCard(
     onToggleFavorite: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val brandStyle = LocalBrandStyle.current
     val context = LocalContext.current
     val favAddedMsg = stringResource(R.string.fav_added)
     val favRemovedMsg = stringResource(R.string.fav_removed)
@@ -939,9 +1063,9 @@ fun MeemMobileEditorialLandscapeCard(
             modifier = Modifier
                 .width(244.dp)
                 .height(116.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(brandStyle.cardShape)
                 .background(AppColors.CanvasElevated)
-                .border(1.dp, AppColors.Outline, RoundedCornerShape(16.dp))
+                .border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.cardShape)
                 .pointerInput(rawTitle, isFavorite, onToggleFavorite) {
                     detectTapGestures(
                         onTap = { onClick() },
@@ -974,9 +1098,9 @@ fun MeemMobileEditorialLandscapeCard(
                     modifier = Modifier
                         .fillMaxHeight()
                         .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(brandStyle.posterShape)
                         .background(AppColors.Surface)
-                        .border(1.dp, AppColors.Outline, RoundedCornerShape(11.dp))
+                        .border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.posterShape)
                 ) {
                     if (!artworkUrl.isNullOrBlank()) {
                         SubcomposeAsyncImage(
@@ -1080,9 +1204,10 @@ fun InlineMetaPill(
     inverted: Boolean = false,
     accent: Boolean = false
 ) {
+    val brandStyle = LocalBrandStyle.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(7.dp))
+            .clip(brandStyle.chipShape)
             .background(
                 when {
                     inverted -> AppColors.Canvas.copy(alpha = 0.16f)
@@ -1106,5 +1231,71 @@ fun InlineMetaPill(
             maxLines = 1,
             softWrap = false
         )
+    }
+}
+
+/**
+ * Renders the TMDB title PNG logo for a movie or series on Details pages with a small, easy-to-read
+ * text caption beneath it once loaded, and seamlessly falls back to the bold text title while
+ * loading or whenever no logo is available.
+ */
+@Composable
+fun DetailTitleOrLogo(
+    title: String,
+    logoUrl: String?,
+    logoMaxHeight: Dp,
+    logoMaxWidth: Dp,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    maxLines: Int = 2,
+    modifier: Modifier = Modifier
+) {
+    val validLogoUrl = logoUrl?.takeIf { it.isNotBlank() }
+    var logoState by remember(validLogoUrl) { mutableIntStateOf(0) } // 0 = loading, 1 = loaded, 2 = failed
+    val captionFontSize = (fontSize.value * 0.52f).coerceIn(11.5f, 14.5f).sp
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(contentAlignment = Alignment.CenterStart) {
+            if (validLogoUrl == null || logoState != 1) {
+                Text(
+                    text = title,
+                    color = AppColors.TextPrimary,
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = maxLines,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (validLogoUrl != null && logoState != 2) {
+                AsyncImage(
+                    model = validLogoUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.CenterStart,
+                    onSuccess = { logoState = 1 },
+                    onError = { logoState = 2 },
+                    modifier = Modifier
+                        .height(logoMaxHeight)
+                        .widthIn(max = logoMaxWidth)
+                        .alpha(if (logoState == 1) 1f else 0f)
+                )
+            }
+        }
+
+        if (validLogoUrl != null && logoState == 1) {
+            Text(
+                text = title,
+                color = AppColors.TextSecondary,
+                fontSize = captionFontSize,
+                lineHeight = (captionFontSize.value + 4f).sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

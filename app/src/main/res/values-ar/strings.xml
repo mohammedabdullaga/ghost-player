@@ -113,6 +113,8 @@
     <string name="player_resume_btn">استئناف</string>
     <string name="player_buffering">جاري التحميل...</string>
     <string name="player_error_title">خطأ في التشغيل</string>
+    <string name="player_error_provider_limit_title">الحساب مستخدم على جهاز آخر</string>
+    <string name="player_error_provider_limit_message">وصل اشتراكك إلى الحد الأقصى للأجهزة المتصلة في نفس الوقت. أوقف التشغيل على الجهاز الآخر وانتظر بضع ثوانٍ ثم اضغط إعادة المحاولة.</string>
     <string name="player_retry">إعادة المحاولة</string>
 
     <!-- Generic / Shared -->
@@ -270,6 +272,13 @@
     <string name="settings_subtitle_text_color">لون النص</string>
     <string name="settings_subtitle_background">الخلفية</string>
 
+    <string name="settings_live_stream_format">صيغة البث المباشر</string>
+    <string name="settings_select_live_stream_format">اختر صيغة البث المباشر</string>
+    <string name="settings_live_format_auto">تلقائي (افتراضي: %1$s)</string>
+    <string name="settings_live_format_hls">HLS (.m3u8 متكيف)</string>
+    <string name="settings_live_format_m3u8">M3U8 (قائمة .m3u8)</string>
+    <string name="settings_live_format_ts">TS (بث MPEG-TS)</string>
+
     <string name="settings_live_buffer_size">حجم ذاكرة التخزين المؤقت للبث</string>
     <string name="settings_select_buffer_size">اختر حجم التخزين المؤقت</string>
     <string name="settings_buffer_auto">تلقائي (افتراضي)</string>
@@ -307,7 +316,7 @@
     <string name="settings_speed_test_fhd_good">جيد لدقة Full HD</string>
     <string name="settings_account_expires">تاريخ الانتهاء: %1$s</string>
     <string name="settings_clear_cache">مسح التخزين المؤقت</string>
-    <string name="settings_clear_cache_desc">توفير مساحة</string>
+    <string name="settings_clear_cache_desc">حذف الصور المخزنة مؤقتاً، بيانات الشبكة المؤقتة ودليل البرامج المؤقت</string>
     <string name="settings_syncing">جاري التحميل...</string>
     <string name="settings_sync_data">تحديث البيانات</string>
     <string name="settings_refresh_data_desc">تحديث القنوات وقوائم الفيديو</string>
@@ -799,4 +808,132 @@
     <string name="series_brand_tag_turkish">تركي</string>
     <string name="series_brand_action_seasons">المواسم</string>
     <string name="series_brand_empty_title">لا توجد مسلسلات تطابق الفلتر</string>
+
+    <!-- Redesigned Settings Categories & Home Shelf Customizer -->
+    <string name="settings_cat_account">الحساب والمزامنة</string>
+    <string name="settings_cat_account_desc">تفاصيل الاشتراك، مزامنة القائمة، المزامنة السحابية وتسجيل الخروج</string>
+    <string name="settings_cat_home_display">الرئيسية والعرض</string>
+    <string name="settings_cat_home_display_desc">لغة التطبيق وتخصيص وترتيب صفوف الشاشة الرئيسية</string>
+    <string name="settings_cat_content">المحتوى والتخزين</string>
+    <string name="settings_cat_content_desc">فلتر اللغة، ترتيب وإخفاء الأقسام، التنزيلات والذاكرة المؤقتة</string>
+    <string name="settings_cat_playback">التشغيل</string>
+    <string name="settings_cat_playback_desc">محرك التشغيل، فك التشفير، تشغيل الأفلام والمسلسلات والبث المباشر</string>
+    <string name="settings_cat_subtitles">الترجمة</string>
+    <string name="settings_cat_subtitles_desc">الترجمة العربية التلقائية، حجم الخط، الألوان والمعاينة المباشرة</string>
+    <string name="settings_cat_network">الشبكة والسرعة</string>
+    <string name="settings_cat_network_desc">الاتصال الآمن والبروكسي، لوحة التحكم واختبار سرعة الإنترنت</string>
+    <string name="settings_cat_about">حول التطبيق والتحديثات</string>
+    <string name="settings_cat_about_desc">إصدار التطبيق، التحقق من التحديثات والتواصل مع الدعم</string>
+
+    <string name="settings_home_shelves_title">تخصيص صفوف الشاشة الرئيسية</string>
+    <string name="settings_home_shelves_desc">أظهر أو أخفِ الصفوف وأعد ترتيبها كما تحب. يمكنك تفعيل صفوف إضافية لإظهار المفضلة أو الأعلى تقييماً في الرئيسية.</string>
+    <string name="settings_home_shelves_active_count">%1$d / %2$d مفعّل</string>
+    <string name="settings_home_shelves_reset">استعادة الافتراضي</string>
+    <string name="settings_home_shelf_extra_badge">إضافي</string>
+    <string name="settings_move_up">تحريك للأعلى</string>
+    <string name="settings_move_down">تحريك للأسفل</string>
+    <string name="settings_state_on">مفعّل</string>
+    <string name="settings_state_off">مخفي</string>
+
+    <string name="settings_storage_cache_section">التخزين والذاكرة المؤقتة</string>
+    <string name="settings_clear_cache_title">مسح الذاكرة المؤقتة</string>
+    <string name="settings_playback_vod_section">تشغيل الأفلام والمسلسلات</string>
+    <string name="settings_playback_live_section">تشغيل البث المباشر</string>
+    <string name="settings_subtitles_behavior_section">سلوك الترجمة</string>
+
+    <string name="home_shelf_hero_title">الواجهة المميزة</string>
+    <string name="home_shelf_hero_desc">عرض سينمائي متجدد لأبرز الأعمال في أعلى الشاشة الرئيسية</string>
+    <string name="home_shelf_brands_title">استكشف حسب العلامة التجارية</string>
+    <string name="home_shelf_brands_desc">وصول سريع للقنوات مصنّفة حسب الشبكات والباقات</string>
+    <string name="home_shelf_matches_desc">مباريات اليوم والغد لأبرز الأندية الأوروبية</string>
+    <string name="home_shelf_trending_desc">الأفلام والمسلسلات الأكثر مشاهدة هذا الأسبوع على %1$s</string>
+    <string name="home_shelf_continue_watching_desc">متابعة الأفلام والحلقات من النقطة التي توقفت عندها</string>
+    <string name="home_shelf_recently_added_desc">أحدث الأفلام والمسلسلات المضافة لقائمتك</string>
+    <string name="home_shelf_favorite_channels">القنوات المفضلة</string>
+    <string name="home_shelf_favorite_channels_desc">وصول سريع لقنوات البث المباشر المفضلة لديك</string>
+    <string name="home_shelf_favorite_vod">الأفلام والمسلسلات المفضلة</string>
+    <string name="home_shelf_favorite_vod_desc">الأفلام والمسلسلات المحفوظة في مفضلتك مباشرة على الرئيسية</string>
+    <string name="home_shelf_top_rated_movies">الأفلام الأعلى تقييماً</string>
+    <string name="home_shelf_top_rated_movies_desc">أفضل الأفلام تقييماً في مكتبتك</string>
+    <string name="home_shelf_top_rated_series">المسلسلات الأعلى تقييماً</string>
+    <string name="home_shelf_top_rated_series_desc">أفضل المسلسلات تقييماً في مكتبتك</string>
+    <string name="home_shelf_recent_movies">أحدث الأفلام</string>
+    <string name="home_shelf_recent_movies_desc">صف مخصص لأحدث الأفلام المضافة</string>
+    <string name="home_shelf_recent_series">أحدث المسلسلات</string>
+    <string name="home_shelf_recent_series_desc">صف مخصص لأحدث المسلسلات المضافة</string>
+
+    <!-- Curated Home Shelves & Smart Navbar -->
+    <string name="home_trending_turkish">الأعمال التركية الرائجة</string>
+    <string name="home_arabic_drama">الدراما العربية والخليجية</string>
+    <string name="home_because_you_watched">لأنك شاهدت %1$s</string>
+    <string name="home_picked_for_you">مختارة لك</string>
+    <string name="nav_turkish">التركي</string>
+    <string name="nav_khaliji_shahid">خليجي / شاهد</string>
+
+    <!-- Dynamic Brand Cards & Regional Hubs -->
+    <string name="brand_card_featured">مميز</string>
+    <string name="brand_card_inactive">هذه البطاقة لم تعد نشطة.</string>
+    <string name="brand_card_empty">لا توجد قنوات أو أعمال مطابقة في قائمتك حالياً.</string>
+    <string name="brand_card_titles_count">%1$d عمل</string>
+    <string name="brand_card_channels_count">%1$d قناة</string>
+    <string name="brand_card_curated_count">%1$d عمل مختار</string>
+
+    <!-- Theme & Visual Style Picker -->
+    <string name="settings_theme_section_title">المظهر والألوان</string>
+    <string name="settings_theme_section_subtitle">يغيّر الألوان والأجواء والزوايا وتنسيق الواجهة في كامل التطبيق</string>
+    <string name="theme_meem_classic_title">%1$s كلاسيك</string>
+    <string name="theme_meem_classic_badge">الرئيسي</string>
+    <string name="theme_meem_classic_subtitle">أوبسيديان وفيروزي أصلي</string>
+    <string name="theme_meem_classic_style">سينمائي متوازن</string>
+    <string name="theme_midnight_title">سينما منتصف الليل</string>
+    <string name="theme_midnight_subtitle">كحلي ملكي وذهبي</string>
+    <string name="theme_midnight_style">هندسي حاد</string>
+    <string name="theme_velvet_title">روز مخملي</string>
+    <string name="theme_velvet_subtitle">برقوقي وشامبانيا</string>
+    <string name="theme_velvet_style">فاخر ناعم</string>
+
+    <!-- Taste & Personalization Onboarding -->
+    <string name="settings_taste_section_title">الذوق والتخصيص</string>
+    <string name="settings_taste_section_subtitle">اختر التصنيفات والمنصات و3 إلى 5 أعمال لتخصيص التوصيات محلياً</string>
+    <string name="settings_taste_rerun_title">إعادة ضبط تفضيلات المشاهدة</string>
+    <string name="settings_taste_summary">%1$d تصنيف • %2$d منصة • %3$d اختيارات</string>
+    <string name="onboarding_step1_eyebrow">الخطوة 1 من 2 • ذوقك</string>
+    <string name="onboarding_step2_eyebrow">الخطوة 2 من 2 • اختر 3–5 أعمال</string>
+    <string name="onboarding_step1_title">خصّص شاشتك الرئيسية</string>
+    <string name="onboarding_step2_title">اختر الأعمال التي تحبها</string>
+    <string name="onboarding_skip">تخطي</string>
+    <string name="onboarding_step1_desc">اختر التصنيفات والشبكات المفضلة ليرتّب %1$s الأفلام والدراما التركية والعربية حسب ذوقك محلياً.</string>
+    <string name="onboarding_step2_desc">اختر من 3 إلى 5 أعمال (تم اختيار %1$d من %2$d). سنجهّز التوصيات محلياً على جهازك.</string>
+    <string name="onboarding_favorite_genres">التصنيفات المفضلة</string>
+    <string name="onboarding_favorite_brands">المنصات والشبكات المفضلة</string>
+    <string name="onboarding_filter_placeholder">ابحث في الأعمال...</string>
+    <string name="onboarding_selected_counts">%1$d تصنيف • %2$d منصة</string>
+    <string name="onboarding_next_pick_titles">التالي: اختر الأعمال</string>
+    <string name="onboarding_save_preferences">حفظ التفضيلات</string>
+    <string name="onboarding_personalize_home_count">تخصيص الرئيسية (%1$d)</string>
+
+    <!-- Player Diagnostics & Audio Tracks -->
+    <string name="diag_color_hdr">الألوان / HDR</string>
+    <string name="player_audio_tracks">مسارات الصوت</string>
+
+    <!-- Cross-Device Cloud Sync -->
+    <string name="settings_cross_device_sync">المزامنة بين الأجهزة</string>
+    <string name="cloud_sync_title">مزامنة المفضلة وسجل المشاهدة سحابياً</string>
+    <string name="cloud_sync_linked_user">مرتبط بالحساب @%1$s · بدون حفظ كلمة المرور</string>
+    <string name="cloud_sync_linked_default">مرتبط باسم المستخدم فقط</string>
+    <string name="cloud_sync_now">مزامنة الآن</string>
+    <string name="cloud_sync_syncing">جارٍ المزامنة…</string>
+    <string name="cloud_sync_disabled">معطل من قبل المشرف في لوحة التحكم</string>
+    <string name="cloud_sync_syncing_desc">جارٍ مزامنة المفضلة وسجل المشاهدة…</string>
+    <string name="cloud_sync_idle_desc">مزامنة المفضلة ومتابعة المشاهدة عبر أجهزتك باسم المستخدم</string>
+
+    <!-- Custom Buyer Theme & Opening Intro -->
+    <string name="theme_custom_title">ثيم العلامة المخصص</string>
+    <string name="theme_custom_subtitle">ألوان مخصصة للمنصة</string>
+    <string name="theme_custom_style">ألوان المالك</string>
+    <string name="intro_skip">تخطي</string>
+    <string name="action_my_list">قائمتي</string>
+    <string name="action_in_my_list">في قائمتي</string>
+    <string name="hero_badge_new_episode">حلقة جديدة</string>
+    <string name="hero_badge_featured">مميز</string>
 </resources>

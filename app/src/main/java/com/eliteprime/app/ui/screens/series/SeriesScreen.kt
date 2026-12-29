@@ -59,15 +59,18 @@ import com.eliteprime.app.ui.tv.screens.extractLanguageTag
 import com.eliteprime.app.ui.tv.screens.extractQualityTag
 import com.eliteprime.app.ui.tv.screens.QualityBadge
 import com.eliteprime.app.util.HeroLanguagePrioritizer
+import com.eliteprime.app.domain.model.BrandCardConfig
+import com.eliteprime.app.ui.components.DynamicBrandCardsRow
+import com.eliteprime.app.ui.theme.LocalBrandConfig
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 private object MobileSeriesTheme {
-    val Background = Color(0xFF0B0E14)
-    val PrimaryTeal = Color(0xFF00D2C4)
-    val AccentCyan = Color(0xFF00E5FF)
-    val TextMuted = Color(0xFFA0A5B5)
+    val Background: Color get() = AppColors.Canvas
+    val PrimaryTeal: Color get() = AppColors.Brand
+    val AccentCyan: Color get() = AppColors.BrandStrong
+    val TextMuted: Color get() = AppColors.TextSecondary
 }
 
 private data class MobileSeriesHeroDetails(
@@ -117,6 +120,7 @@ fun SeriesScreen(
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit = { _, _ -> },
     onSeriesBrandClick: (brandId: String) -> Unit = {},
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit = {},
     onResumeHistoryItem: (PlaybackHistory) -> Unit = {},
     viewModel: SeriesViewModel = hiltViewModel()
 ) {
@@ -129,6 +133,7 @@ fun SeriesScreen(
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
             onSeriesBrandClick = onSeriesBrandClick,
+            onDynamicBrandCardClick = onDynamicBrandCardClick,
             onNavigateToLive = onNavigateToLiveTv,
             onNavigateToRadar = onNavigateToRadar,
             onNavigateToCatchUp = onNavigateToCatchUp,
@@ -153,6 +158,7 @@ fun SeriesScreen(
             onSeriesClick = onSeriesClick,
             onCategoryClick = onCategoryClick,
             onSeriesBrandClick = onSeriesBrandClick,
+            onDynamicBrandCardClick = onDynamicBrandCardClick,
             onResumeHistoryItem = onResumeHistoryItem,
             viewModel = viewModel
         )
@@ -173,6 +179,7 @@ private fun MobileSeriesScreenContent(
     onSeriesClick: (Series) -> Unit,
     onCategoryClick: (categoryId: String, categoryName: String) -> Unit,
     onSeriesBrandClick: (brandId: String) -> Unit,
+    onDynamicBrandCardClick: (BrandCardConfig) -> Unit,
     onResumeHistoryItem: (PlaybackHistory) -> Unit,
     viewModel: SeriesViewModel
 ) {
@@ -375,13 +382,26 @@ private fun MobileSeriesScreenContent(
                 }
             }
 
-            // 2.5. BROWSE SERIES BY BRAND HORIZONTAL SHELF
+            // 2.5. BROWSE SERIES BY BRAND HORIZONTAL SHELF (Cloudflare Series surface cards with offline fallback)
             item(key = "mobile_browse_series_by_brand_shelf") {
-                BrowseSeriesByBrandShelf(
-                    brandCounts = seriesBrandCounts,
-                    onBrandClick = onSeriesBrandClick,
-                    isTv = false
-                )
+                val brandConfig = LocalBrandConfig.current
+                val seriesBrandCards = remember(brandConfig) { brandConfig.seriesBrandCards() }
+                if (seriesBrandCards.isNotEmpty()) {
+                    DynamicBrandCardsRow(
+                        cards = seriesBrandCards,
+                        onCardClick = onDynamicBrandCardClick,
+                        title = stringResource(R.string.home_explore_by_brand),
+                        isTv = false,
+                        horizontalPadding = 16.dp,
+                        cardWidth = 160.dp
+                    )
+                } else {
+                    BrowseSeriesByBrandShelf(
+                        brandCounts = seriesBrandCounts,
+                        onBrandClick = onSeriesBrandClick,
+                        isTv = false
+                    )
+                }
             }
 
             // 3. WEEKLY TRENDING SERIES — 16:9 Editorial Landscape Cards
