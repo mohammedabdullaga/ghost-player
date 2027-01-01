@@ -125,6 +125,44 @@ fun MeemMobileRailScaffold(
         return
     }
 
+    val activeProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current
+    if (activeProfile.isKids) {
+        val openProfiles = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
+        val kidsTab = when (activeTab) {
+            MobileNavTab.LIVE -> KidsNavTab.LIVE
+            MobileNavTab.MY_AREA -> KidsNavTab.FAVORITES
+            MobileNavTab.SEARCH -> KidsNavTab.SEARCH
+            else -> KidsNavTab.HOME
+        }
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(AppColors.Canvas)
+        ) {
+            KidsOnlyTopNavbar(
+                profile = activeProfile,
+                activeTab = kidsTab,
+                isTv = false,
+                onSelectTab = { selected ->
+                    when (selected) {
+                        KidsNavTab.HOME -> onTabSelected(MobileNavTab.HOME)
+                        KidsNavTab.LIVE -> onTabSelected(MobileNavTab.LIVE)
+                        KidsNavTab.FAVORITES -> onTabSelected(MobileNavTab.MY_AREA)
+                        KidsNavTab.SEARCH -> onNavigateToSearch()
+                    }
+                },
+                onSwitchProfile = openProfiles
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                content = content
+            )
+        }
+        return
+    }
+
     val context = LocalContext.current
     val activity = context as? Activity
     var isExpanded by remember { mutableStateOf(false) }
@@ -215,7 +253,10 @@ fun MeemMobileRailScaffold(
                     horizontalArrangement = if (isExpanded) Arrangement.SpaceBetween else Arrangement.Center
                 ) {
                     if (isExpanded) {
-                        MeemLogo(modifier = Modifier.height(22.dp))
+                        MeemLogo(
+                            height = 26.dp,
+                            maxWidth = 128.dp
+                        )
                     }
                     Surface(
                         onClick = { isExpanded = !isExpanded },
@@ -413,7 +454,10 @@ fun MobileTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            MeemLogo(modifier = Modifier.height(24.dp))
+            MeemLogo(
+                height = 28.dp,
+                maxWidth = 132.dp
+            )
 
             val configuration = LocalConfiguration.current
             val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT

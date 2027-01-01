@@ -52,6 +52,30 @@ const MIGRATION_0012_SQL = fs.readFileSync(
   path.join(__dirname, "../migrations/0012_live_stream_format.sql"),
   "utf8"
 );
+const MIGRATION_0013_SQL = fs.readFileSync(
+  path.join(__dirname, "../migrations/0013_brand_subcards.sql"),
+  "utf8"
+);
+const MIGRATION_0014_SQL = fs.readFileSync(
+  path.join(__dirname, "../migrations/0014_event_strip_kids_backups.sql"),
+  "utf8"
+);
+const MIGRATION_0015_SQL = fs.readFileSync(
+  path.join(__dirname, "../migrations/0015_kids_home_live_package.sql"),
+  "utf8"
+);
+const MIGRATION_0016_SQL = fs.readFileSync(
+  path.join(__dirname, "../migrations/0016_cross_host_support.sql"),
+  "utf8"
+);
+const MIGRATION_0018_SQL = fs.readFileSync(
+  path.join(__dirname, "../migrations/0018_intro_duration_15s.sql"),
+  "utf8"
+);
+const MIGRATION_0019_SQL = fs.readFileSync(
+  path.join(__dirname, "../migrations/0019_profile_avatars.sql"),
+  "utf8"
+);
 
 /**
  * Real SQLite-backed D1 mock executing all brand/card/intro/catalog/hero/commentary/config migrations.
@@ -69,6 +93,12 @@ function createSqliteD1() {
   db.exec(MIGRATION_0010_SQL);
   db.exec(MIGRATION_0011_SQL);
   db.exec(MIGRATION_0012_SQL);
+  db.exec(MIGRATION_0013_SQL);
+  db.exec(MIGRATION_0014_SQL);
+  db.exec(MIGRATION_0015_SQL);
+  db.exec(MIGRATION_0016_SQL);
+  db.exec(MIGRATION_0018_SQL);
+  db.exec(MIGRATION_0019_SQL);
 
   return {
     raw: db,
@@ -700,7 +730,7 @@ test("Custom buyer theme colors & 5-second-capped opening intro (image/video + R
   assert.equal(rangeRes.headers.get("Accept-Ranges"), "bytes");
   assert.equal(rangeRes.headers.get("Content-Range"), "bytes 0-7/16");
 
-  // 2. Reject opening intro duration > 5 seconds
+  // 2. Reject opening intro duration > 15 seconds
   const tooLongRes = await handleRequest(
     new Request("https://panel.example.com/api/v1/admin/brands/meem_tv", {
       method: "PUT",
@@ -710,7 +740,7 @@ test("Custom buyer theme colors & 5-second-capped opening intro (image/video + R
           enabled: true,
           media_type: "video",
           media_url: uploaded.url,
-          duration_sec: 6,
+          duration_sec: 16,
         },
       }),
     }),
@@ -736,7 +766,7 @@ test("Custom buyer theme colors & 5-second-capped opening intro (image/video + R
   );
   assert.equal(missingMediaRes.status, 400);
 
-  // 4. Save valid Custom Buyer Theme + 5s Video Opening Intro
+  // 4. Save valid Custom Buyer Theme + 15s Video Opening Intro
   const saveRes = await handleRequest(
     new Request("https://panel.example.com/api/v1/admin/brands/meem_tv", {
       method: "PUT",
@@ -754,7 +784,7 @@ test("Custom buyer theme colors & 5-second-capped opening intro (image/video + R
           enabled: true,
           media_type: "video",
           media_url: uploaded.url,
-          duration_sec: 5,
+          duration_sec: 15,
         },
       }),
     }),
@@ -762,7 +792,7 @@ test("Custom buyer theme colors & 5-second-capped opening intro (image/video + R
   );
   assert.equal(saveRes.status, 200);
 
-  // Verify public config exposes both custom buyer theme and 5s intro cleanly
+  // Verify public config exposes both custom buyer theme and 15s intro cleanly
   const publicRes = await handleRequest(new Request("https://panel.example.com/api/v1/config/meem_tv"), env);
   assert.equal(publicRes.status, 200);
   const cfg = await publicRes.json();
@@ -775,7 +805,7 @@ test("Custom buyer theme colors & 5-second-capped opening intro (image/video + R
   assert.equal(cfg.intro.enabled, true);
   assert.equal(cfg.intro.media_type, "video");
   assert.equal(cfg.intro.media_url, uploaded.url);
-  assert.equal(cfg.intro.duration_sec, 5);
+  assert.equal(cfg.intro.duration_sec, 15);
 });
 
 test("Brand-wide Media Server connection is admin-only, reused across Live/VOD/Series items, falls back to cache on 403, and persists Brand Card item_order", async () => {
@@ -1399,6 +1429,618 @@ test("live_stream_format defaults to hls and supports m3u8 and ts updates via ad
   ).json();
   assert.equal(afterInvalid.live_stream_format, "ts");
 });
+
+test("Hierarchical Brand Sub-Cards: CRUD, 1-level nesting guard, parent hide, container activation, and cascade delete", async () => {
+  const env = createTestEnv();
+  const authHeader = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+
+  // 1) Create a Main Card as a draft container (0 categories initially)
+  const mainRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        title: "Netflix",
+        content_type: "vod",
+        surface_scope: "movies",
+        show_on_home: true,
+        category_ids: [],
+        enabled: false,
+      }),
+    }),
+    env
+  );
+  assert.equal(mainRes.status, 201);
+  const netflixMain = await mainRes.json();
+  assert.equal(netflixMain.parent_card_id, null);
+
+  // 2) Add two Sub-Cards under Netflix (even with different content_types: vod + series)
+  const kidsRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        parent_card_id: netflixMain.id,
+        title: "Netflix Kids",
+        content_type: "vod",
+        show_on_home: true, // should be forced false for sub-cards
+        category_ids: ["101"],
+        sort_order: 0,
+        enabled: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(kidsRes.status, 201);
+  const kidsCard = await kidsRes.json();
+  assert.equal(kidsCard.parent_card_id, netflixMain.id);
+  assert.equal(kidsCard.surface_scope, "movies");
+  assert.equal(kidsCard.show_on_home, false);
+
+  const actionRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        parent_card_id: netflixMain.id,
+        title: "Netflix Series",
+        content_type: "series",
+        category_ids: ["202"],
+        sort_order: 1,
+        enabled: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(actionRes.status, 201);
+  const seriesSub = await actionRes.json();
+  assert.equal(seriesSub.parent_card_id, netflixMain.id);
+  assert.equal(seriesSub.surface_scope, "movies");
+  assert.equal(seriesSub.content_type, "series");
+
+  // 3) Reject 2nd-level nesting (Sub-Card under a Sub-Card)
+  const deepRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        parent_card_id: kidsCard.id,
+        title: "Too Deep",
+        content_type: "vod",
+        category_ids: ["303"],
+        enabled: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(deepRes.status, 400);
+
+  // 4) While Main Card is disabled, public config MUST hide its Sub-Cards too
+  const pubHidden = await (
+    await handleRequest(new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"), env)
+  ).json();
+  assert.equal(pubHidden.brand_cards.length, 0);
+
+  // 5) Enable the Main Card with 0 direct categories — succeeds because it has enabled Sub-Cards!
+  const enableMainRes = await handleRequest(
+    new Request(`https://panel.example.com/api/v1/admin/brands/meem_tv/cards/${netflixMain.id}`, {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({ enabled: true }),
+    }),
+    env
+  );
+  assert.equal(enableMainRes.status, 200);
+
+  const pubVisible = await (
+    await handleRequest(new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"), env)
+  ).json();
+  assert.equal(pubVisible.brand_cards.length, 3);
+  const subCardsInPub = pubVisible.brand_cards.filter((c) => c.parent_card_id === netflixMain.id);
+  assert.deepEqual(
+    subCardsInPub.map((c) => c.title),
+    ["Netflix Kids", "Netflix Series"]
+  );
+
+  // 6) Deleting Main Card cascades and removes its Sub-Cards
+  const delRes = await handleRequest(
+    new Request(`https://panel.example.com/api/v1/admin/brands/meem_tv/cards/${netflixMain.id}`, {
+      method: "DELETE",
+      headers: authHeader,
+    }),
+    env
+  );
+  assert.equal(delRes.status, 200);
+  const delPayload = await delRes.json();
+  assert.equal(delPayload.deleted_subcards, 2);
+
+  const listAfter = await (
+    await handleRequest(new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+      headers: authHeader,
+    }), env)
+  ).json();
+  assert.equal(listAfter.cards.length, 0);
+});
+
+test("Featured Match Event Strip, Kids Profile Catalog Controls, Config Backups & Restore, and Clone Brand", async () => {
+  const env = createTestEnv();
+  const authHeader = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+
+  // 1) Create Main Card + Sub-Card so Kids Profile & Clone can reference them
+  const mainCard = await (
+    await handleRequest(
+      new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+        method: "POST",
+        headers: authHeader,
+        body: JSON.stringify({
+          title: "Netflix",
+          content_type: "vod",
+          surface_scope: "movies",
+          show_on_home: true,
+          category_ids: ["10"],
+          enabled: true,
+        }),
+      }),
+      env
+    )
+  ).json();
+
+  const kidsSub = await (
+    await handleRequest(
+      new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+        method: "POST",
+        headers: authHeader,
+        body: JSON.stringify({
+          parent_card_id: mainCard.id,
+          title: "Netflix Kids",
+          content_type: "vod",
+          category_ids: ["101"],
+          enabled: true,
+        }),
+      }),
+      env
+    )
+  ).json();
+
+  // 2) Save Featured Match / Event Strip + Kids Profile Controls
+  const putRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv", {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({
+        featured_event: {
+          enabled: true,
+          badge: "LIVE NOW",
+          title: "Real Madrid vs Barcelona",
+          subtitle: "El Clasico · 21:00",
+          channel_id: "180321",
+          channel_name: "beIN Sports 1 4K",
+          cta_label: "Watch Live",
+        },
+        kids_profile: {
+          enabled: true,
+          home_live_category_id: "420",
+          live_category_ids: ["420", "421"],
+          vod_category_ids: ["101"],
+          series_category_ids: ["204"],
+          brand_card_ids: [kidsSub.id],
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(putRes.status, 200);
+
+  const pubCfg = await (
+    await handleRequest(new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"), env)
+  ).json();
+  assert.equal(pubCfg.featured_event.enabled, true);
+  assert.equal(pubCfg.featured_event.title, "Real Madrid vs Barcelona");
+  assert.equal(pubCfg.featured_event.channel_id, "180321");
+  assert.equal(pubCfg.kids_profile.enabled, true);
+  assert.equal(pubCfg.kids_profile.home_live_category_id, "420");
+  assert.deepEqual(pubCfg.kids_profile.live_category_ids, ["420", "421"]);
+  assert.deepEqual(pubCfg.kids_profile.vod_category_ids, ["101"]);
+  assert.deepEqual(pubCfg.kids_profile.series_category_ids, ["204"]);
+  assert.deepEqual(pubCfg.kids_profile.brand_card_ids, [kidsSub.id]);
+
+  // 3) Create a manual backup snapshot, mutate title, then restore snapshot
+  const snapRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/backups", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({ label: "Before Derby Change" }),
+    }),
+    env
+  );
+  assert.equal(snapRes.status, 201);
+  const snap = await snapRes.json();
+  assert.equal(snap.label, "Before Derby Change");
+  assert.equal(snap.card_count, 2);
+
+  // Mutate title and disable event strip
+  await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv", {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({
+        featured_event: { enabled: false, title: "Changed Title" },
+      }),
+    }),
+    env
+  );
+  const afterMutate = await (
+    await handleRequest(new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"), env)
+  ).json();
+  assert.equal(afterMutate.featured_event.enabled, false);
+
+  // Restore snapshot
+  const restoreRes = await handleRequest(
+    new Request(`https://panel.example.com/api/v1/admin/brands/meem_tv/backups/${snap.id}/restore`, {
+      method: "POST",
+      headers: authHeader,
+    }),
+    env
+  );
+  assert.equal(restoreRes.status, 200);
+  const afterRestore = await (
+    await handleRequest(new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"), env)
+  ).json();
+  assert.equal(afterRestore.featured_event.enabled, true);
+  assert.equal(afterRestore.featured_event.title, "Real Madrid vs Barcelona");
+  assert.equal(afterRestore.brand_cards.length, 2);
+  // Kids brand_card_id remapped to the restored sub-card ID
+  const restoredSub = afterRestore.brand_cards.find((c) => c.title === "Netflix Kids");
+  assert.ok(restoredSub);
+  assert.deepEqual(afterRestore.kids_profile.brand_card_ids, [restoredSub.id]);
+
+  // 4) Clone Brand Setup into a brand-new brand with sub-cards & kids card remapping
+  const cloneRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/clone", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        target_brand_id: "sports_plus",
+        app_name: "Sports Plus TV",
+        copy_cards: true,
+        copy_theme: true,
+        copy_kids: true,
+        copy_featured_event: true,
+        copy_commentary: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(cloneRes.status, 201);
+  const cloned = await cloneRes.json();
+  assert.equal(cloned.brand_id, "sports_plus");
+  assert.equal(cloned.app_name, "Sports Plus TV");
+  assert.equal(cloned.featured_event.title, "Real Madrid vs Barcelona");
+  assert.equal(cloned.kids_profile.home_live_category_id, "420");
+  assert.deepEqual(cloned.kids_profile.live_category_ids, ["420", "421"]);
+  assert.equal(cloned.brand_cards.length, 2);
+  const clonedMain = cloned.brand_cards.find((c) => c.title === "Netflix");
+  const clonedSub = cloned.brand_cards.find((c) => c.title === "Netflix Kids");
+  assert.ok(clonedMain && clonedSub);
+  assert.equal(clonedSub.parent_card_id, clonedMain.id);
+  assert.deepEqual(cloned.kids_profile.brand_card_ids, [clonedSub.id]);
+});
+
+test("Event Strip Live Channel Picker fetches from upstream, caches by category, and filters by search query", async () => {
+  const env = createTestEnv();
+  const authHeader = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+
+  // Configure media server credentials for meem_tv
+  await env.DB.prepare(
+    "UPDATE brands SET catalog_host = ?, catalog_username = ?, catalog_password = ? WHERE brand_id = ?"
+  )
+    .bind("https://iptv.example.com", "demo", "secret", "meem_tv")
+    .run();
+
+  const fakeFetch = async (url) => {
+    const u = String(url);
+    if (u.includes("action=get_live_streams") && u.includes("category_id=55")) {
+      return new Response(
+        JSON.stringify([
+          { stream_id: 180321, name: "beIN Sports 1 4K", stream_icon: "https://cdn.example.com/bein1.png", category_id: "55" },
+          { stream_id: 180322, name: "beIN Sports 2 HD", stream_icon: "https://cdn.example.com/bein2.png", category_id: "55" },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("action=get_live_streams")) {
+      return new Response(
+        JSON.stringify([
+          { stream_id: 180321, name: "beIN Sports 1 4K", stream_icon: "https://cdn.example.com/bein1.png", category_id: "55" },
+          { stream_id: 290100, name: "SSC 1 HD", stream_icon: "https://cdn.example.com/ssc1.png", category_id: "66" },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return new Response("[]", { status: 200 });
+  };
+
+  // 1) Fetch specific category -> hits upstream and caches
+  const catRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/catalog/live-channels", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({ category_id: "55" }),
+    }),
+    env,
+    null,
+    fakeFetch
+  );
+  assert.equal(catRes.status, 200);
+  const catData = await catRes.json();
+  assert.equal(catData.source, "live");
+  assert.equal(catData.items.length, 2);
+  assert.equal(catData.items[0].id, "180321");
+  assert.equal(catData.items[0].name, "beIN Sports 1 4K");
+
+  // 2) Fetch "all" with query -> reads from D1 cache and filters
+  const cachedRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/catalog/live-channels", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({ category_id: "all", query: "4k" }),
+    }),
+    env,
+    null,
+    fakeFetch
+  );
+  assert.equal(cachedRes.status, 200);
+  const cachedData = await cachedRes.json();
+  assert.equal(cachedData.source, "cache");
+  assert.equal(cachedData.items.length, 1);
+  assert.equal(cachedData.items[0].id, "180321");
+});
+
+test("Cross-host partner brand linking and cross_host_enabled card flags round-trip in public & admin APIs", async () => {
+  const env = createTestEnv();
+  const authHeader = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+
+  // Migration 0016 auto-links seeded meem_tv <-> arena_live
+  const initialMeemRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"),
+    env
+  );
+  assert.equal(initialMeemRes.status, 200);
+  const initialMeem = await initialMeemRes.json();
+  assert.deepEqual(initialMeem.linked_brand_ids, ["arena_live"]);
+
+  // Update arena_live with custom IPTV hosts
+  const updateArenaRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/arena_live", {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({
+        hosts: ["http://arena-iptv.example.com", "http://arena-backup.example.com"],
+      }),
+    }),
+    env
+  );
+  assert.equal(updateArenaRes.status, 200);
+
+  // Update meem_tv linked_brand_ids (self brand_id & duplicates stripped automatically)
+  const updateMeemRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv", {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({
+        linked_brand_ids: ["arena_live", "meem_tv", "arena_live"],
+      }),
+    }),
+    env
+  );
+  assert.equal(updateMeemRes.status, 200);
+  const updatedMeem = await updateMeemRes.json();
+  assert.deepEqual(updatedMeem.linked_brand_ids, ["arena_live"]);
+  assert.equal(updatedMeem.partner_brands.length, 1);
+  assert.equal(updatedMeem.partner_brands[0].brand_id, "arena_live");
+  assert.deepEqual(updatedMeem.partner_brands[0].hosts, [
+    "http://arena-iptv.example.com",
+    "http://arena-backup.example.com",
+  ]);
+
+  // Create a cross-host shared card on meem_tv
+  const createCardRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/cards", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        title: "beIN Sports",
+        content_type: "live",
+        surface_scope: "live",
+        category_ids: ["10", "11"],
+        enabled: true,
+        cross_host_enabled: true,
+        cross_host_key: "BeIN Sports!!",
+      }),
+    }),
+    env
+  );
+  assert.equal(createCardRes.status, 201);
+  const createdCard = await createCardRes.json();
+  assert.equal(createdCard.cross_host_enabled, true);
+  assert.equal(createdCard.cross_host_key, "bein-sports");
+
+  // Verify public config exposes partner_brands + card cross_host fields
+  const pubRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"),
+    env
+  );
+  assert.equal(pubRes.status, 200);
+  const pub = await pubRes.json();
+  assert.deepEqual(pub.linked_brand_ids, ["arena_live"]);
+  assert.equal(pub.partner_brands.length, 1);
+  assert.equal(pub.partner_brands[0].brand_id, "arena_live");
+  const beinCard = pub.brand_cards.find((c) => c.id === createdCard.id);
+  assert.ok(beinCard);
+  assert.equal(beinCard.cross_host_enabled, true);
+  assert.equal(beinCard.cross_host_key, "bein-sports");
+
+  // Toggle cross_host_enabled off via PUT card
+  const toggleRes = await handleRequest(
+    new Request(`https://panel.example.com/api/v1/admin/brands/meem_tv/cards/${createdCard.id}`, {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({ cross_host_enabled: false }),
+    }),
+    env
+  );
+  assert.equal(toggleRes.status, 200);
+  const toggled = await toggleRes.json();
+  assert.equal(toggled.cross_host_enabled, false);
+  assert.equal(toggled.cross_host_key, "bein-sports");
+});
+
+test("Profile Avatars: R2 avatars upload, CRUD, replacing artwork, default Main/Kids uniqueness, and public config", async () => {
+  const env = createTestEnv();
+  const authHeader = {
+    Authorization: `Bearer ${env.ADMIN_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+
+  // 1) Upload a WebP avatar to the 'avatars' R2 folder
+  const form = new FormData();
+  form.append("brand_id", "meem_tv");
+  form.append("folder", "avatars");
+  form.append("file", new File([new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4])], "man-main.webp", { type: "image/webp" }));
+  const uploadRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.ADMIN_TOKEN}` },
+      body: form,
+    }),
+    env
+  );
+  assert.equal(uploadRes.status, 201);
+  const uploaded = await uploadRes.json();
+  assert.ok(uploaded.key.startsWith("meem_tv/avatars/"));
+  assert.ok(uploaded.url.includes("/assets/meem_tv/avatars/"));
+
+  // 2) Create Main default, Kids default, and an extra avatar
+  const mainRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/avatars", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        avatar_key: "man_main",
+        label: "Classic Man",
+        image_url: uploaded.url,
+        is_kids: false,
+        is_default_main: true,
+        sort_order: 0,
+      }),
+    }),
+    env
+  );
+  assert.equal(mainRes.status, 201);
+  const mainAv = await mainRes.json();
+  assert.equal(mainAv.avatar_key, "man_main");
+  assert.equal(mainAv.is_default_main, true);
+
+  const kidsRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/avatars", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        avatar_key: "kid_main",
+        label: "Kids Boy",
+        image_url: "https://panel.example.com/assets/meem_tv/avatars/kid_main.webp",
+        is_kids: true,
+        is_default_kids: true,
+        sort_order: 1,
+      }),
+    }),
+    env
+  );
+  assert.equal(kidsRes.status, 201);
+  const kidsAv = await kidsRes.json();
+  assert.equal(kidsAv.is_default_kids, true);
+
+  const girlRes = await handleRequest(
+    new Request("https://panel.example.com/api/v1/admin/brands/meem_tv/avatars", {
+      method: "POST",
+      headers: authHeader,
+      body: JSON.stringify({
+        avatar_key: "girl_1",
+        label: "Girl 1",
+        image_url: "https://panel.example.com/assets/meem_tv/avatars/girl_1.webp",
+        is_kids: false,
+        sort_order: 2,
+      }),
+    }),
+    env
+  );
+  assert.equal(girlRes.status, 201);
+  const girlAv = await girlRes.json();
+
+  // 3) Replace main avatar artwork live & switch default main to girl_1 to verify uniqueness
+  const replaceRes = await handleRequest(
+    new Request(`https://panel.example.com/api/v1/admin/brands/meem_tv/avatars/${mainAv.id}`, {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({
+        image_url: "https://panel.example.com/assets/meem_tv/avatars/man_main_v2.webp",
+      }),
+    }),
+    env
+  );
+  assert.equal(replaceRes.status, 200);
+  const replaced = await replaceRes.json();
+  assert.equal(replaced.image_url, "https://panel.example.com/assets/meem_tv/avatars/man_main_v2.webp");
+  assert.equal(replaced.is_default_main, true);
+
+  const promoteRes = await handleRequest(
+    new Request(`https://panel.example.com/api/v1/admin/brands/meem_tv/avatars/${girlAv.id}`, {
+      method: "PUT",
+      headers: authHeader,
+      body: JSON.stringify({ is_default_main: true }),
+    }),
+    env
+  );
+  assert.equal(promoteRes.status, 200);
+
+  // 4) Public config returns all 3 avatars with single default main (girl_1) & single default kids (kid_main)
+  const pubCfg = await (
+    await handleRequest(new Request("https://panel.example.com/api/v1/config/meem_tv?fresh=1"), env)
+  ).json();
+  assert.equal(pubCfg.profile_avatars.length, 3);
+  assert.equal(pubCfg.profile_avatars.filter((a) => a.is_default_main).length, 1);
+  assert.equal(pubCfg.profile_avatars.find((a) => a.is_default_main).avatar_key, "girl_1");
+  assert.equal(pubCfg.profile_avatars.find((a) => a.is_default_kids).avatar_key, "kid_main");
+  assert.equal(pubCfg.profile_avatars.find((a) => a.avatar_key === "man_main").image_url, "https://panel.example.com/assets/meem_tv/avatars/man_main_v2.webp");
+
+  // 5) Delete avatar removes it cleanly
+  const delRes = await handleRequest(
+    new Request(`https://panel.example.com/api/v1/admin/brands/meem_tv/avatars/${kidsAv.id}`, {
+      method: "DELETE",
+      headers: authHeader,
+    }),
+    env
+  );
+  assert.equal(delRes.status, 200);
+  const delPayload = await delRes.json();
+  assert.equal(delPayload.avatars.length, 2);
+});
+
+
+
+
 
 
 

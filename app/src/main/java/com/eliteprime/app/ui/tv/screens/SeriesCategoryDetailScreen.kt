@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.ClickableSurfaceDefaults
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.ui.components.MeemFastImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.ui.screens.series.SeriesViewModel
@@ -381,13 +381,14 @@ private fun SeriesCategoryDetailPosterCard(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
         ) {
-            SubcomposeAsyncImage(
-                model = posterUrl,
+            MeemFastImage(
+                url = posterUrl,
                 contentDescription = cleanTitle,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                error = { ShimmerBox(Modifier.fillMaxSize()) }
+                targetWidthPx = 300,
+                targetHeightPx = 450,
+                logoScale = 0.56f
             )
 
             // 4K Ultra HD Badge / Quality Tag on top-start

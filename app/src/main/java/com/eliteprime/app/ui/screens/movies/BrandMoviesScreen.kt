@@ -58,6 +58,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,16 +135,64 @@ fun BrandMoviesScreen(
         else -> 3
     }
     val horizontalPad = if (isTv) 28.dp else 16.dp
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = viewModel.lastGridFirstVisibleIndex,
+        initialFirstVisibleItemScrollOffset = viewModel.lastGridFirstVisibleOffset
+    )
     val heroPlayFocusRequester = remember { FocusRequester() }
+    val restoreItemFocusRequester = remember { FocusRequester() }
     val heroHasFocus = remember { mutableStateOf(false) }
+    val restoreTargetStreamId = viewModel.lastFocusedStreamId
+    var initialTvFocusHandled by remember(brand.id) { mutableStateOf(false) }
+
+    // Continuously persist grid scroll position so returning from Details/Player resumes exact row
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }.collect { (idx, offset) ->
+            viewModel.recordGridScroll(idx, offset)
+        }
+    }
 
     LaunchedEffect(isTv, uiState.isLoading, uiState.heroMovie?.streamId) {
-        if (isTv && !uiState.isLoading && uiState.heroMovie != null) {
-            gridState.scrollToItem(0, 0)
-            delay(80)
-            runCatching { heroPlayFocusRequester.requestFocus() }
-            gridState.scrollToItem(0, 0)
+        if (isTv && !uiState.isLoading && !initialTvFocusHandled) {
+            val savedId = viewModel.lastFocusedStreamId
+            val movieIdx = if (savedId != null) {
+                uiState.filteredMovies.indexOfFirst { it.streamId == savedId }
+            } else {
+                -1
+            }
+            if (movieIdx >= 0) {
+                initialTvFocusHandled = true
+                val headerCount =
+                    (if (uiState.heroMovie != null) 1 else 0) +
+                        (if (!isWideLayout) 1 else 0) +
+                        (if (brand.subCategories.size > 1) 1 else 0) +
+                        1
+                val targetGridIdx = headerCount + movieIdx
+                withFrameNanos { }
+                val isCurrentlyVisible =
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == targetGridIdx }
+                if (!isCurrentlyVisible) {
+                    gridState.scrollToItem(targetGridIdx)
+                    withFrameNanos { }
+                }
+                if (runCatching { restoreItemFocusRequester.requestFocus() }.isFailure) {
+                    delay(60)
+                    withFrameNanos { }
+                    if (runCatching { restoreItemFocusRequester.requestFocus() }.isFailure) {
+                        delay(120)
+                        withFrameNanos { }
+                        runCatching { restoreItemFocusRequester.requestFocus() }
+                    }
+                }
+            } else if (uiState.heroMovie != null) {
+                initialTvFocusHandled = true
+                gridState.scrollToItem(0, 0)
+                delay(80)
+                runCatching { heroPlayFocusRequester.requestFocus() }
+                gridState.scrollToItem(0, 0)
+            }
         }
     }
 
@@ -217,15 +267,27 @@ fun BrandMoviesScreen(
                     BrandCollectionHeroHeader(
                         brand = brand,
                         hero = uiState.heroMovie!!,
+                        tmdbLogoUrl = uiState.heroLogoUrl,
                         primaryColor = primaryColor,
                         secondaryColor = secondaryColor,
                         onPrimaryColor = onPrimaryColor,
                         surfaceColor = surfaceColor,
                         isTv = isTv,
                         playFocusRequester = if (isTv) heroPlayFocusRequester else null,
-                        onHeroFocusChanged = { heroHasFocus.value = it },
-                        onPlayClick = { onPlayMovie(uiState.heroMovie!!.movie) },
-                        onDetailsClick = { onMovieClick(uiState.heroMovie!!.movie) }
+                        onHeroFocusChanged = { focused ->
+                            heroHasFocus.value = focused
+                            if (focused) {
+                                viewModel.lastFocusedStreamId = null
+                            }
+                        },
+                        onPlayClick = {
+                            viewModel.clearSavedFocusAndScroll()
+                            onPlayMovie(uiState.heroMovie!!.movie)
+                        },
+                        onDetailsClick = {
+                            viewModel.clearSavedFocusAndScroll()
+                            onMovieClick(uiState.heroMovie!!.movie)
+                        }
                     )
                 }
             }
@@ -328,11 +390,36 @@ fun BrandMoviesScreen(
                         items = uiState.filteredMovies,
                         key = { "brand_movie_${it.streamId}" }
                     ) { item ->
+                        val itemModifier = Modifier
+                            .then(
+                                if (item.streamId == restoreTargetStreamId) {
+                                    Modifier.focusRequester(restoreItemFocusRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    viewModel.recordFocusedMovie(
+                                        streamId = item.streamId,
+                                        firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                        firstVisibleOffset = gridState.firstVisibleItemScrollOffset
+                                    )
+                                }
+                            }
                         BrandMoviePosterCard(
                             item = item,
                             primaryColor = primaryColor,
                             isTv = isTv,
-                            onClick = { onMovieClick(item.movie) }
+                            modifier = itemModifier,
+                            onClick = {
+                                viewModel.recordFocusedMovie(
+                                    streamId = item.streamId,
+                                    firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                    firstVisibleOffset = gridState.firstVisibleItemScrollOffset
+                                )
+                                onMovieClick(item.movie)
+                            }
                         )
                     }
                 }
@@ -462,6 +549,7 @@ private fun BrandCollectionTopBar(
 private fun BrandCollectionHeroHeader(
     brand: VodBrandConfig,
     hero: VodBrandMovieItem,
+    tmdbLogoUrl: String?,
     primaryColor: Color,
     secondaryColor: Color,
     onPrimaryColor: Color,
@@ -579,14 +667,16 @@ private fun BrandCollectionHeroHeader(
                 }
             }
 
-            Text(
-                text = hero.cleanTitle,
-                color = Color.White,
+            com.eliteprime.app.ui.components.DetailTitleOrLogo(
+                title = hero.cleanTitle,
+                logoUrl = tmdbLogoUrl,
+                logoMaxHeight = if (isTv) 48.dp else 44.dp,
+                logoMaxWidth = if (isTv) 320.dp else 230.dp,
                 fontSize = if (isTv) 23.sp else 20.sp,
-                fontWeight = FontWeight.ExtraBold,
+                lineHeight = if (isTv) 27.sp else 24.sp,
                 maxLines = if (isTv) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = if (isTv) 27.sp else 24.sp
+                titleColor = Color.White,
+                captionColor = Color.White.copy(alpha = 0.78f)
             )
 
             hero.movie.plot?.trim()?.takeIf { it.length > 12 }?.let { overview ->
@@ -1131,6 +1221,7 @@ private fun BrandMoviePosterCard(
     item: VodBrandMovieItem,
     primaryColor: Color,
     isTv: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1171,7 +1262,7 @@ private fun BrandMoviePosterCard(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .zIndex(if (isFocused) 2f else 0f)
             .graphicsLayer {

@@ -119,7 +119,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.ui.components.MeemFastImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.model.BeinShelfTab
 import com.eliteprime.app.data.model.BrandCatalogRegistry
@@ -135,6 +135,7 @@ import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.BrandArtworkCard
+import com.eliteprime.app.ui.components.LiveChannelZapBanner
 import com.eliteprime.app.ui.components.MeemAppLogoPlaceholder
 import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.ui.screens.player.AspectRatio
@@ -203,6 +204,21 @@ fun BrandCatalogScreen(
     var showFullscreenAudioDialog by remember { mutableStateOf(false) }
     var showFullscreenSubtitleDialog by remember { mutableStateOf(false) }
     var fullscreenInteractionTick by remember { mutableIntStateOf(0) }
+    var zapBannerTick by remember { mutableIntStateOf(0) }
+    var showZapBanner by remember { mutableStateOf(false) }
+
+    LaunchedEffect(zapBannerTick) {
+        if (zapBannerTick > 0) {
+            showZapBanner = true
+            delay(2500L)
+            showZapBanner = false
+        }
+    }
+
+    val triggerChannelZap: (Int) -> Unit = { delta ->
+        viewModel.switchChannelRelative(delta)
+        zapBannerTick++
+    }
 
     var rootOffsetInWindow by remember { mutableStateOf(Offset.Zero) }
     var previewLeftPx by remember { mutableIntStateOf(0) }
@@ -314,12 +330,23 @@ fun BrandCatalogScreen(
         uiState.groupedEntries.isNotEmpty()
     ) {
         if (isTv && !isFullScreen && !uiState.isDirectoryMode && !uiState.isLoading && uiState.groupedEntries.isNotEmpty()) {
-            val targetKey = viewModel.lastFocusedListKey
-                ?: uiState.groupedEntries.first().stableKey
-            repeat(12) {
+            val savedKey = viewModel.lastFocusedListKey
+            val targetKey = savedKey ?: uiState.groupedEntries.first().stableKey
+            val targetIdx = uiState.groupedEntries.indexOfFirst { it.stableKey == targetKey }
+            if (targetIdx > 0) {
+                val alreadyVisible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                if (!alreadyVisible) {
+                    channelListState.scrollToItem(targetIdx)
+                }
+            }
+            repeat(12) { attempt ->
                 delay(35)
                 val req = channelFocusRequesters[targetKey]
-                    ?: channelFocusRequesters[uiState.groupedEntries.first().stableKey]
+                    ?: if (targetIdx < 0 || attempt >= 8) {
+                        channelFocusRequesters[uiState.groupedEntries.first().stableKey]
+                    } else {
+                        null
+                    }
                 if (req != null) {
                     val focused = try {
                         req.requestFocus()
@@ -478,6 +505,35 @@ fun BrandCatalogScreen(
                     colors = listOf(AppColors.Canvas, AppColors.CanvasElevated, AppColors.Canvas)
                 )
             )
+            .onPreviewKeyEvent { event ->
+                if (!isPortraitMobile && isFullScreen && !isAnyFullscreenDialogOpen && event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.ChannelUp, Key.PageUp -> {
+                            triggerChannelZap(1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.ChannelDown, Key.PageDown -> {
+                            triggerChannelZap(-1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionUp -> if (!showFullscreenControls) {
+                            triggerChannelZap(1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionDown -> if (!showFullscreenControls) {
+                            triggerChannelZap(-1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight -> if (!showFullscreenControls) {
+                            showZapBanner = false
+                            showFullscreenControls = true
+                            fullscreenInteractionTick++
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
+                false
+            }
             .onGloballyPositioned { coords ->
                 rootOffsetInWindow = coords.positionInWindow()
             }
@@ -776,11 +832,19 @@ fun BrandCatalogScreen(
                             fullscreenInteractionTick++
                             when (event.key) {
                                 Key.ChannelUp, Key.PageUp -> {
-                                    viewModel.switchChannelRelative(1)
+                                    triggerChannelZap(1)
                                     return@onPreviewKeyEvent true
                                 }
                                 Key.ChannelDown, Key.PageDown -> {
-                                    viewModel.switchChannelRelative(-1)
+                                    triggerChannelZap(-1)
+                                    return@onPreviewKeyEvent true
+                                }
+                                Key.DirectionUp -> if (!showFullscreenControls && !isAnyFullscreenDialogOpen) {
+                                    triggerChannelZap(1)
+                                    return@onPreviewKeyEvent true
+                                }
+                                Key.DirectionDown -> if (!showFullscreenControls && !isAnyFullscreenDialogOpen) {
+                                    triggerChannelZap(-1)
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -798,16 +862,17 @@ fun BrandCatalogScreen(
                                 if (event.type == KeyEventType.KeyDown) {
                                     when (event.key) {
                                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight -> {
+                                            showZapBanner = false
                                             showFullscreenControls = true
                                             fullscreenInteractionTick++
                                             true
                                         }
                                         Key.DirectionUp, Key.ChannelUp, Key.PageUp -> {
-                                            viewModel.switchChannelRelative(1)
+                                            triggerChannelZap(1)
                                             true
                                         }
                                         Key.DirectionDown, Key.ChannelDown, Key.PageDown -> {
-                                            viewModel.switchChannelRelative(-1)
+                                            triggerChannelZap(-1)
                                             true
                                         }
                                         else -> false
@@ -849,11 +914,26 @@ fun BrandCatalogScreen(
                     contentType = PlayerContentType.LIVE_TV,
                     hasNextEpisode = uiState.filteredChannels.size > 1,
                     hasPreviousEpisode = uiState.filteredChannels.size > 1,
-                    onNextEpisode = { viewModel.switchChannelRelative(1) },
-                    onPreviousEpisode = { viewModel.switchChannelRelative(-1) },
+                    onNextEpisode = { triggerChannelZap(1) },
+                    onPreviousEpisode = { triggerChannelZap(-1) },
                     channelLogoUrl = activePreviewChannel.streamIcon,
                     videoFormat = videoFormat,
                     modifier = Modifier.fillMaxSize()
+                )
+
+                val currentZapIndex = remember(activePreviewChannel.streamId, uiState.filteredChannels) {
+                    val idx = uiState.filteredChannels.indexOfFirst { it.streamId == activePreviewChannel.streamId }
+                    if (idx >= 0) idx + 1 else 0
+                }
+                LiveChannelZapBanner(
+                    visible = showZapBanner && !showFullscreenControls && !isAnyFullscreenDialogOpen,
+                    channelName = activePreviewChannel.displayName,
+                    channelLogoUrl = activePreviewChannel.streamIcon,
+                    channelNumber = currentZapIndex,
+                    totalChannels = uiState.filteredChannels.size,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 30.dp)
                 )
 
                 if (showFullscreenDiagnostics) {
@@ -1527,27 +1607,17 @@ private fun BrandChannelLogoThumb(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (!logoUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-                model = logoUrl,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(2.dp),
-                error = {
-                    MeemAppLogoPlaceholder(
-                        modifier = Modifier.fillMaxSize(),
-                        logoScale = 0.70f
-                    )
-                }
-            )
-        } else {
-            MeemAppLogoPlaceholder(
-                modifier = Modifier.fillMaxSize(),
-                logoScale = 0.70f
-            )
-        }
+        MeemFastImage(
+            url = logoUrl,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(2.dp),
+            targetWidthPx = 160,
+            targetHeightPx = 160,
+            logoScale = 0.70f
+        )
     }
 }
 

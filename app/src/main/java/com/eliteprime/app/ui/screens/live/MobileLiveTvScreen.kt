@@ -233,7 +233,11 @@ fun MobileLiveTvScreen(
     }
             val brandPalette = LocalBrandPalette.current
             val brandShapes = LocalBrandShapes.current
-            val liveBrandCards = remember(brandConfig) { brandConfig.liveBrandCards() }
+            val isKidsProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+            val liveBrandCards = remember(brandConfig, isKidsProfile) {
+                val base = brandConfig.liveBrandCards()
+                if (isKidsProfile) com.eliteprime.app.domain.model.KidsCatalogFilter.filterBrandCards(base, brandConfig.kidsProfile) else base
+            }
             if (liveBrandCards.isNotEmpty()) {
                 androidx.compose.foundation.lazy.LazyRow(
                     modifier = Modifier
@@ -1410,7 +1414,10 @@ private fun LiveTopNavBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            MeemLogo(textSize = 20.sp)
+            MeemLogo(
+                height = 28.dp,
+                maxWidth = 132.dp
+            )
 
             Spacer(modifier = Modifier.width(32.dp))
 

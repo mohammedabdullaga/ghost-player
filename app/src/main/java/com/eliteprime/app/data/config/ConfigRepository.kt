@@ -69,6 +69,10 @@ class ConfigRepository @Inject constructor(
 
     fun currentBrandConfig(): BrandConfig = cloudflareConfigRepository.currentConfig()
 
+    fun currentAppBrandId(): String = cloudflareConfigRepository.getAppBrandId()
+
+    fun currentCatalogBrandId(): String = cloudflareConfigRepository.getActiveCatalogBrandId()
+
     fun getDefaultLiveStreamFormat(): LiveStreamFormatMode =
         cloudflareConfigRepository.currentConfig().resolvedLiveStreamFormat()
 
@@ -88,6 +92,84 @@ class ConfigRepository @Inject constructor(
         )
         syncBrandConfigUpdate(brand)
         brand.toConfigResponse()
+    }
+
+    suspend fun activateCatalogBrand(
+        catalogBrandId: String?,
+        forceRefresh: Boolean = true
+    ): BrandConfig = withContext(Dispatchers.IO) {
+        val merged = cloudflareConfigRepository.setActiveCatalogBrandId(
+            catalogBrandId = catalogBrandId,
+            forceRefresh = forceRefresh
+        )
+        syncBrandConfigUpdate(merged)
+        merged
+    }
+
+    fun resetCatalogBrandToAppDefault() {
+        cloudflareConfigRepository.resetCatalogBrandToAppDefault()
+    }
+
+    /**
+     * Ordered login candidates: installed app's own IPTV hosts first, followed by hosts of
+     * Cloudflare-linked partner brands (e.g. Arena hosts inside MeeM TV app).
+     */
+    data class LoginHostCandidate(
+        val url: String,
+        val brandId: String,
+        val priority: Int
+    )
+
+    fun getLoginHosts(): List<LoginHostCandidate> {
+        val appCfg = cloudflareConfigRepository.currentAppConfig()
+        val appBrandId = appCfg.brandId.trim().lowercase().ifBlank { cloudflareConfigRepository.getAppBrandId() }
+        val combined = mutableListOf<LoginHostCandidate>()
+
+        fun addUnique(rawUrl: String?, ownerBrandId: String) {
+            val normalized = rawUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return
+            if (combined.none { it.url.trimEnd('/').equals(normalized, ignoreCase = true) }) {
+                combined.add(
+                    LoginHostCandidate(
+                        url = normalized,
+                        brandId = ownerBrandId,
+                        priority = combined.size + 1
+                    )
+                )
+            }
+        }
+
+        // 1) Own brand's hosts always tried first
+        appCfg.resolvedHosts().forEach { addUnique(it, appBrandId) }
+
+        // 2) Linked partner brands' hosts tried seamlessly on fallback
+        appCfg.resolvedPartnerBrands().forEach { partner ->
+            val partnerId = partner.brandId.trim().lowercase()
+            if (partnerId.isNotBlank()) {
+                partner.resolvedHosts().forEach { addUnique(it, partnerId) }
+            }
+        }
+
+        if (combined.isEmpty()) {
+            HARDCODED_HOSTS.forEach { addUnique(it.url, appBrandId) }
+        }
+        return combined
+    }
+
+    fun resolveCatalogBrandIdForHost(serverUrl: String): String {
+        val normalizedTarget = serverUrl.trim().trimEnd('/').lowercase()
+        val appCfg = cloudflareConfigRepository.currentAppConfig()
+        val appBrandId = appCfg.brandId.trim().lowercase().ifBlank { cloudflareConfigRepository.getAppBrandId() }
+        if (normalizedTarget.isBlank()) return appBrandId
+
+        if (appCfg.resolvedHosts().any { it.trim().trimEnd('/').lowercase() == normalizedTarget }) {
+            return appBrandId
+        }
+        for (partner in appCfg.resolvedPartnerBrands()) {
+            if (partner.resolvedHosts().any { it.trim().trimEnd('/').lowercase() == normalizedTarget }) {
+                return partner.brandId.trim().lowercase()
+            }
+        }
+        return appBrandId
     }
 
     fun getActiveHosts(): List<HostEntry> {

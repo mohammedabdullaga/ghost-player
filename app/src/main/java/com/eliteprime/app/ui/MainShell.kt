@@ -20,7 +20,8 @@ fun MainShell(
     globalPlayerState: GlobalPlayerState,
     preferenceRepository: PreferenceRepository,
     lastDestinationStore: LastDestinationStore,
-    startDestination: String = "login"
+    startDestination: String = "login",
+    skipLastDestinationRestore: Boolean = false
 ) {
     val navController = rememberNavController()
 
@@ -44,7 +45,8 @@ fun MainShell(
             globalPlayerState = globalPlayerState,
             preferenceRepository = preferenceRepository,
             lastDestinationStore = lastDestinationStore,
-            startDestination = startDestination, 
+            startDestination = startDestination,
+            skipLastDestinationRestore = skipLastDestinationRestore,
             modifier = Modifier.fillMaxSize()
         )
     }

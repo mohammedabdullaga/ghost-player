@@ -44,7 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.ui.components.MeemFastImage
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.local.entity.Movie
@@ -365,26 +365,91 @@ private fun MobileHomeScreenContent(
 
     val isSyncing by viewModel.isSyncing.collectAsState()
     val brandConfig = LocalBrandConfig.current
+    val activeProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current
+    val isKidsMode = activeProfile.isKids
     val isVelvetRose = LocalBrandPalette.current.isVelvetRose
-    val homeBrandCards = remember(brandConfig) { brandConfig.resolvedHomeBrandCards() }
+    val homeBrandCards = remember(brandConfig, isKidsMode) {
+        val raw = brandConfig.resolvedHomeBrandCards()
+        if (isKidsMode) {
+            com.eliteprime.app.domain.model.KidsCatalogFilter.filterBrandCards(raw, brandConfig.kidsProfile)
+        } else {
+            raw
+        }
+    }
     val enabledShelves = remember(uiState.homeShelves) {
         uiState.homeShelves.filter { it.enabled }.map { it.id }
     }
-    val orderedHomeRows = remember(brandConfig.ui.homeRowOrder, enabledShelves, uiState.hasCustomHomeShelves) {
-        resolveOrderedHomeRows(
+    val orderedHomeRows = remember(brandConfig.ui.homeRowOrder, enabledShelves, uiState.hasCustomHomeShelves, isKidsMode) {
+        val base = resolveOrderedHomeRows(
             remoteRowOrder = brandConfig.ui.homeRowOrder,
             enabledLocalShelves = enabledShelves,
             hasCustomLocalOrder = uiState.hasCustomHomeShelves
         )
+        if (isKidsMode) base.filterNot { it == "top_matches" } else base
     }
 
+    val openProfilePicker = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
+
     val homeContent: @Composable (Modifier) -> Unit = { listModifier ->
-        LazyColumn(
+        if (isKidsMode) {
+            com.eliteprime.app.ui.components.KidsEasyHomeContent(
+                profile = activeProfile,
+                uiState = uiState,
+                approvedBrandCards = homeBrandCards,
+                isTv = false,
+                isCompactPortrait = false,
+                scrollState = scrollState,
+                onSwitchProfile = openProfilePicker,
+                onNavigateToLive = onNavigateToLiveTv,
+                onNavigateToMovies = onNavigateToMovies,
+                onNavigateToSeries = onNavigateToSeries,
+                onNavigateToFavorites = onNavigateToFavorites,
+                onChannelClick = onChannelClick,
+                onMovieClick = onMovieClick,
+                onSeriesClick = onSeriesClick,
+                onResumeHistory = onResumeHistoryItem,
+                onToggleFavoriteMovie = { viewModel.toggleFavorite(it) },
+                onToggleFavoriteSeries = { viewModel.toggleFavorite(it) },
+                onDynamicBrandCardClick = onDynamicBrandCardClick,
+                modifier = listModifier,
+                onResolveSpotlightLogo = { heroKey, streamId, rawTitle, isSeries, knownTmdbId ->
+                    viewModel.resolveHeroLogo(
+                        heroKey = heroKey,
+                        streamId = streamId,
+                        rawTitle = rawTitle,
+                        isSeries = isSeries,
+                        knownTmdbId = knownTmdbId
+                    )
+                }
+            )
+        } else LazyColumn(
             state = scrollState,
             modifier = listModifier,
             contentPadding = PaddingValues(top = if (isVelvetRose) 6.dp else 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (!isKidsMode && brandConfig.featuredEvent.isActive()) {
+                item(key = "home_featured_event_strip") {
+                    com.eliteprime.app.ui.components.MeemFeaturedEventStrip(
+                        event = brandConfig.featuredEvent,
+                        isTv = false,
+                        onWatchClick = {
+                            viewModel.resolveFeaturedEventChannel(
+                                channelId = brandConfig.featuredEvent.resolvedChannelIdLong(),
+                                channelName = brandConfig.featuredEvent.channelName
+                            ) { resolvedChannel ->
+                                if (resolvedChannel != null) {
+                                    onChannelClick(resolvedChannel)
+                                } else {
+                                    onNavigateToLiveTv()
+                                }
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
             orderedHomeRows.forEach { rowKey ->
                 when (rowKey) {
                     "hero_stage" -> {
@@ -416,8 +481,7 @@ private fun MobileHomeScreenContent(
                                         }
                                     }
                                     val heroKey = "${hero.type}:${hero.id}"
-                                    LaunchedEffect(heroKey, brandConfig.ui.heroLogoEnabled) {
-                                        if (!brandConfig.ui.heroLogoEnabled) return@LaunchedEffect
+                                    LaunchedEffect(heroKey) {
                                         val knownTmdbId = when (val orig = hero.originalItem) {
                                             is Movie -> orig.tmdbId.toInt().takeIf { it > 0 }
                                             is Series -> orig.tmdbId.toInt().takeIf { it > 0 }
@@ -513,7 +577,7 @@ private fun MobileHomeScreenContent(
                                     cardWidth = 176.dp
                                 )
                             }
-                        } else {
+                        } else if (!isKidsMode) {
                             item(key = "home_explore_by_brand_row") {
                                 ExploreByBrandShelf(
                                     onBrandClick = onBrandClick,
@@ -659,7 +723,10 @@ private fun MobileHomeScreenContent(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         contentPadding = PaddingValues(horizontal = 20.dp)
                                     ) {
-                                        itemsIndexed(uiState.continueWatching, key = { _, h -> "cw_${h.id}" }) { _, history ->
+                                        itemsIndexed(
+                                            uiState.continueWatching,
+                                            key = { idx, h -> "cw_${h.type}_${h.streamId}_${h.seriesId ?: 0L}_$idx" }
+                                        ) { _, history ->
                                             MobileContinueWatchingCard(
                                                 history = history,
                                                 onClick = { onResumeHistoryItem(history) },
@@ -823,7 +890,7 @@ private fun MobileHomeScreenContent(
         }
     }
 
-    if (isVelvetRose) {
+    if (isVelvetRose && !isKidsMode) {
         Column(modifier = Modifier.fillMaxSize()) {
             MeemSmartNavbar(
                 activePill = SmartNavPill.HOME,
@@ -972,20 +1039,17 @@ internal fun MobileFavoriteChannelHomeCard(
                 .background(AppColors.Surface),
             contentAlignment = Alignment.Center
         ) {
-            if (iconUrl != null) {
-                SubcomposeAsyncImage(
-                    model = iconUrl,
-                    contentDescription = cleanName,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(12.dp),
-                    contentScale = ContentScale.Fit,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f)
-            }
+            MeemFastImage(
+                url = iconUrl,
+                contentDescription = cleanName,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                contentScale = ContentScale.Fit,
+                targetWidthPx = 180,
+                targetHeightPx = 180,
+                logoScale = 0.45f
+            )
 
             Surface(
                 modifier = Modifier
@@ -1165,18 +1229,15 @@ fun MobilePosterCardWithTag(
                     .aspectRatio(2f / 3f)
                     .background(com.eliteprime.app.ui.theme.AppColors.Surface)
             ) {
-                if (validPosterUrl != null) {
-                    SubcomposeAsyncImage(
-                        model = validPosterUrl,
-                        contentDescription = cleanTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
-                    )
-                } else {
-                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
-                }
+                MeemFastImage(
+                    url = validPosterUrl,
+                    contentDescription = cleanTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    targetWidthPx = 300,
+                    targetHeightPx = 450,
+                    logoScale = 0.56f
+                )
             }
 
             // Generous fixed-height bottom-docked metadata strip so rating & year never clip
@@ -1372,18 +1433,15 @@ private fun MobileContinueWatchingCard(
                 .aspectRatio(16f / 9f)
                 .background(com.eliteprime.app.ui.theme.AppColors.Surface)
         ) {
-            if (validArtworkUrl != null) {
-                SubcomposeAsyncImage(
-                    model = validArtworkUrl,
-                    contentDescription = cleanTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
-            }
+            MeemFastImage(
+                url = validArtworkUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 440,
+                targetHeightPx = 248,
+                logoScale = 0.48f
+            )
 
             LinearProgressIndicator(
                 progress = { progress },

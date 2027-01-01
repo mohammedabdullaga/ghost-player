@@ -11,6 +11,7 @@ import com.eliteprime.app.data.model.SeriesBrandRegistry
 import com.eliteprime.app.data.model.SeriesBrandSortOption
 import com.eliteprime.app.data.model.SeriesBrandTagFilter
 import com.eliteprime.app.data.repository.SeriesBrandRepository
+import com.eliteprime.app.data.repository.TmdbLogoRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +28,7 @@ data class BrandSeriesUiState(
     val allSeries: List<SeriesBrandItem> = emptyList(),
     val filteredSeries: List<SeriesBrandItem> = emptyList(),
     val heroSeries: SeriesBrandItem? = null,
+    val heroLogoUrl: String? = null,
     val selectedSubCategoryId: String = SeriesBrandRegistry.SUB_CATEGORY_ALL,
     val subCategoryCounts: Map<String, Int> = emptyMap(),
     val showOptionalSubCategories: Boolean = false,
@@ -46,7 +48,8 @@ data class BrandSeriesUiState(
 @HiltViewModel
 class BrandSeriesViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val repository: SeriesBrandRepository
+    private val repository: SeriesBrandRepository,
+    private val tmdbLogoRepository: TmdbLogoRepository
 ) : ViewModel() {
 
     private val brand: SeriesBrandConfig = run {
@@ -60,6 +63,27 @@ class BrandSeriesViewModel @Inject constructor(
 
     private var cachedAllSeries: List<SeriesBrandItem> = emptyList()
     private var recomputeJob: Job? = null
+
+    var lastFocusedSeriesId: Long? = null
+    var lastGridFirstVisibleIndex: Int = 0
+    var lastGridFirstVisibleOffset: Int = 0
+
+    fun recordFocusedSeries(seriesId: Long, firstVisibleIndex: Int, firstVisibleOffset: Int) {
+        lastFocusedSeriesId = seriesId
+        lastGridFirstVisibleIndex = firstVisibleIndex.coerceAtLeast(0)
+        lastGridFirstVisibleOffset = firstVisibleOffset.coerceAtLeast(0)
+    }
+
+    fun recordGridScroll(firstVisibleIndex: Int, firstVisibleOffset: Int) {
+        lastGridFirstVisibleIndex = firstVisibleIndex.coerceAtLeast(0)
+        lastGridFirstVisibleOffset = firstVisibleOffset.coerceAtLeast(0)
+    }
+
+    fun clearSavedFocusAndScroll() {
+        lastFocusedSeriesId = null
+        lastGridFirstVisibleIndex = 0
+        lastGridFirstVisibleOffset = 0
+    }
 
     init {
         loadBrandSeriesOnce()
@@ -98,12 +122,31 @@ class BrandSeriesViewModel @Inject constructor(
                     isLoading = false
                 )
             }
+
+            computed.heroSeries?.let { hero ->
+                viewModelScope.launch(Dispatchers.IO) {
+                    val logoUrl = tmdbLogoRepository.resolveLogoForMedia(
+                        streamId = hero.seriesId,
+                        rawTitle = hero.series.name,
+                        isSeries = true,
+                        knownTmdbId = hero.series.tmdbId.takeIf { it > 0L }?.toInt()
+                    )
+                    _uiState.update { state ->
+                        if (state.heroSeries?.seriesId == hero.seriesId) {
+                            state.copy(heroLogoUrl = logoUrl)
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
         }
     }
 
     fun selectSubCategory(subCategoryId: String) {
         val current = _uiState.value
         if (current.selectedSubCategoryId == subCategoryId) return
+        clearSavedFocusAndScroll()
         val isOptional = brand.optionalSubCategories.any { it.id == subCategoryId }
         _uiState.update {
             it.copy(
@@ -119,6 +162,9 @@ class BrandSeriesViewModel @Inject constructor(
         val nextExpanded = !current.showOptionalSubCategories
         val resetToAll = !nextExpanded &&
             brand.optionalSubCategories.any { it.id == current.selectedSubCategoryId }
+        if (resetToAll) {
+            clearSavedFocusAndScroll()
+        }
         _uiState.update {
             it.copy(
                 showOptionalSubCategories = nextExpanded,
@@ -132,23 +178,27 @@ class BrandSeriesViewModel @Inject constructor(
 
     fun selectSort(sortOption: SeriesBrandSortOption) {
         if (_uiState.value.selectedSort == sortOption) return
+        clearSavedFocusAndScroll()
         _uiState.update { it.copy(selectedSort = sortOption) }
         recomputeInMemory()
     }
 
     fun selectTagFilter(tagFilter: SeriesBrandTagFilter) {
         if (_uiState.value.selectedTagFilter == tagFilter) return
+        clearSavedFocusAndScroll()
         _uiState.update { it.copy(selectedTagFilter = tagFilter) }
         recomputeInMemory()
     }
 
     fun updateSearchQuery(query: String) {
         if (_uiState.value.searchQuery == query) return
+        clearSavedFocusAndScroll()
         _uiState.update { it.copy(searchQuery = query) }
         recomputeInMemory()
     }
 
     fun clearFilters() {
+        clearSavedFocusAndScroll()
         _uiState.update {
             it.copy(
                 selectedSubCategoryId = SeriesBrandRegistry.SUB_CATEGORY_ALL,

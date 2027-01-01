@@ -69,34 +69,48 @@ fun MeemCleanMobileTopBar(
                         }
                     }
 
-                    MeemLogo(modifier = Modifier.height(24.dp))
+                    MeemLogo(
+                        height = 28.dp,
+                        maxWidth = 132.dp
+                    )
                 }
 
-                // Compact command search pill
-                Surface(
-                    onClick = onSearchClick,
-                    shape = brandStyle.chipShape,
-                    color = AppColors.Surface,
-                    border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // Compact command search pill
+                    Surface(
+                        onClick = onSearchClick,
+                        shape = brandStyle.chipShape,
+                        color = AppColors.Surface,
+                        border = BorderStroke(brandStyle.borderWidthDp, AppColors.Outline)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = stringResource(R.string.nav_search),
-                            tint = AppColors.Brand,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.nav_search),
-                            color = AppColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(R.string.nav_search),
+                                tint = AppColors.Brand,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.nav_search),
+                                color = AppColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
+
+                    com.eliteprime.app.ui.screens.profiles.ProfileAvatarChip(
+                        profile = com.eliteprime.app.ui.theme.LocalActiveProfile.current,
+                        onClick = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current,
+                        compact = true
+                    )
                 }
             }
         }

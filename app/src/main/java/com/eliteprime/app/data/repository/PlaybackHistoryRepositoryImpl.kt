@@ -7,6 +7,7 @@ import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.data.local.entity.Episode
 import com.eliteprime.app.data.local.entity.Series
 import com.eliteprime.app.data.personalization.TastePersonalizationRepository
+import com.eliteprime.app.domain.model.ProfileHistoryRecord
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import io.objectbox.BoxStore
 import io.objectbox.kotlin.flow
@@ -21,7 +22,8 @@ import javax.inject.Singleton
 class PlaybackHistoryRepositoryImpl @Inject constructor(
     private val boxStore: BoxStore,
     private val userCloudSyncRepository: UserCloudSyncRepository,
-    private val tastePersonalizationRepository: TastePersonalizationRepository
+    private val tastePersonalizationRepository: TastePersonalizationRepository,
+    private val profileRepository: ProfileRepository
 ) : PlaybackHistoryRepository {
     
     private val historyBox = boxStore.boxFor(PlaybackHistory::class.java)
@@ -53,20 +55,26 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
     override fun getRecentlyWatched(limit: Int): Flow<List<PlaybackHistory>> {
         val dbFlow = historyBox.query().orderDesc(PlaybackHistory_.lastPlayedAt).build().flow()
 
-        return combine(dbFlow, _pendingUpdatesFlow) { dbList, pending ->
+        return combine(dbFlow, _pendingUpdatesFlow, profileRepository.activeProfile) { dbList, pending, activeProfile ->
             val allItems = mutableListOf<PlaybackHistory>()
-            allItems.addAll(dbList)
-            
-            val pendingItems = runCatching {
-                synchronized(pendingUpdates) { ArrayList(pending.values) }
-            }.getOrDefault(emptyList())
+            if (activeProfile.isDefaultMain()) {
+                allItems.addAll(dbList)
 
-            pendingItems.forEach { pendingItem ->
-                val existingIndex = allItems.indexOfFirst { it.streamId == pendingItem.streamId && it.type == pendingItem.type }
-                if (existingIndex >= 0) {
-                    allItems[existingIndex] = pendingItem
-                } else {
-                    allItems.add(pendingItem)
+                val pendingItems = runCatching {
+                    synchronized(pendingUpdates) { ArrayList(pending.values) }
+                }.getOrDefault(emptyList())
+
+                pendingItems.forEach { pendingItem ->
+                    val existingIndex = allItems.indexOfFirst { it.streamId == pendingItem.streamId && it.type == pendingItem.type }
+                    if (existingIndex >= 0) {
+                        allItems[existingIndex] = pendingItem
+                    } else {
+                        allItems.add(pendingItem)
+                    }
+                }
+            } else {
+                activeProfile.historyRecords.forEach { rec ->
+                    allItems.add(rec.toPlaybackHistory())
                 }
             }
 
@@ -83,7 +91,7 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
                 } else {
                     "${item.type}_${item.streamId}"
                 }
-                
+
                 if (!groupedBySeriesOrMovie.containsKey(groupKey)) {
                     groupedBySeriesOrMovie[groupKey] = item
                 }
@@ -112,6 +120,10 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getPlaybackHistory(streamId: Long, type: String, providerId: Long): PlaybackHistory? {
+        if (!profileRepository.activeProfile.value.isDefaultMain()) {
+            return profileRepository.findActiveHistoryRecord(streamId, type)?.toPlaybackHistory()
+        }
+
         val key = generateKey(streamId, type, providerId)
         val pending = synchronized(pendingUpdates) {
             pendingUpdates[key]
@@ -131,6 +143,29 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun recordPlayback(history: PlaybackHistory) = withContext(Dispatchers.IO) {
+        if (!profileRepository.activeProfile.value.isDefaultMain()) {
+            if (history.type != "live" && history.type != "catchup") {
+                val base = profileRepository.findActiveHistoryRecord(history.streamId, history.type)
+                val merged = if (base != null) {
+                    history.copy(
+                        name = history.name.ifBlank { base.name },
+                        posterUrl = history.posterUrl?.takeIf { it.isNotBlank() } ?: base.posterUrl,
+                        backdropUrl = history.backdropUrl?.takeIf { it.isNotBlank() } ?: base.backdropUrl,
+                        seriesId = history.seriesId?.takeIf { it > 0L } ?: base.seriesId,
+                        seasonNumber = history.seasonNumber?.takeIf { it > 0 } ?: base.seasonNumber,
+                        episodeNumber = history.episodeNumber?.takeIf { it > 0 } ?: base.episodeNumber,
+                        lastPositionMs = if (history.lastPositionMs > 0L) history.lastPositionMs else base.lastPositionMs,
+                        durationMs = if (history.durationMs > 0L) history.durationMs else base.durationMs
+                    )
+                } else {
+                    history
+                }
+                profileRepository.upsertHistoryRecord(ProfileHistoryRecord.fromPlaybackHistory(merged))
+                emitTasteWatchSignal(merged)
+            }
+            return@withContext
+        }
+
         val key = generateKey(history.streamId, history.type, history.providerId)
         val existing = getPlaybackHistory(history.streamId, history.type, history.providerId)
         val dbEntry = findDbEntry(history.streamId, history.type, history.providerId)
@@ -167,6 +202,24 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
         positionMs: Long,
         durationMs: Long
     ) {
+        if (!profileRepository.activeProfile.value.isDefaultMain()) {
+            if (type != "live" && type != "catchup") {
+                val base = profileRepository.findActiveHistoryRecord(streamId, type)
+                val updated = (base ?: ProfileHistoryRecord(
+                    streamId = streamId,
+                    type = type,
+                    providerId = providerId
+                )).copy(
+                    lastPositionMs = positionMs,
+                    durationMs = durationMs,
+                    lastPlayedAt = System.currentTimeMillis()
+                )
+                profileRepository.upsertHistoryRecord(updated)
+                emitTasteWatchSignal(updated.toPlaybackHistory())
+            }
+            return
+        }
+
         val key = generateKey(streamId, type, providerId)
         val existing = getPlaybackHistory(streamId, type, providerId)
         
@@ -203,15 +256,6 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
                     movie.lastWatchedAt = history.lastPlayedAt
                     movieBox.put(movie)
                 }
-                tastePersonalizationRepository.recordWatchSignalAsync(
-                    streamId = history.streamId,
-                    contentType = "movie",
-                    title = movie?.name ?: history.name,
-                    categoryName = movie?.category?.target?.categoryName.orEmpty(),
-                    rawGenre = movie?.genre.orEmpty(),
-                    watchDurationMs = history.lastPositionMs,
-                    totalDurationMs = history.durationMs
-                )
             }
             "series", "series_episode" -> {
                 episodeBox.get(history.streamId)?.let { ep ->
@@ -220,6 +264,27 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
                     ep.lastWatchedAt = history.lastPlayedAt
                     episodeBox.put(ep)
                 }
+            }
+        }
+        emitTasteWatchSignal(history)
+    }
+
+    private fun emitTasteWatchSignal(history: PlaybackHistory) {
+        when (history.type) {
+            "movie" -> {
+                val movie = movieBox.get(history.streamId)
+                tastePersonalizationRepository.recordWatchSignalAsync(
+                    streamId = history.streamId,
+                    contentType = "movie",
+                    title = movie?.name ?: history.name,
+                    categoryName = movie?.category?.target?.categoryName.orEmpty(),
+                    rawGenre = movie?.genre.orEmpty(),
+                    watchDurationMs = history.lastPositionMs,
+                    totalDurationMs = history.durationMs,
+                    tmdbId = movie?.tmdbId?.toInt() ?: 0
+                )
+            }
+            "series", "series_episode" -> {
                 val targetSeriesId = history.seriesId?.takeIf { it > 0L } ?: history.streamId
                 val series = seriesBox.get(targetSeriesId)
                 tastePersonalizationRepository.recordWatchSignalAsync(
@@ -229,13 +294,18 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
                     categoryName = series?.category?.target?.categoryName.orEmpty(),
                     rawGenre = series?.genre.orEmpty(),
                     watchDurationMs = history.lastPositionMs,
-                    totalDurationMs = history.durationMs
+                    totalDurationMs = history.durationMs,
+                    tmdbId = series?.tmdbId?.toInt() ?: 0
                 )
             }
         }
     }
 
     override suspend fun deleteHistory(streamId: Long, type: String, providerId: Long) = withContext(Dispatchers.IO) {
+        if (!profileRepository.activeProfile.value.isDefaultMain()) {
+            profileRepository.deleteActiveHistoryRecord(streamId, type)
+            return@withContext
+        }
         val key = generateKey(streamId, type, providerId)
         synchronized(pendingUpdates) {
             pendingUpdates.remove(key)
@@ -251,6 +321,10 @@ class PlaybackHistoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun clearAll() = withContext(Dispatchers.IO) {
+        if (!profileRepository.activeProfile.value.isDefaultMain()) {
+            profileRepository.clearActiveHistoryRecords()
+            return@withContext
+        }
         val cleared = runCatching { historyBox.all }.getOrDefault(emptyList())
         synchronized(pendingUpdates) {
             pendingUpdates.clear()

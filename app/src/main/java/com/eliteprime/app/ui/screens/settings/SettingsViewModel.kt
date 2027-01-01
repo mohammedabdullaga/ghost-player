@@ -92,6 +92,7 @@ class SettingsViewModel @Inject constructor(
     private val cloudflareConfigRepository: CloudflareConfigRepository,
     private val userCloudSyncRepository: UserCloudSyncRepository,
     private val tastePersonalizationRepository: TastePersonalizationRepository,
+    private val profileRepository: com.eliteprime.app.data.repository.ProfileRepository,
     val appUpdateManager: AppUpdateManager,
     private val downloadManager: DownloadManager,
     private val speedTestRunner: InternetSpeedTestRunner,
@@ -121,8 +122,14 @@ class SettingsViewModel @Inject constructor(
     val controlPlaneConfig: StateFlow<ControlPlaneConfig> = controlPlaneRepository.config
     val brandConfig: StateFlow<BrandConfig> = cloudflareConfigRepository.brandConfig
     val userThemePreset: StateFlow<String?> = preferenceRepository.userThemePreset
+    val activeProfile: StateFlow<com.eliteprime.app.domain.model.UserProfile> = profileRepository.activeProfile
+    val askProfileOnLaunch: StateFlow<Boolean> = profileRepository.askProfileOnLaunch
     val tasteProfileState: StateFlow<TasteProfileState> = tastePersonalizationRepository.profileState
     val proxyConfig: StateFlow<Socks5ProxyConfig> = controlPlaneRepository.proxyConfig
+
+    fun setAskProfileOnLaunch(enabled: Boolean) {
+        profileRepository.setAskProfileOnLaunch(enabled)
+    }
 
     fun prepareOnboardingRerun(onReady: () -> Unit) {
         viewModelScope.launch {
@@ -136,6 +143,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setUserThemePreset(preset: String?) {
         preferenceRepository.setUserThemePreset(preset)
+        profileRepository.syncActiveProfileTheme(preset)
     }
 
     fun toggleHomeShelf(id: HomeShelfId) {

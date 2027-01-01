@@ -5,8 +5,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -60,6 +63,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import com.eliteprime.app.R
 import com.eliteprime.app.ui.components.MeemLogo
+import com.eliteprime.app.ui.components.MeemLogoVariant
 import com.eliteprime.app.ui.theme.AppColors
 
 enum class TvNavTab {
@@ -102,18 +106,75 @@ fun MeemTvRailScaffold(
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier,
     topBarFocusRequester: FocusRequester? = null,
+    onKidsTopBarMoveDown: (() -> Unit)? = null,
+    showTopEndBrandWatermark: Boolean = (
+        activeTab == TvNavTab.HOME ||
+            activeTab == TvNavTab.MOVIES ||
+            activeTab == TvNavTab.SERIES
+        ),
+    isContentScrolled: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val activeProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current
+    if (activeProfile.isKids) {
+        val openProfiles = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
+        val kidsTab = when (activeTab) {
+            TvNavTab.LIVE -> com.eliteprime.app.ui.components.KidsNavTab.LIVE
+            TvNavTab.FAVORITES -> com.eliteprime.app.ui.components.KidsNavTab.FAVORITES
+            TvNavTab.SEARCH -> com.eliteprime.app.ui.components.KidsNavTab.SEARCH
+            else -> com.eliteprime.app.ui.components.KidsNavTab.HOME
+        }
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(AppColors.Canvas)
+        ) {
+            com.eliteprime.app.ui.components.KidsOnlyTopNavbar(
+                profile = activeProfile,
+                activeTab = kidsTab,
+                isTv = true,
+                topBarFocusRequester = topBarFocusRequester,
+                onMoveDown = onKidsTopBarMoveDown,
+                onSelectTab = { selected ->
+                    when (selected) {
+                        com.eliteprime.app.ui.components.KidsNavTab.HOME -> onTabSelected(TvNavTab.HOME)
+                        com.eliteprime.app.ui.components.KidsNavTab.LIVE -> onTabSelected(TvNavTab.LIVE)
+                        com.eliteprime.app.ui.components.KidsNavTab.FAVORITES -> onTabSelected(TvNavTab.FAVORITES)
+                        com.eliteprime.app.ui.components.KidsNavTab.SEARCH -> onTabSelected(TvNavTab.SEARCH)
+                    }
+                },
+                onSwitchProfile = openProfiles
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                content = content
+            )
+        }
+        return
+    }
+
+    val isProfilePickerActive = com.eliteprime.app.ui.theme.LocalProfilePickerActive.current
+    val isIntroActive = com.eliteprime.app.ui.components.LocalOpeningIntroActive.current
+    val isOverlayBlockingFocus = isProfilePickerActive || isIntroActive
+
     var railHasFocus by remember { mutableStateOf(false) }
     var railCanAcceptFocus by remember { mutableStateOf(false) }
     val railListState = rememberLazyListState()
 
-    // Prevent Android TV's automatic initial-focus assignment from landing on the left rail
-    // when entering or returning to a screen; focus stays on main content until user navigates left.
-    LaunchedEffect(Unit) {
-        delay(220)
-        railCanAcceptFocus = true
+    // Prevent Android TV's automatic focus assignment from landing on the left rail when
+    // entering a screen, dismissing the intro, or selecting/switching a profile.
+    LaunchedEffect(isOverlayBlockingFocus, activeProfile.id) {
+        railCanAcceptFocus = false
+        if (isOverlayBlockingFocus) {
+            railHasFocus = false
+        } else {
+            delay(320)
+            railCanAcceptFocus = true
+        }
     }
+    val effectiveRailCanFocus = railCanAcceptFocus && !isOverlayBlockingFocus
 
     val railWidth by animateDpAsState(
         targetValue = if (railHasFocus) 220.dp else 64.dp,
@@ -136,6 +197,38 @@ fun MeemTvRailScaffold(
                 .padding(start = 82.dp),
             content = content
         )
+
+        // Borderless Top-End brand mark on hero stage: fades out on scroll down or when rail opens
+        AnimatedVisibility(
+            visible = showTopEndBrandWatermark && !railHasFocus && !isContentScrolled,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(140)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .zIndex(6f)
+                .padding(top = 24.dp, end = 34.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                AppColors.Canvas.copy(alpha = 0.52f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                MeemLogo(
+                    height = 28.dp,
+                    maxWidth = 148.dp,
+                    variant = MeemLogoVariant.WORDMARK,
+                    modifier = Modifier.alpha(0.90f)
+                )
+            }
+        }
 
         // Soft backdrop scrim behind expanded drawer for crisp visual separation (RTL-aware)
         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -176,7 +269,13 @@ fun MeemTvRailScaffold(
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
                 .width(railWidth)
                 .fillMaxHeight()
-                .onFocusChanged { railHasFocus = it.hasFocus }
+                .focusProperties {
+                    canFocus = effectiveRailCanFocus
+                    if (!effectiveRailCanFocus) {
+                        onEnter = { cancelFocusChange() }
+                    }
+                }
+                .onFocusChanged { railHasFocus = it.hasFocus && effectiveRailCanFocus }
                 .focusGroup(),
             shape = brandStyle.railShape,
             color = AppColors.CanvasElevated.copy(alpha = if (railHasFocus) 0.96f else 0.90f),
@@ -193,31 +292,40 @@ fun MeemTvRailScaffold(
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 horizontalAlignment = if (railHasFocus) Alignment.Start else Alignment.CenterHorizontally
             ) {
-                // Brand mark header
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .padding(horizontal = if (railHasFocus) 8.dp else 0.dp),
-                    contentAlignment = if (railHasFocus) Alignment.CenterStart else Alignment.Center
+                // Brand wordmark header appears cleanly only when the left rail is expanded
+                AnimatedVisibility(
+                    visible = railHasFocus,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                    exit = fadeOut(tween(120)) + shrinkVertically(tween(150))
                 ) {
-                    if (railHasFocus) {
-                        MeemLogo(modifier = Modifier.height(22.dp))
-                    } else {
+                    Column {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(brandStyle.navItemShape)
-                                .background(AppColors.BrandMuted)
-                                .border(brandStyle.borderWidthDp, AppColors.Brand.copy(alpha = 0.55f), brandStyle.navItemShape),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            MeemLogo(modifier = Modifier.height(17.dp))
+                            MeemLogo(
+                                height = 30.dp,
+                                maxWidth = 156.dp,
+                                variant = MeemLogoVariant.WORDMARK
+                            )
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                val activeProfileInRail = com.eliteprime.app.ui.theme.LocalActiveProfile.current
+                val visibleRailDestinations = remember(activeProfileInRail.isKids) {
+                    if (activeProfileInRail.isKids) {
+                        PrimaryRailDestinations.filter {
+                            it.tab != TvNavTab.RADAR && it.tab != TvNavTab.CATCH_UP
+                        }
+                    } else {
+                        PrimaryRailDestinations
+                    }
+                }
 
                 // Scrollable LazyColumn containing all primary tabs + divider + footer utilities
                 LazyColumn(
@@ -230,8 +338,9 @@ fun MeemTvRailScaffold(
                     contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
                     items(
-                        items = PrimaryRailDestinations,
-                        key = { it.tab.name }
+                        items = visibleRailDestinations,
+                        key = { it.tab.name },
+                        contentType = { "rail_nav_item" }
                     ) { dest ->
                         val isSelected = activeTab == dest.tab
                         MeemTvRailItem(
@@ -239,13 +348,13 @@ fun MeemTvRailScaffold(
                             icon = dest.icon,
                             isSelected = isSelected,
                             expanded = railHasFocus,
-                            canFocus = railCanAcceptFocus,
+                            canFocus = effectiveRailCanFocus,
                             focusRequester = if (isSelected) topBarFocusRequester else null,
                             onClick = { onTabSelected(dest.tab) }
                         )
                     }
 
-                    item(key = "rail_divider") {
+                    item(key = "rail_divider", contentType = "rail_divider") {
                         HorizontalDivider(
                             color = AppColors.Divider,
                             modifier = Modifier
@@ -254,25 +363,43 @@ fun MeemTvRailScaffold(
                         )
                     }
 
-                    item(key = "rail_search") {
+                    item(key = "rail_search", contentType = "rail_nav_item") {
                         MeemTvRailItem(
                             label = stringResource(R.string.nav_search),
                             icon = Icons.Default.Search,
                             isSelected = activeTab == TvNavTab.SEARCH,
                             expanded = railHasFocus,
-                            canFocus = railCanAcceptFocus,
+                            canFocus = effectiveRailCanFocus,
                             focusRequester = if (activeTab == TvNavTab.SEARCH) topBarFocusRequester else null,
                             onClick = { onTabSelected(TvNavTab.SEARCH) }
                         )
                     }
 
-                    item(key = "rail_settings") {
+                    item(key = "rail_profile", contentType = "rail_nav_item") {
+                        val openProfiles = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
+                        MeemTvRailItem(
+                            label = activeProfile.name,
+                            icon = com.eliteprime.app.ui.screens.profiles.profileAvatarIcon(activeProfile.avatarKey),
+                            isSelected = false,
+                            expanded = railHasFocus,
+                            canFocus = effectiveRailCanFocus,
+                            onClick = openProfiles,
+                            leadingContent = {
+                                com.eliteprime.app.ui.screens.profiles.ProfileAvatarBadge(
+                                    profile = activeProfile,
+                                    size = 24.dp
+                                )
+                            }
+                        )
+                    }
+
+                    item(key = "rail_settings", contentType = "rail_nav_item") {
                         MeemTvRailItem(
                             label = stringResource(R.string.nav_settings),
                             icon = Icons.Default.Settings,
                             isSelected = false,
                             expanded = railHasFocus,
-                            canFocus = railCanAcceptFocus,
+                            canFocus = effectiveRailCanFocus,
                             onClick = onNavigateToSettings
                         )
                     }
@@ -290,7 +417,8 @@ private fun MeemTvRailItem(
     expanded: Boolean,
     onClick: () -> Unit,
     canFocus: Boolean = true,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    leadingContent: (@Composable () -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -348,16 +476,20 @@ private fun MeemTvRailItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = when {
-                    isFocused -> AppColors.Canvas
-                    isSelected -> AppColors.Brand
-                    else -> AppColors.TextSecondary
-                },
-                modifier = Modifier.size(19.dp)
-            )
+            if (leadingContent != null) {
+                leadingContent()
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = when {
+                        isFocused -> AppColors.Canvas
+                        isSelected -> AppColors.Brand
+                        else -> AppColors.TextSecondary
+                    },
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             if (expanded) {
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
@@ -415,7 +547,11 @@ fun MeemTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            MeemLogo(modifier = Modifier.height(28.dp))
+            MeemLogo(
+                height = 30.dp,
+                maxWidth = 150.dp,
+                variant = MeemLogoVariant.WORDMARK
+            )
 
             Row(
                 modifier = Modifier.focusGroup(),
@@ -445,6 +581,10 @@ fun MeemTopBar(
                     icon = Icons.Default.Settings,
                     contentDescription = stringResource(R.string.nav_settings),
                     onClick = onNavigateToSettings
+                )
+                com.eliteprime.app.ui.screens.profiles.ProfileAvatarChip(
+                    profile = com.eliteprime.app.ui.theme.LocalActiveProfile.current,
+                    onClick = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
                 )
             }
         }

@@ -5,7 +5,7 @@ import io.objectbox.annotation.Id
 import io.objectbox.annotation.Index
 
 /**
- * Local implicit/explicit user taste signal stored in ObjectBox.
+ * Local implicit/explicit user taste signal stored in ObjectBox, scoped per household [profileId].
  *
  * Supported [signalType] values:
  * - "onboarding_seed": explicit title chosen during onboarding
@@ -17,12 +17,15 @@ import io.objectbox.annotation.Index
 @Entity
 data class TasteSignalEntity(
     @Id var id: Long = 0,
+    @Index var profileId: String = "profile_main",
     @Index var contentKey: String = "",
     var contentType: String = "", // "movie" | "series"
     var title: String = "",
     var categoryName: String = "",
     var genresCsv: String = "",
     var brandKey: String = "",
+    var tmdbId: Int = 0,
+    var originalLanguage: String = "",
     @Index var signalType: String = "",
     var weight: Double = 0.0,
     var watchDurationMs: Long = 0L,

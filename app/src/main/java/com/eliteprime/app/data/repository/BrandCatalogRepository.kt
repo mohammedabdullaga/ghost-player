@@ -25,7 +25,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class BrandCatalogRepository @Inject constructor(
-    private val boxStore: BoxStore
+    private val boxStore: BoxStore,
+    private val profileRepository: ProfileRepository
 ) {
 
     suspend fun getBrandCounts(): Map<String, Int> = withContext(Dispatchers.IO) {
@@ -155,6 +156,7 @@ class BrandCatalogRepository @Inject constructor(
             val stream = liveBox.get(streamId) ?: return@withContext false
             stream.isFavorite = !stream.isFavorite
             liveBox.put(stream)
+            profileRepository.recordFavoriteChange(ProfileRepository.TYPE_LIVE, stream.id, stream.isFavorite)
             stream.isFavorite
         } catch (e: Exception) {
             Log.w(TAG, "Failed to toggle favorite for streamId=$streamId", e)

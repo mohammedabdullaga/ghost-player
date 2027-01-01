@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -861,12 +860,12 @@ private val MEEM_THEME_CARD_SPECS = listOf(
         subtitleRes = R.string.theme_meem_classic_subtitle,
         styleLabelRes = R.string.theme_meem_classic_style,
         canvasColor = Color(0xFF0B0E14),
-        gradientTop = Color(0xFF120A24),
+        gradientTop = Color(0xFF0E2228),
         surfaceColor = Color(0xFF1A202C),
         primaryColor = Color(0xFF00D2C4),
         secondaryColor = Color(0xFF00E5FF),
-        previewCardRadius = 12.dp,
-        previewPillFull = false,
+        previewCardRadius = 14.dp,
+        previewPillFull = true,
         accentStyle = com.eliteprime.app.ui.theme.SectionAccentStyle.NONE
     ),
     ThemePresetCardSpec(
@@ -880,9 +879,9 @@ private val MEEM_THEME_CARD_SPECS = listOf(
         surfaceColor = Color(0xFF111A2E),
         primaryColor = Color(0xFF38BDF8),
         secondaryColor = Color(0xFFF59E0B),
-        previewCardRadius = 4.dp,
-        previewPillFull = false,
-        accentStyle = com.eliteprime.app.ui.theme.SectionAccentStyle.VERTICAL_BAR
+        previewCardRadius = 14.dp,
+        previewPillFull = true,
+        accentStyle = com.eliteprime.app.ui.theme.SectionAccentStyle.NONE
     ),
     ThemePresetCardSpec(
         presetKey = com.eliteprime.app.domain.model.BrandThemeConfig.PRESET_VELVET_ROSE,
@@ -895,9 +894,9 @@ private val MEEM_THEME_CARD_SPECS = listOf(
         surfaceColor = Color(0xFF221322),
         primaryColor = Color(0xFFE879A9),
         secondaryColor = Color(0xFFE6C29F),
-        previewCardRadius = 16.dp,
+        previewCardRadius = 14.dp,
         previewPillFull = true,
-        accentStyle = com.eliteprime.app.ui.theme.SectionAccentStyle.CHAMPAGNE_DOT
+        accentStyle = com.eliteprime.app.ui.theme.SectionAccentStyle.NONE
     )
 )
 
@@ -947,13 +946,9 @@ fun ThemePresetCardsPicker(
                 surfaceColor = surface,
                 primaryColor = primary,
                 secondaryColor = secondary,
-                previewCardRadius = (brandConfig.ui.resolvedCardRadiusDp().coerceIn(4, 18)).dp,
+                previewCardRadius = 14.dp,
                 previewPillFull = btnShape == com.eliteprime.app.domain.model.BrandButtonShape.PILL,
-                accentStyle = when (btnShape) {
-                    com.eliteprime.app.domain.model.BrandButtonShape.SHARP -> com.eliteprime.app.ui.theme.SectionAccentStyle.VERTICAL_BAR
-                    com.eliteprime.app.domain.model.BrandButtonShape.PILL -> com.eliteprime.app.ui.theme.SectionAccentStyle.CHAMPAGNE_DOT
-                    com.eliteprime.app.domain.model.BrandButtonShape.ROUNDED -> com.eliteprime.app.ui.theme.SectionAccentStyle.NONE
-                }
+                accentStyle = com.eliteprime.app.ui.theme.SectionAccentStyle.NONE
             )
             if (defaultPreset == com.eliteprime.app.domain.model.BrandThemeConfig.PRESET_CUSTOM) {
                 listOf(customSpec) + baseSpecs
@@ -1168,6 +1163,7 @@ private fun ThemeMiniUiPreview(
 ) {
     val cardShape = RoundedCornerShape(spec.previewCardRadius)
     val buttonShape = if (spec.previewPillFull) CircleShape else RoundedCornerShape((spec.previewCardRadius.value * 0.65f).dp)
+    val isTopNavbarTheme = spec.presetKey == com.eliteprime.app.domain.model.BrandThemeConfig.PRESET_VELVET_ROSE
     Box(
         modifier = modifier
             .clip(cardShape)
@@ -1179,54 +1175,51 @@ private fun ThemeMiniUiPreview(
             .border(1.dp, spec.primaryColor.copy(alpha = 0.35f), cardShape)
             .padding(7.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Mini Sidebar Rail
+        if (isTopNavbarTheme) {
             Column(
-                modifier = Modifier
-                    .width(12.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape((spec.previewCardRadius.value * 0.5f).dp))
-                    .background(spec.canvasColor.copy(alpha = 0.78f))
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Box(
+                // Mini floating top navbar (exclusive to Velvet Rose)
+                Row(
                     modifier = Modifier
-                        .size(5.dp)
+                        .fillMaxWidth()
+                        .height(10.dp)
                         .clip(CircleShape)
-                        .background(spec.primaryColor)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.30f))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
-                )
-            }
+                        .background(spec.canvasColor.copy(alpha = 0.80f))
+                        .border(0.6.dp, spec.secondaryColor.copy(alpha = 0.32f), CircleShape)
+                        .padding(horizontal = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(5.dp)
+                            .width(14.dp)
+                            .clip(CircleShape)
+                            .background(spec.primaryColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(4.dp)
+                            .width(10.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.28f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(4.dp)
+                            .width(10.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f))
+                    )
+                }
 
-            // Mini Hero + Section Row preview
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Mini hero bar
+                // Shared unified hero + cards silhouette
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(26.dp)
+                        .weight(1f)
                         .clip(RoundedCornerShape((spec.previewCardRadius.value * 0.6f).dp))
                         .background(
                             Brush.horizontalGradient(
@@ -1236,6 +1229,7 @@ private fun ThemeMiniUiPreview(
                                 )
                             )
                         )
+                        .border(0.7.dp, spec.secondaryColor.copy(alpha = 0.32f), RoundedCornerShape((spec.previewCardRadius.value * 0.6f).dp))
                         .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -1245,51 +1239,30 @@ private fun ThemeMiniUiPreview(
                     ) {
                         Box(
                             modifier = Modifier
-                                .height(10.dp)
-                                .width(28.dp)
+                                .height(8.dp)
+                                .width(24.dp)
                                 .clip(buttonShape)
                                 .background(spec.primaryColor)
                         )
                         Box(
                             modifier = Modifier
-                                .height(6.dp)
-                                .width(18.dp)
+                                .height(5.dp)
+                                .width(16.dp)
                                 .clip(buttonShape)
                                 .background(spec.secondaryColor.copy(alpha = 0.75f))
                         )
                     }
                 }
 
-                // Mini section header accent + 3 cards
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    when (spec.accentStyle) {
-                        com.eliteprime.app.ui.theme.SectionAccentStyle.VERTICAL_BAR -> {
-                            Box(
-                                modifier = Modifier
-                                    .width(2.5.dp)
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(spec.secondaryColor)
-                            )
-                        }
-                        com.eliteprime.app.ui.theme.SectionAccentStyle.CHAMPAGNE_DOT -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .rotate(45f)
-                                    .background(spec.secondaryColor)
-                            )
-                        }
-                        com.eliteprime.app.ui.theme.SectionAccentStyle.NONE -> Unit
-                    }
                     repeat(3) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(18.dp)
+                                .height(13.dp)
                                 .clip(RoundedCornerShape((spec.previewCardRadius.value * 0.45f).dp))
                                 .background(spec.surfaceColor)
                                 .border(
@@ -1298,6 +1271,109 @@ private fun ThemeMiniUiPreview(
                                     RoundedCornerShape((spec.previewCardRadius.value * 0.45f).dp)
                                 )
                         )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Mini Sidebar Rail
+                Column(
+                    modifier = Modifier
+                        .width(12.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape((spec.previewCardRadius.value * 0.5f).dp))
+                        .background(spec.canvasColor.copy(alpha = 0.78f))
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(spec.primaryColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.30f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f))
+                    )
+                }
+
+                // Shared unified hero + cards silhouette
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .clip(RoundedCornerShape((spec.previewCardRadius.value * 0.6f).dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        spec.primaryColor.copy(alpha = 0.28f),
+                                        spec.secondaryColor.copy(alpha = 0.20f)
+                                    )
+                                )
+                            )
+                            .border(0.7.dp, spec.secondaryColor.copy(alpha = 0.32f), RoundedCornerShape((spec.previewCardRadius.value * 0.6f).dp))
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(10.dp)
+                                    .width(28.dp)
+                                    .clip(buttonShape)
+                                    .background(spec.primaryColor)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(6.dp)
+                                    .width(18.dp)
+                                    .clip(buttonShape)
+                                    .background(spec.secondaryColor.copy(alpha = 0.75f))
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        repeat(3) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(18.dp)
+                                    .clip(RoundedCornerShape((spec.previewCardRadius.value * 0.45f).dp))
+                                    .background(spec.surfaceColor)
+                                    .border(
+                                        0.7.dp,
+                                        Color.White.copy(alpha = 0.14f),
+                                        RoundedCornerShape((spec.previewCardRadius.value * 0.45f).dp)
+                                    )
+                            )
+                        }
                     }
                 }
             }

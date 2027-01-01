@@ -58,6 +58,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,16 +135,64 @@ fun BrandSeriesScreen(
         else -> 3
     }
     val horizontalPad = if (isTv) 28.dp else 16.dp
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = viewModel.lastGridFirstVisibleIndex,
+        initialFirstVisibleItemScrollOffset = viewModel.lastGridFirstVisibleOffset
+    )
     val heroPlayFocusRequester = remember { FocusRequester() }
+    val restoreItemFocusRequester = remember { FocusRequester() }
     val heroHasFocus = remember { mutableStateOf(false) }
+    val restoreTargetSeriesId = viewModel.lastFocusedSeriesId
+    var initialTvFocusHandled by remember(brand.id) { mutableStateOf(false) }
+
+    // Continuously persist grid scroll position so returning from Details/Player resumes exact row
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }.collect { (idx, offset) ->
+            viewModel.recordGridScroll(idx, offset)
+        }
+    }
 
     LaunchedEffect(isTv, uiState.isLoading, uiState.heroSeries?.seriesId) {
-        if (isTv && !uiState.isLoading && uiState.heroSeries != null) {
-            gridState.scrollToItem(0, 0)
-            delay(80)
-            runCatching { heroPlayFocusRequester.requestFocus() }
-            gridState.scrollToItem(0, 0)
+        if (isTv && !uiState.isLoading && !initialTvFocusHandled) {
+            val savedId = viewModel.lastFocusedSeriesId
+            val seriesIdx = if (savedId != null) {
+                uiState.filteredSeries.indexOfFirst { it.seriesId == savedId }
+            } else {
+                -1
+            }
+            if (seriesIdx >= 0) {
+                initialTvFocusHandled = true
+                val headerCount =
+                    (if (uiState.heroSeries != null) 1 else 0) +
+                        (if (!isWideLayout) 1 else 0) +
+                        (if (brand.subCategories.size > 1) 1 else 0) +
+                        1
+                val targetGridIdx = headerCount + seriesIdx
+                withFrameNanos { }
+                val isCurrentlyVisible =
+                    gridState.layoutInfo.visibleItemsInfo.any { it.index == targetGridIdx }
+                if (!isCurrentlyVisible) {
+                    gridState.scrollToItem(targetGridIdx)
+                    withFrameNanos { }
+                }
+                if (runCatching { restoreItemFocusRequester.requestFocus() }.isFailure) {
+                    delay(60)
+                    withFrameNanos { }
+                    if (runCatching { restoreItemFocusRequester.requestFocus() }.isFailure) {
+                        delay(120)
+                        withFrameNanos { }
+                        runCatching { restoreItemFocusRequester.requestFocus() }
+                    }
+                }
+            } else if (uiState.heroSeries != null) {
+                initialTvFocusHandled = true
+                gridState.scrollToItem(0, 0)
+                delay(80)
+                runCatching { heroPlayFocusRequester.requestFocus() }
+                gridState.scrollToItem(0, 0)
+            }
         }
     }
 
@@ -217,14 +267,23 @@ fun BrandSeriesScreen(
                     SeriesBrandHeroHeader(
                         brand = brand,
                         hero = uiState.heroSeries!!,
+                        tmdbLogoUrl = uiState.heroLogoUrl,
                         primaryColor = primaryColor,
                         secondaryColor = secondaryColor,
                         onPrimaryColor = onPrimaryColor,
                         surfaceColor = surfaceColor,
                         isTv = isTv,
                         playFocusRequester = if (isTv) heroPlayFocusRequester else null,
-                        onHeroFocusChanged = { heroHasFocus.value = it },
-                        onOpenSeries = { onSeriesClick(uiState.heroSeries!!.series) }
+                        onHeroFocusChanged = { focused ->
+                            heroHasFocus.value = focused
+                            if (focused) {
+                                viewModel.lastFocusedSeriesId = null
+                            }
+                        },
+                        onOpenSeries = {
+                            viewModel.clearSavedFocusAndScroll()
+                            onSeriesClick(uiState.heroSeries!!.series)
+                        }
                     )
                 }
             }
@@ -327,11 +386,36 @@ fun BrandSeriesScreen(
                         items = uiState.filteredSeries,
                         key = { "brand_series_${it.seriesId}" }
                     ) { item ->
+                        val itemModifier = Modifier
+                            .then(
+                                if (item.seriesId == restoreTargetSeriesId) {
+                                    Modifier.focusRequester(restoreItemFocusRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    viewModel.recordFocusedSeries(
+                                        seriesId = item.seriesId,
+                                        firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                        firstVisibleOffset = gridState.firstVisibleItemScrollOffset
+                                    )
+                                }
+                            }
                         BrandSeriesPosterCard(
                             item = item,
                             primaryColor = primaryColor,
                             isTv = isTv,
-                            onClick = { onSeriesClick(item.series) }
+                            modifier = itemModifier,
+                            onClick = {
+                                viewModel.recordFocusedSeries(
+                                    seriesId = item.seriesId,
+                                    firstVisibleIndex = gridState.firstVisibleItemIndex,
+                                    firstVisibleOffset = gridState.firstVisibleItemScrollOffset
+                                )
+                                onSeriesClick(item.series)
+                            }
                         )
                     }
                 }
@@ -458,6 +542,7 @@ private fun SeriesBrandTopBar(
 private fun SeriesBrandHeroHeader(
     brand: SeriesBrandConfig,
     hero: SeriesBrandItem,
+    tmdbLogoUrl: String?,
     primaryColor: Color,
     secondaryColor: Color,
     onPrimaryColor: Color,
@@ -568,14 +653,16 @@ private fun SeriesBrandHeroHeader(
                 }
             }
 
-            Text(
-                text = hero.cleanTitle,
-                color = Color.White,
+            com.eliteprime.app.ui.components.DetailTitleOrLogo(
+                title = hero.cleanTitle,
+                logoUrl = tmdbLogoUrl,
+                logoMaxHeight = if (isTv) 48.dp else 44.dp,
+                logoMaxWidth = if (isTv) 320.dp else 230.dp,
                 fontSize = if (isTv) 23.sp else 20.sp,
-                fontWeight = FontWeight.ExtraBold,
+                lineHeight = if (isTv) 27.sp else 24.sp,
                 maxLines = if (isTv) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = if (isTv) 27.sp else 24.sp
+                titleColor = Color.White,
+                captionColor = Color.White.copy(alpha = 0.78f)
             )
 
             hero.series.plot?.trim()?.takeIf { it.length > 12 }?.let { overview ->
@@ -1106,6 +1193,7 @@ private fun BrandSeriesPosterCard(
     item: SeriesBrandItem,
     primaryColor: Color,
     isTv: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1146,7 +1234,7 @@ private fun BrandSeriesPosterCard(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .zIndex(if (isFocused) 2f else 0f)
             .graphicsLayer {

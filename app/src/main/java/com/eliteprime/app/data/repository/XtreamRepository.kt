@@ -71,21 +71,21 @@ class XtreamRepository @Inject constructor(
     }
 
     suspend fun login(user: String, pass: String): Boolean = withContext(Dispatchers.IO) {
-        // ALWAYS fetch fresh config for login to ensure 100% reliance on latest remote config
+        // ALWAYS fetch fresh config for login to ensure latest own + linked partner hosts
         Log.d(TAG, "Forcing fresh config fetch for login...")
-        configRepository.fetchConfig()
-        
-        val activeHosts = configRepository.getActiveHosts()
-        Log.d(TAG, "Attempting login with ${activeHosts.size} hosts from remote config")
-        
-        for (host in activeHosts) {
+        configRepository.fetchConfig(forceRefresh = true)
+
+        val loginHosts = configRepository.getLoginHosts()
+        Log.d(TAG, "Attempting login across ${loginHosts.size} hosts (own + linked partner brands)")
+
+        for (candidate in loginHosts) {
             try {
-                val baseUrl = if (host.url.endsWith("/")) host.url else "${host.url}/"
+                val baseUrl = if (candidate.url.endsWith("/")) candidate.url else "${candidate.url}/"
                 val fullUrl = "${baseUrl}player_api.php"
-                Log.d(TAG, "Authenticating against: $fullUrl")
-                
+                Log.d(TAG, "Authenticating against: $fullUrl (brand=${candidate.brandId})")
+
                 val response = xtreamApi.authenticate(fullUrl, user, pass)
-                Log.d(TAG, "Response status: ${response.userInfo?.status}")
+                Log.d(TAG, "Response status: ${response.userInfo?.status} (brand=${candidate.brandId})")
 
                 if (response.userInfo?.status == "Active") {
                     val previousAccount = runCatching {
@@ -93,10 +93,11 @@ class XtreamRepository @Inject constructor(
                     }.getOrNull()
                     val isAccountSwitch = previousAccount != null && (
                         !previousAccount.serverUrl.trimEnd('/').equals(baseUrl.trimEnd('/'), ignoreCase = true) ||
-                            previousAccount.username != user
+                            previousAccount.username != user ||
+                            !previousAccount.catalogBrandId.equals(candidate.brandId, ignoreCase = true)
                     )
                     if (isAccountSwitch) {
-                        Log.i(TAG, "Account/server changed during login; clearing stale catalog rows")
+                        Log.i(TAG, "Account/server/brand changed during login; clearing stale catalog rows")
                         clearCatalogForAccountSwitch()
                     }
                     boxStore.runInTx {
@@ -109,17 +110,23 @@ class XtreamRepository @Inject constructor(
                             isActive = true,
                             expiryDate = response.userInfo.exp_date?.toLongOrNull()?.let { it * 1000 },
                             maxConnections = response.userInfo.max_connections?.toIntOrNull() ?: 0,
-                            status = response.userInfo.status
+                            status = response.userInfo.status,
+                            catalogBrandId = candidate.brandId
                         ))
                     }
+                    // Activate the matched host's catalog/package config while keeping installed app identity/theme
+                    configRepository.activateCatalogBrand(
+                        catalogBrandId = candidate.brandId,
+                        forceRefresh = true
+                    )
                     return@withContext true
                 } else if (response.userInfo?.status != null) {
                     Log.w(TAG, "Account status not active: ${response.userInfo.status}")
-                    FirebaseCrashlytics.getInstance().log("Login: Account status is ${response.userInfo.status} for host ${host.url}")
+                    FirebaseCrashlytics.getInstance().log("Login: Account status is ${response.userInfo.status} for host ${candidate.url}")
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Login failed for host ${host.url}: ${e.message}")
-                FirebaseCrashlytics.getInstance().setCustomKey("last_failed_host", host.url)
+                Log.e(TAG, "Login failed for host ${candidate.url} (brand=${candidate.brandId}): ${e.message}")
+                FirebaseCrashlytics.getInstance().setCustomKey("last_failed_host", candidate.url)
                 FirebaseCrashlytics.getInstance().recordException(e)
             }
         }
@@ -130,14 +137,30 @@ class XtreamRepository @Inject constructor(
         val account = runCatching {
             accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() }
         }.getOrNull() ?: return null
-        
+
         // Ensure config is loaded; resolveWorkingAccount() handles failover.
         val activeHosts = configRepository.getActiveHosts()
         if (activeHosts.isEmpty()) {
             Log.d(TAG, "No session hosts available, forcing fresh config fetch...")
             configRepository.fetchConfig()
         }
-        
+
+        val resolvedCatalogBrand = account.catalogBrandId.trim().lowercase().ifBlank {
+            configRepository.resolveCatalogBrandIdForHost(account.serverUrl)
+        }
+        if (account.catalogBrandId.isBlank() && resolvedCatalogBrand.isNotBlank()) {
+            account.catalogBrandId = resolvedCatalogBrand
+            runCatching { accountBox.put(account) }
+        }
+        if (resolvedCatalogBrand.isNotBlank() &&
+            !resolvedCatalogBrand.equals(configRepository.currentCatalogBrandId(), ignoreCase = true)
+        ) {
+            configRepository.activateCatalogBrand(
+                catalogBrandId = resolvedCatalogBrand,
+                forceRefresh = false
+            )
+        }
+
         return account
     }
 
@@ -524,6 +547,7 @@ class XtreamRepository @Inject constructor(
     fun logout() {
         runCatching { accountBox.removeAll() }
         clearCatalogForAccountSwitch()
+        configRepository.resetCatalogBrandToAppDefault()
     }
 
     /**

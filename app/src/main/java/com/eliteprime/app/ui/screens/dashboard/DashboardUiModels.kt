@@ -44,6 +44,8 @@ data class DashboardUiState(
     val recentlyAddedMovies: List<Movie> = emptyList(),
     val recentlyAddedSeries: List<Series> = emptyList(),
     val favoriteChannels: List<LiveStream> = emptyList(),
+    val kidsLiveChannels: List<LiveStream> = emptyList(),
+    val kidsHomeLivePackageName: String? = null,
     val favoriteVod: List<Any> = emptyList(),
     val topRatedMovies: List<Movie> = emptyList(),
     val topRatedSeries: List<Series> = emptyList(),

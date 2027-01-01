@@ -57,8 +57,8 @@ const ALLOWED_PRESETS = new Set(["meem_classic", "midnight_navy", "velvet_rose",
 const ALLOWED_INTRO_MEDIA_TYPES = new Set(["none", "image", "video"]);
 const ALLOWED_BUTTON_SHAPES = new Set(["pill", "rounded", "sharp"]);
 const ALLOWED_HERO_IMAGE_FITS = new Set(["fit_16_9", "full_bleed"]);
-const ALLOWED_UPLOAD_FOLDERS = new Set(["logos", "cards", "apks", "intros", "heroes"]);
-export const MAX_INTRO_DURATION_SEC = 5;
+const ALLOWED_UPLOAD_FOLDERS = new Set(["logos", "cards", "apks", "intros", "heroes", "avatars"]);
+export const MAX_INTRO_DURATION_SEC = 15;
 
 const ALLOWED_IMAGE_MIME_TYPES = new Map([
   ["image/webp", "webp"],
@@ -78,7 +78,7 @@ const ALLOWED_APK_MIME_TYPES = new Map([
 ]);
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
-const MAX_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB (<= 5s intro clip)
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB (<= 15s intro clip)
 const MAX_APK_BYTES = 150 * 1024 * 1024; // 150 MB
 
 export function jsonResponse(data, status = 200, extraHeaders = {}) {
@@ -391,12 +391,82 @@ export function applyItemOrder(items, orderedIds = []) {
     .map((entry) => entry.item);
 }
 
+export function normalizeParentCardId(raw) {
+  if (raw === null || raw === undefined || raw === "" || raw === 0 || raw === "0") {
+    return null;
+  }
+  const num = Number.parseInt(String(raw), 10);
+  return Number.isFinite(num) && num > 0 ? num : NaN;
+}
+
+export function normalizeCrossHostKey(raw) {
+  if (typeof raw !== "string") return "";
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 64);
+}
+
+export function normalizeLinkedBrandIds(raw, selfBrandId = "") {
+  const selfClean = String(selfBrandId || "").trim().toLowerCase();
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  const result = [];
+  for (const item of list) {
+    const clean = String(item || "").trim().toLowerCase();
+    if (!clean || clean === selfClean || !isValidBrandId(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    result.push(clean);
+    if (result.length >= 20) break;
+  }
+  return result;
+}
+
+async function queryPartnerBrandsSafe(db, selfBrandId, linkedBrandIds) {
+  const cleanIds = normalizeLinkedBrandIds(linkedBrandIds, selfBrandId);
+  if (cleanIds.length === 0) return [];
+  try {
+    const placeholders = cleanIds.map(() => "?").join(", ");
+    const res = await db
+      .prepare(
+        `SELECT brand_id, hosts_json, proxy_hosts_json
+           FROM brands
+          WHERE brand_id IN (${placeholders})`
+      )
+      .bind(...cleanIds)
+      .all();
+    const byId = new Map();
+    for (const row of res?.results || []) {
+      const id = String(row.brand_id || "").trim().toLowerCase();
+      if (!id || id === String(selfBrandId || "").trim().toLowerCase()) continue;
+      const hosts = normalizeHosts(parseJsonArraySafe(row.hosts_json));
+      if (hosts.length === 0) continue;
+      byId.set(id, {
+        brand_id: id,
+        hosts,
+        proxy_hosts: normalizeProxyHosts(parseJsonArraySafe(row.proxy_hosts_json)),
+      });
+    }
+    return cleanIds.map((id) => byId.get(id)).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export function serializeCardRow(row) {
   const surfaceScope = normalizeSurfaceScope(row.surface_scope, row.content_type);
-  const showOnHome = surfaceScope === "home" || Boolean(Number(row.show_on_home ?? 0));
+  const rawParent = row.parent_card_id;
+  const parsedParent =
+    rawParent !== null && rawParent !== undefined && Number(rawParent) > 0
+      ? Number(rawParent)
+      : null;
+  const showOnHome = parsedParent === null && (surfaceScope === "home" || Boolean(Number(row.show_on_home ?? 0)));
   return {
     id: Number(row.id),
     brand_id: row.brand_id,
+    parent_card_id: parsedParent,
     title: row.title,
     image_url: row.image_url || "",
     content_type: row.content_type,
@@ -406,6 +476,8 @@ export function serializeCardRow(row) {
     item_order: normalizeItemOrder(parseJsonArraySafe(row.item_order_json)),
     sort_order: Number(row.sort_order ?? 0),
     enabled: Boolean(Number(row.enabled ?? 0)),
+    cross_host_enabled: Boolean(Number(row.cross_host_enabled ?? 0)),
+    cross_host_key: normalizeCrossHostKey(row.cross_host_key),
   };
 }
 
@@ -419,6 +491,18 @@ export function normalizeIntroDurationSec(raw, fallback = 3) {
   const num = Number.parseInt(String(raw ?? ""), 10);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(1, Math.min(MAX_INTRO_DURATION_SEC, num));
+}
+
+function resolveStoredIntroDurationSec(row, fallback = 3) {
+  const preferred =
+    row?.intro_duration_sec_ext !== null && row?.intro_duration_sec_ext !== undefined
+      ? row.intro_duration_sec_ext
+      : row?.intro_duration_sec;
+  return normalizeIntroDurationSec(preferred, fallback);
+}
+
+function legacyIntroDurationSec(durationSec) {
+  return Math.max(1, Math.min(5, normalizeIntroDurationSec(durationSec, 3)));
 }
 
 export function serializeCommentaryChannelRow(row) {
@@ -447,8 +531,54 @@ async function queryCommentaryChannelsSafe(db, brandId, enabledOnly = false) {
   }
 }
 
-export function serializeBrandRow(row, cards = [], commentaryChannels = []) {
+export function normalizeAvatarKey(raw, fallback = "") {
+  const cleaned = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+  return cleaned || fallback;
+}
+
+export function serializeProfileAvatarRow(row) {
+  return {
+    id: Number(row.id),
+    brand_id: row.brand_id,
+    avatar_key: normalizeAvatarKey(row.avatar_key),
+    label: String(row.label || "").trim(),
+    image_url: String(row.image_url || "").trim(),
+    is_kids: Boolean(Number(row.is_kids ?? 0)),
+    is_default_main: Boolean(Number(row.is_default_main ?? 0)),
+    is_default_kids: Boolean(Number(row.is_default_kids ?? 0)),
+    sort_order: Number(row.sort_order ?? 0),
+    enabled: Boolean(Number(row.enabled ?? 1)),
+    created_at: row.created_at || "",
+    updated_at: row.updated_at || "",
+  };
+}
+
+async function queryProfileAvatarsSafe(db, brandId, enabledOnly = false) {
+  try {
+    const sql = enabledOnly
+      ? "SELECT * FROM brand_profile_avatars WHERE brand_id = ? AND enabled = 1 ORDER BY sort_order ASC, id ASC"
+      : "SELECT * FROM brand_profile_avatars WHERE brand_id = ? ORDER BY sort_order ASC, id ASC";
+    const result = await db.prepare(sql).bind(brandId).all();
+    return result?.results || [];
+  } catch {
+    return [];
+  }
+}
+
+export function serializeBrandRow(
+  row,
+  cards = [],
+  commentaryChannels = [],
+  partnerBrands = [],
+  profileAvatars = []
+) {
   const hosts = normalizeHosts(parseJsonArraySafe(row.hosts_json));
+  const linkedBrandIds = normalizeLinkedBrandIds(parseJsonArraySafe(row.linked_brand_ids_json), row.brand_id);
   const buttonShape = normalizeButtonShape(row.button_shape, "pill");
   const cardRadiusDp = normalizeCardRadiusDp(row.card_radius_dp, 12);
   const heroLogoEnabled = row.hero_logo_enabled === undefined ? true : Boolean(Number(row.hero_logo_enabled));
@@ -470,7 +600,7 @@ export function serializeBrandRow(row, cards = [], commentaryChannels = []) {
   const introRawEnabled = Boolean(Number(row.intro_enabled ?? 0));
   const introMediaType = normalizeIntroMediaType(row.intro_media_type, "none");
   const introMediaUrl = String(row.intro_media_url || "").trim();
-  const introDurationSec = normalizeIntroDurationSec(row.intro_duration_sec, 3);
+  const introDurationSec = resolveStoredIntroDurationSec(row, 3);
   const introEffectiveEnabled = introRawEnabled && introMediaType !== "none" && Boolean(introMediaUrl);
 
   const heroBannerRawEnabled = Boolean(Number(row.hero_banner_enabled ?? 0));
@@ -481,6 +611,26 @@ export function serializeBrandRow(row, cards = [], commentaryChannels = []) {
   const heroBannerEffectiveEnabled =
     heroBannerRawEnabled &&
     Boolean(heroBannerImageUrl || heroBannerTitle || heroBannerMessage);
+
+  const featuredEventRawEnabled = Boolean(Number(row.featured_event_enabled ?? 0));
+  const featuredEventBadge = String(row.featured_event_badge || "").trim().slice(0, 40);
+  const featuredEventTitle = String(row.featured_event_title || "").trim().slice(0, 120);
+  const featuredEventSubtitle = String(row.featured_event_subtitle || "").trim().slice(0, 160);
+  const featuredEventChannelId = String(row.featured_event_channel_id || "").trim().slice(0, 64);
+  const featuredEventChannelName = String(row.featured_event_channel_name || "").trim().slice(0, 120);
+  const featuredEventImageUrl = String(row.featured_event_image_url || "").trim();
+  const featuredEventCtaLabel = String(row.featured_event_cta_label || "").trim().slice(0, 40);
+  const featuredEventEffectiveEnabled =
+    featuredEventRawEnabled && Boolean(featuredEventTitle);
+
+  const kidsEnabled = row.kids_enabled === undefined ? true : Boolean(Number(row.kids_enabled));
+  const kidsHomeLiveCategoryId = String(row.kids_home_live_category_id || "").trim().slice(0, 64);
+  const kidsLiveCategoryIds = normalizeCategoryIds(parseJsonArraySafe(row.kids_live_category_ids_json));
+  const kidsVodCategoryIds = normalizeCategoryIds(parseJsonArraySafe(row.kids_vod_category_ids_json));
+  const kidsSeriesCategoryIds = normalizeCategoryIds(parseJsonArraySafe(row.kids_series_category_ids_json));
+  const kidsBrandCardIds = parseJsonArraySafe(row.kids_brand_card_ids_json)
+    .map((id) => parseInt(id, 10))
+    .filter((id) => Number.isInteger(id) && id > 0);
 
   const commentaryStudioEnabled =
     row.commentary_studio_enabled === undefined ? true : Boolean(Number(row.commentary_studio_enabled));
@@ -511,6 +661,11 @@ export function serializeBrandRow(row, cards = [], commentaryChannels = []) {
 
   const sortedCards = [...cards]
     .map(serializeCardRow)
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+
+  const sortedProfileAvatars = [...profileAvatars]
+    .map(serializeProfileAvatarRow)
+    .filter((a) => a.avatar_key && a.image_url)
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
 
   const tmdbApiKey = normalizeTmdbApiKey(row.tmdb_api_key, "");
@@ -562,6 +717,25 @@ export function serializeBrandRow(row, cards = [], commentaryChannels = []) {
       title: heroBannerTitle,
       message: heroBannerMessage,
     },
+    featured_event: {
+      enabled: featuredEventEffectiveEnabled,
+      raw_enabled: featuredEventRawEnabled,
+      badge: featuredEventBadge,
+      title: featuredEventTitle,
+      subtitle: featuredEventSubtitle,
+      channel_id: featuredEventChannelId,
+      channel_name: featuredEventChannelName,
+      image_url: featuredEventImageUrl,
+      cta_label: featuredEventCtaLabel,
+    },
+    kids_profile: {
+      enabled: kidsEnabled,
+      home_live_category_id: kidsHomeLiveCategoryId,
+      live_category_ids: kidsLiveCategoryIds,
+      vod_category_ids: kidsVodCategoryIds,
+      series_category_ids: kidsSeriesCategoryIds,
+      brand_card_ids: kidsBrandCardIds,
+    },
     commentary_studio: {
       enabled: commentaryStudioEnabled,
       title: commentaryStudioTitle,
@@ -597,6 +771,8 @@ export function serializeBrandRow(row, cards = [], commentaryChannels = []) {
     allow_user_theme_switch: allowUserThemeSwitch,
     home_row_order: homeRowOrder,
     hosts,
+    linked_brand_ids: linkedBrandIds,
+    partner_brands: Array.isArray(partnerBrands) ? partnerBrands : [],
     update: {
       latest_version_code: Number(row.latest_version_code ?? 1),
       min_version_code: Number(row.min_version_code ?? 1),
@@ -608,6 +784,7 @@ export function serializeBrandRow(row, cards = [], commentaryChannels = []) {
       message: row.maintenance_message || "",
     },
     brand_cards: sortedCards,
+    profile_avatars: sortedProfileAvatars,
     updated_at: row.updated_at,
   };
 }
@@ -629,9 +806,16 @@ export function serializeAdminCatalogConnection(row, cacheSummary = null) {
   };
 }
 
-export function serializeAdminBrandRow(row, cards = [], cacheSummary = null, commentaryChannels = []) {
+export function serializeAdminBrandRow(
+  row,
+  cards = [],
+  cacheSummary = null,
+  commentaryChannels = [],
+  partnerBrands = [],
+  profileAvatars = []
+) {
   return {
-    ...serializeBrandRow(row, cards, commentaryChannels),
+    ...serializeBrandRow(row, cards, commentaryChannels, partnerBrands, profileAvatars),
     catalog_connection: serializeAdminCatalogConnection(row, cacheSummary),
   };
 }
@@ -1000,9 +1184,32 @@ async function handlePublicBrandConfig(brandId, request, url, env, corsHeaders) 
   )
     .bind(brandId)
     .all();
+  const rawEnabledCards = cardsResult?.results || [];
+  const enabledMainIds = new Set(
+    rawEnabledCards
+      .filter((c) => c.parent_card_id === null || c.parent_card_id === undefined || Number(c.parent_card_id) <= 0)
+      .map((c) => Number(c.id))
+  );
+  // Filter out orphaned sub-cards whose parent main card is disabled or deleted
+  const visibleCards = rawEnabledCards.filter((c) => {
+    const pid = c.parent_card_id !== null && c.parent_card_id !== undefined ? Number(c.parent_card_id) : 0;
+    return pid <= 0 || enabledMainIds.has(pid);
+  });
   const commentaryRows = await queryCommentaryChannelsSafe(env.DB, brandId, true);
+  const profileAvatarRows = await queryProfileAvatarsSafe(env.DB, brandId, true);
+  const linkedBrandIds = normalizeLinkedBrandIds(
+    parseJsonArraySafe(brandRow.linked_brand_ids_json),
+    brandId
+  );
+  const partnerBrands = await queryPartnerBrandsSafe(env.DB, brandId, linkedBrandIds);
 
-  const payload = serializeBrandRow(brandRow, cardsResult?.results || [], commentaryRows);
+  const payload = serializeBrandRow(
+    brandRow,
+    visibleCards,
+    commentaryRows,
+    partnerBrands,
+    profileAvatarRows
+  );
   const wantsFresh =
     url.searchParams.get("fresh") === "1" ||
     url.searchParams.has("_ts") ||
@@ -1129,14 +1336,14 @@ async function handleCreateBrand(request, env, corsHeaders) {
     `INSERT INTO brands (
        brand_id, app_name, inside_logo_url,
        primary_hex, secondary_hex, background_hex, surface_hex, default_preset, theme_preset,
-       custom_theme_name, intro_enabled, intro_media_type, intro_media_url, intro_duration_sec,
+       custom_theme_name, intro_enabled, intro_media_type, intro_media_url, intro_duration_sec, intro_duration_sec_ext,
        home_row_order_json,
        hosts_json, latest_version_code, min_version_code, apk_url, force_update,
        maintenance_mode, maintenance_message,
        tmdb_api_key, live_stream_format, proxy_hosts_json, byedpi_available, announcement_banner,
        support_whatsapp, support_telegram, support_website, support_message,
        updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       brandId,
@@ -1152,6 +1359,7 @@ async function handleCreateBrand(request, env, corsHeaders) {
       introEnabled,
       introMediaType,
       introMediaUrl,
+      legacyIntroDurationSec(introDurationSec),
       introDurationSec,
       JSON.stringify(homeRowOrder),
       JSON.stringify(hosts),
@@ -1197,10 +1405,23 @@ async function handleGetAdminBrand(brandId, env, corsHeaders) {
     .bind(brandId)
     .all();
   const commentaryRows = await queryCommentaryChannelsSafe(env.DB, brandId, false);
+  const profileAvatarRows = await queryProfileAvatarsSafe(env.DB, brandId, false);
+  const linkedBrandIds = normalizeLinkedBrandIds(
+    parseJsonArraySafe(brandRow.linked_brand_ids_json),
+    brandId
+  );
+  const partnerBrands = await queryPartnerBrandsSafe(env.DB, brandId, linkedBrandIds);
   const cacheSummary = await getCatalogCacheSummary(env.DB, brandId);
 
   return jsonResponse(
-    serializeAdminBrandRow(brandRow, cardsResult?.results || [], cacheSummary, commentaryRows),
+    serializeAdminBrandRow(
+      brandRow,
+      cardsResult?.results || [],
+      cacheSummary,
+      commentaryRows,
+      partnerBrands,
+      profileAvatarRows
+    ),
     200,
     {
       ...corsHeaders,
@@ -1309,7 +1530,7 @@ async function handleUpdateAdminBrand(brandId, request, env, corsHeaders) {
   }
   const introDurationSec = normalizeIntroDurationSec(
     rawIntroDuration,
-    normalizeIntroDurationSec(existing.intro_duration_sec, 3)
+    resolveStoredIntroDurationSec(existing, 3)
   );
   if (introEnabled === 1 && (introMediaType === "none" || !introMediaUrl)) {
     return errorResponse(
@@ -1664,6 +1885,160 @@ async function handleUpdateAdminBrand(brandId, request, env, corsHeaders) {
       : Boolean(Number(existing.commentary_studio_auto_prompt));
   const commentaryStudioAutoPrompt = commentaryStudioAutoPromptRaw ? 1 : 0;
 
+  // Featured Match / Event Strip
+  const feInput = body.featured_event && typeof body.featured_event === "object" ? body.featured_event : {};
+  const featuredEventEnabledRaw =
+    feInput.enabled !== undefined
+      ? feInput.enabled
+      : body.featured_event_enabled !== undefined
+      ? body.featured_event_enabled
+      : Boolean(Number(existing.featured_event_enabled ?? 0));
+  const featuredEventEnabled = featuredEventEnabledRaw ? 1 : 0;
+
+  const featuredEventBadge = String(
+    feInput.badge !== undefined
+      ? feInput.badge
+      : body.featured_event_badge !== undefined
+      ? body.featured_event_badge
+      : existing.featured_event_badge || ""
+  )
+    .trim()
+    .slice(0, 40);
+
+  const featuredEventTitle = String(
+    feInput.title !== undefined
+      ? feInput.title
+      : body.featured_event_title !== undefined
+      ? body.featured_event_title
+      : existing.featured_event_title || ""
+  )
+    .trim()
+    .slice(0, 120);
+
+  const featuredEventSubtitle = String(
+    feInput.subtitle !== undefined
+      ? feInput.subtitle
+      : body.featured_event_subtitle !== undefined
+      ? body.featured_event_subtitle
+      : existing.featured_event_subtitle || ""
+  )
+    .trim()
+    .slice(0, 160);
+
+  const featuredEventChannelId = String(
+    feInput.channel_id !== undefined
+      ? feInput.channel_id
+      : body.featured_event_channel_id !== undefined
+      ? body.featured_event_channel_id
+      : existing.featured_event_channel_id || ""
+  )
+    .trim()
+    .slice(0, 64);
+
+  const featuredEventChannelName = String(
+    feInput.channel_name !== undefined
+      ? feInput.channel_name
+      : body.featured_event_channel_name !== undefined
+      ? body.featured_event_channel_name
+      : existing.featured_event_channel_name || ""
+  )
+    .trim()
+    .slice(0, 120);
+
+  const featuredEventImageUrl = String(
+    feInput.image_url !== undefined
+      ? feInput.image_url
+      : body.featured_event_image_url !== undefined
+      ? body.featured_event_image_url
+      : existing.featured_event_image_url || ""
+  ).trim();
+  if (!isSafeHttpUrl(featuredEventImageUrl, true)) {
+    return errorResponse("featured_event.image_url must be a valid http(s) URL", 400, corsHeaders);
+  }
+
+  const featuredEventCtaLabel = String(
+    feInput.cta_label !== undefined
+      ? feInput.cta_label
+      : body.featured_event_cta_label !== undefined
+      ? body.featured_event_cta_label
+      : existing.featured_event_cta_label || ""
+  )
+    .trim()
+    .slice(0, 40);
+
+  // Kids Profile Catalog Controls
+  const kidsInput = body.kids_profile && typeof body.kids_profile === "object" ? body.kids_profile : {};
+  const kidsEnabledRaw =
+    kidsInput.enabled !== undefined
+      ? kidsInput.enabled
+      : body.kids_enabled !== undefined
+      ? body.kids_enabled
+      : existing.kids_enabled === undefined
+      ? true
+      : Boolean(Number(existing.kids_enabled));
+  const kidsEnabled = kidsEnabledRaw ? 1 : 0;
+
+  const kidsHomeLiveCategoryId = String(
+    kidsInput.home_live_category_id !== undefined
+      ? kidsInput.home_live_category_id
+      : body.kids_home_live_category_id !== undefined
+      ? body.kids_home_live_category_id
+      : existing.kids_home_live_category_id || ""
+  )
+    .trim()
+    .slice(0, 64);
+
+  const kidsLiveCategoryIds = normalizeCategoryIds(
+    kidsInput.live_category_ids !== undefined
+      ? kidsInput.live_category_ids
+      : body.kids_live_category_ids !== undefined
+      ? body.kids_live_category_ids
+      : parseJsonArraySafe(existing.kids_live_category_ids_json)
+  );
+  const kidsVodCategoryIds = normalizeCategoryIds(
+    kidsInput.vod_category_ids !== undefined
+      ? kidsInput.vod_category_ids
+      : body.kids_vod_category_ids !== undefined
+      ? body.kids_vod_category_ids
+      : parseJsonArraySafe(existing.kids_vod_category_ids_json)
+  );
+  const kidsSeriesCategoryIds = normalizeCategoryIds(
+    kidsInput.series_category_ids !== undefined
+      ? kidsInput.series_category_ids
+      : body.kids_series_category_ids !== undefined
+      ? body.kids_series_category_ids
+      : parseJsonArraySafe(existing.kids_series_category_ids_json)
+  );
+  const rawKidsCardIds =
+    kidsInput.brand_card_ids !== undefined
+      ? kidsInput.brand_card_ids
+      : body.kids_brand_card_ids !== undefined
+      ? body.kids_brand_card_ids
+      : parseJsonArraySafe(existing.kids_brand_card_ids_json);
+  const kidsBrandCardIds = Array.from(
+    new Set(
+      (Array.isArray(rawKidsCardIds) ? rawKidsCardIds : [])
+        .map((id) => parseInt(id, 10))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    )
+  );
+
+  const linkedBrandIds = normalizeLinkedBrandIds(
+    body.linked_brand_ids !== undefined
+      ? body.linked_brand_ids
+      : parseJsonArraySafe(existing.linked_brand_ids_json),
+    brandId
+  );
+
+  // Auto-save snapshot of previous state before updating (non-fatal if migration hasn't run yet)
+  if (!body._skip_auto_backup) {
+    try {
+      await captureBrandSnapshot(env.DB, brandId, "Auto backup before update");
+    } catch {
+      // Ignore if snapshots table is unavailable
+    }
+  }
+
   const updatedAt = new Date().toISOString();
 
   await env.DB.prepare(
@@ -1681,11 +2056,26 @@ async function handleUpdateAdminBrand(brandId, request, env, corsHeaders) {
             intro_media_type = ?,
             intro_media_url = ?,
             intro_duration_sec = ?,
+            intro_duration_sec_ext = ?,
             hero_banner_enabled = ?,
             hero_banner_image_url = ?,
             hero_banner_badge = ?,
             hero_banner_title = ?,
             hero_banner_message = ?,
+            featured_event_enabled = ?,
+            featured_event_badge = ?,
+            featured_event_title = ?,
+            featured_event_subtitle = ?,
+            featured_event_channel_id = ?,
+            featured_event_channel_name = ?,
+            featured_event_image_url = ?,
+            featured_event_cta_label = ?,
+            kids_enabled = ?,
+            kids_home_live_category_id = ?,
+            kids_live_category_ids_json = ?,
+            kids_vod_category_ids_json = ?,
+            kids_series_category_ids_json = ?,
+            kids_brand_card_ids_json = ?,
             commentary_studio_enabled = ?,
             commentary_studio_title = ?,
             commentary_studio_button_label = ?,
@@ -1706,6 +2096,7 @@ async function handleUpdateAdminBrand(brandId, request, env, corsHeaders) {
             allow_user_theme_switch = ?,
             home_row_order_json = ?,
             hosts_json = ?,
+            linked_brand_ids_json = ?,
             latest_version_code = ?,
             min_version_code = ?,
             apk_url = ?,
@@ -1737,12 +2128,27 @@ async function handleUpdateAdminBrand(brandId, request, env, corsHeaders) {
       introEnabled,
       introMediaType,
       introMediaUrl,
+      legacyIntroDurationSec(introDurationSec),
       introDurationSec,
       heroBannerEnabled,
       heroBannerImageUrl,
       heroBannerBadge,
       heroBannerTitle,
       heroBannerMessage,
+      featuredEventEnabled,
+      featuredEventBadge,
+      featuredEventTitle,
+      featuredEventSubtitle,
+      featuredEventChannelId,
+      featuredEventChannelName,
+      featuredEventImageUrl,
+      featuredEventCtaLabel,
+      kidsEnabled,
+      kidsHomeLiveCategoryId,
+      JSON.stringify(kidsLiveCategoryIds),
+      JSON.stringify(kidsVodCategoryIds),
+      JSON.stringify(kidsSeriesCategoryIds),
+      JSON.stringify(kidsBrandCardIds),
       commentaryStudioEnabled,
       commentaryStudioTitle,
       commentaryStudioButtonLabel,
@@ -1763,6 +2169,7 @@ async function handleUpdateAdminBrand(brandId, request, env, corsHeaders) {
       allowUserThemeSwitch,
       JSON.stringify(homeRowOrder),
       JSON.stringify(hosts),
+      JSON.stringify(linkedBrandIds),
       latestVersionCode,
       minVersionCode,
       apkUrl,
@@ -1836,8 +2243,31 @@ async function handleCreateCard(brandId, request, env, corsHeaders) {
   const itemOrder = normalizeItemOrder(body.item_order ?? body.item_order_json ?? []);
   const sortOrder = parseInt(body.sort_order ?? 0, 10) || 0;
   const enabled = body.enabled === undefined ? 1 : body.enabled ? 1 : 0;
-  const surfaceScope = normalizeSurfaceScope(body.surface_scope ?? body.surface, contentType);
-  const showOnHome = surfaceScope === "home" ? 1 : body.show_on_home ? 1 : 0;
+  const crossHostEnabled = body.cross_host_enabled ? 1 : 0;
+  const crossHostKey = normalizeCrossHostKey(body.cross_host_key);
+  const parentCardId = normalizeParentCardId(body.parent_card_id);
+  if (Number.isNaN(parentCardId)) {
+    return errorResponse("parent_card_id must be a positive integer or null", 400, corsHeaders);
+  }
+
+  let surfaceScope = normalizeSurfaceScope(body.surface_scope ?? body.surface, contentType);
+  let showOnHome = surfaceScope === "home" ? 1 : body.show_on_home ? 1 : 0;
+
+  if (parentCardId !== null) {
+    const parentRow = await env.DB.prepare(
+      "SELECT id, parent_card_id, surface_scope, content_type FROM brand_cards WHERE id = ? AND brand_id = ?"
+    )
+      .bind(parentCardId, brandId)
+      .first();
+    if (!parentRow) {
+      return errorResponse(`Parent card ${parentCardId} not found for brand '${brandId}'`, 404, corsHeaders);
+    }
+    if (parentRow.parent_card_id !== null && parentRow.parent_card_id !== undefined && Number(parentRow.parent_card_id) > 0) {
+      return errorResponse("Sub-cards can only be nested 1 level under a main card", 400, corsHeaders);
+    }
+    surfaceScope = normalizeSurfaceScope(parentRow.surface_scope, parentRow.content_type);
+    showOnHome = 0;
+  }
 
   if (enabled === 1 && categoryIds.length === 0) {
     return errorResponse(
@@ -1849,13 +2279,14 @@ async function handleCreateCard(brandId, request, env, corsHeaders) {
 
   const insertResult = await env.DB.prepare(
     `INSERT INTO brand_cards (
-       brand_id, title, image_url, content_type, surface_scope, show_on_home,
-       category_ids_json, item_order_json, sort_order, enabled
+       brand_id, parent_card_id, title, image_url, content_type, surface_scope, show_on_home,
+       category_ids_json, item_order_json, sort_order, enabled, cross_host_enabled, cross_host_key
      )
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       brandId,
+      parentCardId,
       title,
       imageUrl,
       contentType,
@@ -1864,7 +2295,9 @@ async function handleCreateCard(brandId, request, env, corsHeaders) {
       JSON.stringify(categoryIds),
       JSON.stringify(itemOrder),
       sortOrder,
-      enabled
+      enabled,
+      crossHostEnabled,
+      crossHostKey
     )
     .run();
 
@@ -1935,6 +2368,31 @@ async function handleUpdateCard(brandId, cardIdParam, request, env, corsHeaders)
       : Number(existing.sort_order ?? 0);
   const enabled =
     body.enabled !== undefined ? (body.enabled ? 1 : 0) : Number(existing.enabled ?? 1);
+  const crossHostEnabled =
+    body.cross_host_enabled !== undefined
+      ? body.cross_host_enabled
+        ? 1
+        : 0
+      : Number(existing.cross_host_enabled ?? 0);
+  const crossHostKey =
+    body.cross_host_key !== undefined
+      ? normalizeCrossHostKey(body.cross_host_key)
+      : normalizeCrossHostKey(existing.cross_host_key);
+
+  const existingParentCardId =
+    existing.parent_card_id !== null && existing.parent_card_id !== undefined && Number(existing.parent_card_id) > 0
+      ? Number(existing.parent_card_id)
+      : null;
+  let parentCardId = existingParentCardId;
+  if (body.parent_card_id !== undefined) {
+    parentCardId = normalizeParentCardId(body.parent_card_id);
+    if (Number.isNaN(parentCardId)) {
+      return errorResponse("parent_card_id must be a positive integer or null", 400, corsHeaders);
+    }
+    if (parentCardId === cardId) {
+      return errorResponse("A card cannot be its own parent", 400, corsHeaders);
+    }
+  }
 
   const existingSurface = normalizeSurfaceScope(existing.surface_scope, existing.content_type);
   let surfaceScope;
@@ -1955,17 +2413,53 @@ async function handleUpdateCard(brandId, cardIdParam, request, env, corsHeaders)
     showOnHome = Number(existing.show_on_home ?? 0) ? 1 : 0;
   }
 
+  if (parentCardId !== null) {
+    const parentRow = await env.DB.prepare(
+      "SELECT id, parent_card_id, surface_scope, content_type FROM brand_cards WHERE id = ? AND brand_id = ?"
+    )
+      .bind(parentCardId, brandId)
+      .first();
+    if (!parentRow) {
+      return errorResponse(`Parent card ${parentCardId} not found for brand '${brandId}'`, 404, corsHeaders);
+    }
+    if (parentRow.parent_card_id !== null && parentRow.parent_card_id !== undefined && Number(parentRow.parent_card_id) > 0) {
+      return errorResponse("Sub-cards can only be nested 1 level under a main card", 400, corsHeaders);
+    }
+    const childCountRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS cnt FROM brand_cards WHERE brand_id = ? AND parent_card_id = ?"
+    )
+      .bind(brandId, cardId)
+      .first();
+    if (Number(childCountRow?.cnt ?? 0) > 0) {
+      return errorResponse("Cannot nest a main card that already has sub-cards", 400, corsHeaders);
+    }
+    surfaceScope = normalizeSurfaceScope(parentRow.surface_scope, parentRow.content_type);
+    showOnHome = 0;
+  }
+
   if (enabled === 1 && categoryIds.length === 0) {
-    return errorResponse(
-      "Active cards must have at least one category_id assigned (or disable the card first)",
-      400,
-      corsHeaders
-    );
+    let hasEnabledSubCards = false;
+    if (parentCardId === null) {
+      const subRow = await env.DB.prepare(
+        "SELECT COUNT(*) AS cnt FROM brand_cards WHERE brand_id = ? AND parent_card_id = ? AND enabled = 1"
+      )
+        .bind(brandId, cardId)
+        .first();
+      hasEnabledSubCards = Number(subRow?.cnt ?? 0) > 0;
+    }
+    if (!hasEnabledSubCards) {
+      return errorResponse(
+        "Active cards must have at least one category_id assigned (or add an enabled sub-card / disable the card first)",
+        400,
+        corsHeaders
+      );
+    }
   }
 
   await env.DB.prepare(
     `UPDATE brand_cards
-        SET title = ?,
+        SET parent_card_id = ?,
+            title = ?,
             image_url = ?,
             content_type = ?,
             surface_scope = ?,
@@ -1973,10 +2467,13 @@ async function handleUpdateCard(brandId, cardIdParam, request, env, corsHeaders)
             category_ids_json = ?,
             item_order_json = ?,
             sort_order = ?,
-            enabled = ?
+            enabled = ?,
+            cross_host_enabled = ?,
+            cross_host_key = ?
       WHERE id = ? AND brand_id = ?`
   )
     .bind(
+      parentCardId,
       title,
       imageUrl,
       contentType,
@@ -1986,10 +2483,20 @@ async function handleUpdateCard(brandId, cardIdParam, request, env, corsHeaders)
       JSON.stringify(itemOrder),
       sortOrder,
       enabled,
+      crossHostEnabled,
+      crossHostKey,
       cardId,
       brandId
     )
     .run();
+
+  if (parentCardId === null && surfaceScope !== existingSurface) {
+    await env.DB.prepare(
+      "UPDATE brand_cards SET surface_scope = ?, show_on_home = 0 WHERE brand_id = ? AND parent_card_id = ?"
+    )
+      .bind(surfaceScope, brandId, cardId)
+      .run();
+  }
 
   await env.DB.prepare("UPDATE brands SET updated_at = ? WHERE brand_id = ?")
     .bind(new Date().toISOString(), brandId)
@@ -2021,6 +2528,9 @@ async function handleDeleteCard(brandId, cardIdParam, url, env, corsHeaders) {
     return errorResponse(`Card ${cardId} not found for brand '${brandId}'`, 404, corsHeaders);
   }
 
+  const subDelete = await env.DB.prepare("DELETE FROM brand_cards WHERE parent_card_id = ? AND brand_id = ?")
+    .bind(cardId, brandId)
+    .run();
   await env.DB.prepare("DELETE FROM brand_cards WHERE id = ? AND brand_id = ?")
     .bind(cardId, brandId)
     .run();
@@ -2028,10 +2538,19 @@ async function handleDeleteCard(brandId, cardIdParam, url, env, corsHeaders) {
     .bind(new Date().toISOString(), brandId)
     .run();
 
-  return jsonResponse({ deleted: true, id: cardId, brand_id: brandId }, 200, {
-    ...corsHeaders,
-    "Cache-Control": "no-store",
-  });
+  return jsonResponse(
+    {
+      deleted: true,
+      id: cardId,
+      brand_id: brandId,
+      deleted_subcards: Number(subDelete?.meta?.changes ?? 0),
+    },
+    200,
+    {
+      ...corsHeaders,
+      "Cache-Control": "no-store",
+    }
+  );
 }
 
 async function handleReorderCards(brandId, request, env, corsHeaders) {
@@ -2727,6 +3246,168 @@ async function handleBrandCatalogItems(brandId, request, env, corsHeaders, fetch
   );
 }
 
+/**
+ * Fetches Live TV channels for the Featured Match / Event Strip picker.
+ * - If `category_id` is provided (and != "all"), reads/fetches `items:live:<category_id>`.
+ * - If `category_id` is omitted or "all", merges all cached `items:live:*` buckets first;
+ *   if cache is empty (or `force_refresh` is true), fetches `get_live_streams` from upstream.
+ */
+async function handleBrandLiveChannelsPicker(brandId, request, env, corsHeaders, fetchImpl = fetch) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const body = (await readJsonBody(request)) || {};
+  const { brandRow, host, username, password, relayUrl } = await resolveBrandCatalogCreds(brandId, body, env);
+  if (!brandRow) {
+    return errorResponse(`Brand '${brandId}' not found`, 404, corsHeaders);
+  }
+
+  const rawCategoryId = String(body.category_id ?? "").trim();
+  const specificCategoryId = rawCategoryId && rawCategoryId.toLowerCase() !== "all" ? rawCategoryId : "";
+  const forceRefresh = Boolean(body.force_refresh);
+  const searchQuery = String(body.query ?? "").trim().toLowerCase();
+  const maxReturn = Math.min(2000, Math.max(50, Number(body.limit) || 1200));
+
+  let items = [];
+  let source = "cache";
+  let warning = "";
+  let upstreamCode = "";
+
+  if (specificCategoryId) {
+    const cacheKey = `items:live:${specificCategoryId}`;
+    const cached = await readCatalogCache(env.DB, brandId, cacheKey);
+    if (!forceRefresh && cached && cached.items.length > 0) {
+      items = cached.items;
+      source = "cache";
+    } else if (host && username && password) {
+      try {
+        const targetUrl = buildCatalogApiUrl({
+          host,
+          username,
+          password,
+          action: "get_live_streams",
+          categoryId: specificCategoryId,
+        });
+        const upstreamRes = await fetchCatalogUpstream({ targetUrl, relayUrl, env, fetchImpl });
+        if (upstreamRes.ok && Array.isArray(upstreamRes.data)) {
+          items = normalizeCatalogItems(upstreamRes.data, "live");
+          await writeCatalogCache(env.DB, brandId, cacheKey, items);
+          source = "live";
+        } else {
+          warning = upstreamRes.error || "Could not fetch channels for this category";
+          upstreamCode = upstreamRes.code || "";
+          if (cached && cached.items.length > 0) {
+            items = cached.items;
+            source = "cache";
+          }
+        }
+      } catch (err) {
+        warning = err?.message || "Invalid media server credentials";
+        if (cached && cached.items.length > 0) {
+          items = cached.items;
+          source = "cache";
+        }
+      }
+    } else if (cached && cached.items.length > 0) {
+      items = cached.items;
+      source = "cache";
+    } else {
+      warning = "Connect your Media Server in the Media Server tab first to fetch live channels.";
+    }
+  } else {
+    // Load all cached live channel buckets from D1 first
+    const mergedById = new Map();
+    if (!forceRefresh) {
+      try {
+        const rows = await env.DB.prepare(
+          "SELECT payload_json FROM brand_catalog_cache WHERE brand_id = ? AND cache_key LIKE 'items:live:%' ORDER BY updated_at DESC"
+        )
+          .bind(brandId)
+          .all();
+        for (const row of rows?.results || []) {
+          const parsed = parseJsonArraySafe(row.payload_json);
+          for (const it of parsed) {
+            const id = String(it?.id || "").trim();
+            if (id && !mergedById.has(id)) mergedById.set(id, it);
+          }
+        }
+      } catch {
+        // Ignore if cache table unavailable
+      }
+    }
+
+    if (mergedById.size > 0) {
+      items = Array.from(mergedById.values());
+      source = "cache";
+    } else if (host && username && password) {
+      try {
+        const targetUrl = buildCatalogApiUrl({
+          host,
+          username,
+          password,
+          action: "get_live_streams",
+        });
+        const upstreamRes = await fetchCatalogUpstream({ targetUrl, relayUrl, env, fetchImpl });
+        if (upstreamRes.ok && Array.isArray(upstreamRes.data)) {
+          items = normalizeCatalogItems(upstreamRes.data, "live");
+          source = "live";
+          // Best-effort cache by category (up to 40 categories) so future picks are instant
+          const byCat = new Map();
+          for (const it of items) {
+            const cid = String(it.category_id || "").trim();
+            if (!cid) continue;
+            if (!byCat.has(cid)) byCat.set(cid, []);
+            byCat.get(cid).push(it);
+          }
+          let cachedBuckets = 0;
+          for (const [cid, catItems] of byCat.entries()) {
+            if (cachedBuckets >= 40) break;
+            if (catItems.length > 0 && catItems.length <= 1500) {
+              await writeCatalogCache(env.DB, brandId, `items:live:${cid}`, catItems);
+              cachedBuckets++;
+            }
+          }
+        } else {
+          warning = upstreamRes.error || "Could not fetch live channels from media server";
+          upstreamCode = upstreamRes.code || "";
+        }
+      } catch (err) {
+        warning = err?.message || "Invalid media server credentials";
+      }
+    } else {
+      warning = "Connect your Media Server in the Media Server tab first to fetch live channels.";
+    }
+  }
+
+  let filtered = items;
+  if (searchQuery) {
+    filtered = items.filter((it) => {
+      const name = String(it.name || "").toLowerCase();
+      const id = String(it.id || "").toLowerCase();
+      return name.includes(searchQuery) || id.includes(searchQuery);
+    });
+  }
+
+  const totalMatches = filtered.length;
+  const sliced = filtered.slice(0, maxReturn);
+
+  return jsonResponse(
+    {
+      brand_id: brandId,
+      category_id: specificCategoryId || "all",
+      items: sliced,
+      count: sliced.length,
+      total: totalMatches,
+      truncated: totalMatches > sliced.length,
+      source,
+      warning: warning || undefined,
+      upstream_code: upstreamCode || undefined,
+    },
+    200,
+    { ...corsHeaders, "Cache-Control": "no-store" }
+  );
+}
+
 async function handleCatalogCacheUpload(brandId, request, env, corsHeaders) {
   if (!isValidBrandId(brandId)) {
     return errorResponse("Invalid brand_id", 400, corsHeaders);
@@ -3204,6 +3885,831 @@ async function handleBulkReplaceCommentaryPrefix(brandId, request, env, corsHead
   );
 }
 
+// ---------- Profile Avatars Admin CRUD ----------
+async function handleListProfileAvatars(brandId, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const rows = await queryProfileAvatarsSafe(env.DB, brandId, false);
+  return jsonResponse(
+    { brand_id: brandId, avatars: rows.map(serializeProfileAvatarRow) },
+    200,
+    { ...corsHeaders, "Cache-Control": "no-store" }
+  );
+}
+
+async function handleCreateProfileAvatar(brandId, request, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const brand = await env.DB.prepare("SELECT brand_id FROM brands WHERE brand_id = ?")
+    .bind(brandId)
+    .first();
+  if (!brand) {
+    return errorResponse(`Brand '${brandId}' not found`, 404, corsHeaders);
+  }
+
+  const body = await readJsonBody(request);
+  if (!body || typeof body !== "object") {
+    return errorResponse("Invalid JSON body", 400, corsHeaders);
+  }
+
+  const imageUrl = String(body.image_url || "").trim();
+  if (!imageUrl || !isSafeHttpUrl(imageUrl, false)) {
+    return errorResponse("image_url must be a valid http:// or https:// URL", 400, corsHeaders);
+  }
+
+  const label = String(body.label || "").trim().slice(0, 60) || "Profile Avatar";
+  let avatarKey = normalizeAvatarKey(body.avatar_key || label, `avatar_${Date.now().toString(36)}`);
+  const existingKey = await env.DB.prepare(
+    "SELECT id FROM brand_profile_avatars WHERE brand_id = ? AND avatar_key = ?"
+  )
+    .bind(brandId, avatarKey)
+    .first();
+  if (existingKey) {
+    avatarKey = normalizeAvatarKey(`${avatarKey}_${Date.now().toString(36).slice(-4)}`);
+  }
+
+  const isKids = body.is_kids ? 1 : 0;
+  const isDefaultMain = body.is_default_main ? 1 : 0;
+  const isDefaultKids = body.is_default_kids ? 1 : 0;
+  const enabled = body.enabled === undefined ? 1 : body.enabled ? 1 : 0;
+
+  const maxSortRow = await env.DB.prepare(
+    "SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM brand_profile_avatars WHERE brand_id = ?"
+  )
+    .bind(brandId)
+    .first();
+  const defaultSort = Number(maxSortRow?.max_sort ?? -1) + 1;
+  const sortOrder =
+    body.sort_order !== undefined && Number.isFinite(Number(body.sort_order))
+      ? Math.max(0, parseInt(body.sort_order, 10))
+      : defaultSort;
+  const nowIso = new Date().toISOString();
+
+  if (isDefaultMain) {
+    await env.DB.prepare(
+      "UPDATE brand_profile_avatars SET is_default_main = 0, updated_at = ? WHERE brand_id = ?"
+    )
+      .bind(nowIso, brandId)
+      .run();
+  }
+  if (isDefaultKids) {
+    await env.DB.prepare(
+      "UPDATE brand_profile_avatars SET is_default_kids = 0, updated_at = ? WHERE brand_id = ?"
+    )
+      .bind(nowIso, brandId)
+      .run();
+  }
+
+  const insertRes = await env.DB.prepare(
+    `INSERT INTO brand_profile_avatars (
+       brand_id, avatar_key, label, image_url, is_kids, is_default_main, is_default_kids, sort_order, enabled, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      brandId,
+      avatarKey,
+      label,
+      imageUrl,
+      isKids,
+      isDefaultMain,
+      isDefaultKids,
+      sortOrder,
+      enabled,
+      nowIso,
+      nowIso
+    )
+    .run();
+
+  await touchBrandUpdatedAt(env.DB, brandId, nowIso);
+
+  const insertedId = insertRes?.meta?.last_row_id;
+  const created = insertedId
+    ? await env.DB.prepare("SELECT * FROM brand_profile_avatars WHERE id = ?").bind(insertedId).first()
+    : await env.DB.prepare(
+        "SELECT * FROM brand_profile_avatars WHERE brand_id = ? ORDER BY id DESC LIMIT 1"
+      )
+        .bind(brandId)
+        .first();
+
+  return jsonResponse(serializeProfileAvatarRow(created), 201, {
+    ...corsHeaders,
+    "Cache-Control": "no-store",
+  });
+}
+
+async function handleUpdateProfileAvatar(brandId, avatarIdParam, request, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body !== "object") {
+    return errorResponse("Invalid JSON body", 400, corsHeaders);
+  }
+  const avatarId = parseInt(avatarIdParam ?? body.id, 10);
+  if (!Number.isInteger(avatarId) || avatarId <= 0) {
+    return errorResponse("Valid avatar id is required", 400, corsHeaders);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT * FROM brand_profile_avatars WHERE id = ? AND brand_id = ?"
+  )
+    .bind(avatarId, brandId)
+    .first();
+  if (!existing) {
+    return errorResponse(`Profile avatar ${avatarId} not found for brand '${brandId}'`, 404, corsHeaders);
+  }
+
+  const label =
+    body.label !== undefined
+      ? String(body.label || "").trim().slice(0, 60) || existing.label
+      : existing.label;
+
+  const imageUrl =
+    body.image_url !== undefined ? String(body.image_url || "").trim() : String(existing.image_url || "");
+  if (!imageUrl || !isSafeHttpUrl(imageUrl, false)) {
+    return errorResponse("image_url must be a valid http:// or https:// URL", 400, corsHeaders);
+  }
+
+  const isKids =
+    body.is_kids !== undefined ? (body.is_kids ? 1 : 0) : Number(existing.is_kids ?? 0);
+  const isDefaultMain =
+    body.is_default_main !== undefined
+      ? body.is_default_main
+        ? 1
+        : 0
+      : Number(existing.is_default_main ?? 0);
+  const isDefaultKids =
+    body.is_default_kids !== undefined
+      ? body.is_default_kids
+        ? 1
+        : 0
+      : Number(existing.is_default_kids ?? 0);
+  const sortOrder =
+    body.sort_order !== undefined && Number.isFinite(Number(body.sort_order))
+      ? Math.max(0, parseInt(body.sort_order, 10))
+      : Number(existing.sort_order ?? 0);
+  const enabled =
+    body.enabled !== undefined ? (body.enabled ? 1 : 0) : Number(existing.enabled ?? 1);
+  const nowIso = new Date().toISOString();
+
+  if (isDefaultMain) {
+    await env.DB.prepare(
+      "UPDATE brand_profile_avatars SET is_default_main = 0, updated_at = ? WHERE brand_id = ? AND id != ?"
+    )
+      .bind(nowIso, brandId, avatarId)
+      .run();
+  }
+  if (isDefaultKids) {
+    await env.DB.prepare(
+      "UPDATE brand_profile_avatars SET is_default_kids = 0, updated_at = ? WHERE brand_id = ? AND id != ?"
+    )
+      .bind(nowIso, brandId, avatarId)
+      .run();
+  }
+
+  await env.DB.prepare(
+    `UPDATE brand_profile_avatars
+        SET label = ?,
+            image_url = ?,
+            is_kids = ?,
+            is_default_main = ?,
+            is_default_kids = ?,
+            sort_order = ?,
+            enabled = ?,
+            updated_at = ?
+      WHERE id = ? AND brand_id = ?`
+  )
+    .bind(
+      label,
+      imageUrl,
+      isKids,
+      isDefaultMain,
+      isDefaultKids,
+      sortOrder,
+      enabled,
+      nowIso,
+      avatarId,
+      brandId
+    )
+    .run();
+
+  await touchBrandUpdatedAt(env.DB, brandId, nowIso);
+
+  const updated = await env.DB.prepare(
+    "SELECT * FROM brand_profile_avatars WHERE id = ? AND brand_id = ?"
+  )
+    .bind(avatarId, brandId)
+    .first();
+
+  return jsonResponse(serializeProfileAvatarRow(updated), 200, {
+    ...corsHeaders,
+    "Cache-Control": "no-store",
+  });
+}
+
+async function handleDeleteProfileAvatar(brandId, avatarIdParam, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const avatarId = parseInt(avatarIdParam, 10);
+  if (!Number.isInteger(avatarId) || avatarId <= 0) {
+    return errorResponse("Valid avatar id is required", 400, corsHeaders);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT * FROM brand_profile_avatars WHERE id = ? AND brand_id = ?"
+  )
+    .bind(avatarId, brandId)
+    .first();
+  if (!existing) {
+    return errorResponse(`Profile avatar ${avatarId} not found for brand '${brandId}'`, 404, corsHeaders);
+  }
+
+  await env.DB.prepare("DELETE FROM brand_profile_avatars WHERE id = ? AND brand_id = ?")
+    .bind(avatarId, brandId)
+    .run();
+
+  await touchBrandUpdatedAt(env.DB, brandId);
+
+  const remaining = await queryProfileAvatarsSafe(env.DB, brandId, false);
+  return jsonResponse(
+    {
+      deleted_id: avatarId,
+      brand_id: brandId,
+      avatars: remaining.map(serializeProfileAvatarRow),
+    },
+    200,
+    { ...corsHeaders, "Cache-Control": "no-store" }
+  );
+}
+
+const MAX_BRAND_SNAPSHOTS = 15;
+
+async function captureBrandSnapshot(db, brandId, label = "Manual backup") {
+  const brandRow = await db.prepare("SELECT * FROM brands WHERE brand_id = ?").bind(brandId).first();
+  if (!brandRow) return null;
+
+  const cardsRes = await db
+    .prepare("SELECT * FROM brand_cards WHERE brand_id = ? ORDER BY sort_order ASC, id ASC")
+    .bind(brandId)
+    .all();
+  const commentaryRows = await queryCommentaryChannelsSafe(db, brandId, false);
+  const serialized = serializeBrandRow(brandRow, cardsRes.results || [], commentaryRows);
+
+  const nowIso = new Date().toISOString();
+  const cleanLabel = String(label || "Manual backup").trim().slice(0, 120) || "Manual backup";
+  const insertRes = await db
+    .prepare(
+      `INSERT INTO brand_config_snapshots (brand_id, label, snapshot_json, created_at)
+       VALUES (?, ?, ?, ?)`
+    )
+    .bind(brandId, cleanLabel, JSON.stringify(serialized), nowIso)
+    .run();
+
+  // Prune snapshots beyond MAX_BRAND_SNAPSHOTS per brand
+  await db
+    .prepare(
+      `DELETE FROM brand_config_snapshots
+        WHERE brand_id = ?
+          AND id NOT IN (
+            SELECT id FROM brand_config_snapshots
+             WHERE brand_id = ?
+             ORDER BY id DESC
+             LIMIT ?
+          )`
+    )
+    .bind(brandId, brandId, MAX_BRAND_SNAPSHOTS)
+    .run();
+
+  return {
+    id: Number(insertRes?.meta?.last_row_id || 0),
+    brand_id: brandId,
+    label: cleanLabel,
+    created_at: nowIso,
+    card_count: serialized.brand_cards.length,
+    commentary_count: serialized.commentary_studio.channels.length,
+  };
+}
+
+async function handleListBrandBackups(brandId, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const existing = await env.DB.prepare("SELECT brand_id FROM brands WHERE brand_id = ?")
+    .bind(brandId)
+    .first();
+  if (!existing) {
+    return errorResponse(`Brand '${brandId}' not found`, 404, corsHeaders);
+  }
+
+  let rows = [];
+  try {
+    const res = await env.DB.prepare(
+      `SELECT id, brand_id, label, snapshot_json, created_at
+         FROM brand_config_snapshots
+        WHERE brand_id = ?
+        ORDER BY id DESC
+        LIMIT ?`
+    )
+      .bind(brandId, MAX_BRAND_SNAPSHOTS)
+      .all();
+    rows = res.results || [];
+  } catch {
+    rows = [];
+  }
+
+  const backups = rows.map((row) => {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(row.snapshot_json || "{}");
+    } catch {
+      parsed = null;
+    }
+    return {
+      id: Number(row.id),
+      brand_id: row.brand_id,
+      label: row.label || "Backup",
+      created_at: row.created_at,
+      app_name: parsed?.app_name || "",
+      card_count: Array.isArray(parsed?.brand_cards) ? parsed.brand_cards.length : 0,
+      commentary_count: Array.isArray(parsed?.commentary_studio?.channels)
+        ? parsed.commentary_studio.channels.length
+        : 0,
+    };
+  });
+
+  return jsonResponse({ brand_id: brandId, backups }, 200, {
+    ...corsHeaders,
+    "Cache-Control": "no-store",
+  });
+}
+
+async function handleCreateBrandBackup(brandId, request, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const body = (await readJsonBody(request)) || {};
+  const label = String(body.label || "Manual backup").trim().slice(0, 120) || "Manual backup";
+  const created = await captureBrandSnapshot(env.DB, brandId, label);
+  if (!created) {
+    return errorResponse(`Brand '${brandId}' not found`, 404, corsHeaders);
+  }
+  return jsonResponse(created, 201, {
+    ...corsHeaders,
+    "Cache-Control": "no-store",
+  });
+}
+
+async function copyBrandCardsWithParentRemap(db, targetBrandId, sourceCards) {
+  // Insert main cards first, then sub-cards with remapped parent_card_id
+  const idMap = new Map();
+  const mainCards = sourceCards.filter((c) => !normalizeParentCardId(c.parent_card_id));
+  const subCards = sourceCards.filter((c) => Boolean(normalizeParentCardId(c.parent_card_id)));
+
+  for (const card of mainCards) {
+    const res = await db
+      .prepare(
+        `INSERT INTO brand_cards (
+           brand_id, parent_card_id, title, image_url, content_type, surface_scope,
+           show_on_home, category_ids_json, item_order_json, sort_order, enabled,
+           cross_host_enabled, cross_host_key
+         ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        targetBrandId,
+        String(card.title || "").trim().slice(0, 80),
+        String(card.image_url || "").trim(),
+        ALLOWED_CONTENT_TYPES.has(card.content_type) ? card.content_type : "live",
+        normalizeSurfaceScope(card.surface_scope, card.content_type),
+        card.show_on_home ? 1 : 0,
+        JSON.stringify(normalizeCategoryIds(card.category_ids ?? parseJsonArraySafe(card.category_ids_json))),
+        JSON.stringify(normalizeItemOrder(card.item_order ?? parseJsonArraySafe(card.item_order_json))),
+        Number(card.sort_order ?? 0),
+        card.enabled === undefined ? 1 : card.enabled ? 1 : 0,
+        card.cross_host_enabled ? 1 : 0,
+        normalizeCrossHostKey(card.cross_host_key)
+      )
+      .run();
+    const newId = Number(res?.meta?.last_row_id || 0);
+    if (card.id && newId > 0) {
+      idMap.set(Number(card.id), newId);
+    }
+  }
+
+  for (const card of subCards) {
+    const oldParent = normalizeParentCardId(card.parent_card_id);
+    const mappedParent = oldParent ? idMap.get(oldParent) || null : null;
+    const res = await db
+      .prepare(
+        `INSERT INTO brand_cards (
+           brand_id, parent_card_id, title, image_url, content_type, surface_scope,
+           show_on_home, category_ids_json, item_order_json, sort_order, enabled,
+           cross_host_enabled, cross_host_key
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        targetBrandId,
+        mappedParent,
+        String(card.title || "").trim().slice(0, 80),
+        String(card.image_url || "").trim(),
+        ALLOWED_CONTENT_TYPES.has(card.content_type) ? card.content_type : "live",
+        normalizeSurfaceScope(card.surface_scope, card.content_type),
+        0,
+        JSON.stringify(normalizeCategoryIds(card.category_ids ?? parseJsonArraySafe(card.category_ids_json))),
+        JSON.stringify(normalizeItemOrder(card.item_order ?? parseJsonArraySafe(card.item_order_json))),
+        Number(card.sort_order ?? 0),
+        card.enabled === undefined ? 1 : card.enabled ? 1 : 0,
+        card.cross_host_enabled ? 1 : 0,
+        normalizeCrossHostKey(card.cross_host_key)
+      )
+      .run();
+    const newId = Number(res?.meta?.last_row_id || 0);
+    if (card.id && newId > 0) {
+      idMap.set(Number(card.id), newId);
+    }
+  }
+
+  return idMap;
+}
+
+async function handleRestoreBrandBackup(brandId, snapshotIdParam, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const snapshotId = parseInt(snapshotIdParam, 10);
+  if (!Number.isInteger(snapshotId) || snapshotId <= 0) {
+    return errorResponse("Invalid backup id", 400, corsHeaders);
+  }
+
+  const snapRow = await env.DB.prepare(
+    "SELECT * FROM brand_config_snapshots WHERE id = ? AND brand_id = ?"
+  )
+    .bind(snapshotId, brandId)
+    .first();
+  if (!snapRow) {
+    return errorResponse("Backup snapshot not found", 404, corsHeaders);
+  }
+
+  let snap;
+  try {
+    snap = JSON.parse(snapRow.snapshot_json);
+  } catch {
+    return errorResponse("Corrupted backup snapshot JSON", 500, corsHeaders);
+  }
+
+  // Save a safety snapshot of current config before restoring
+  try {
+    await captureBrandSnapshot(env.DB, brandId, `Before restore (#${snapshotId})`);
+  } catch {
+    // non-fatal
+  }
+
+  const nowIso = new Date().toISOString();
+
+  // Restore brand cards first so we can remap kids_brand_card_ids
+  await env.DB.prepare("DELETE FROM brand_cards WHERE brand_id = ?").bind(brandId).run();
+  const snapCards = Array.isArray(snap.brand_cards) ? snap.brand_cards : [];
+  const cardIdMap = await copyBrandCardsWithParentRemap(env.DB, brandId, snapCards, nowIso);
+
+  const remappedKidsCardIds = (Array.isArray(snap.kids_profile?.brand_card_ids) ? snap.kids_profile.brand_card_ids : [])
+    .map((oldId) => cardIdMap.get(Number(oldId)))
+    .filter((id) => Number.isInteger(id) && id > 0);
+
+  // Restore commentary channels
+  try {
+    await env.DB.prepare("DELETE FROM brand_commentary_channels WHERE brand_id = ?").bind(brandId).run();
+    const snapChannels = Array.isArray(snap.commentary_studio?.channels) ? snap.commentary_studio.channels : [];
+    for (const ch of snapChannels) {
+      await env.DB.prepare(
+        `INSERT INTO brand_commentary_channels (
+           brand_id, name, short_label, stream_url, sort_order, enabled, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          brandId,
+          String(ch.name || "").trim().slice(0, 80),
+          String(ch.short_label || "").trim().slice(0, 20),
+          String(ch.stream_url || "").trim(),
+          Number(ch.sort_order ?? 0),
+          ch.enabled === undefined ? 1 : ch.enabled ? 1 : 0,
+          nowIso,
+          nowIso
+        )
+        .run();
+    }
+  } catch {
+    // ignore if commentary table missing
+  }
+
+  // Restore brand settings via handleUpdateAdminBrand payload semantics
+  const restorePayload = {
+    _skip_auto_backup: true,
+    app_name: snap.app_name,
+    inside_logo_url: snap.inside_logo_url || "",
+    tmdb_api_key: snap.tmdb_api_key || "",
+    live_stream_format: snap.live_stream_format || "hls",
+    proxy_hosts: snap.proxy_hosts || [],
+    byedpi_available: snap.byedpi_available !== undefined ? snap.byedpi_available : true,
+    announcement_banner: snap.announcement_banner || "",
+    support: snap.support || {},
+    theme: snap.theme || {},
+    intro: {
+      enabled: Boolean(snap.intro?.raw_enabled ?? snap.intro?.enabled),
+      media_type: snap.intro?.media_type || "none",
+      media_url: snap.intro?.media_url || "",
+      duration_sec: snap.intro?.duration_sec ?? 3,
+    },
+    hero_banner: {
+      enabled: Boolean(snap.hero_banner?.raw_enabled ?? snap.hero_banner?.enabled),
+      image_url: snap.hero_banner?.image_url || "",
+      badge: snap.hero_banner?.badge || "",
+      title: snap.hero_banner?.title || "",
+      message: snap.hero_banner?.message || "",
+    },
+    featured_event: {
+      enabled: Boolean(snap.featured_event?.raw_enabled ?? snap.featured_event?.enabled),
+      badge: snap.featured_event?.badge || "",
+      title: snap.featured_event?.title || "",
+      subtitle: snap.featured_event?.subtitle || "",
+      channel_id: snap.featured_event?.channel_id || "",
+      channel_name: snap.featured_event?.channel_name || "",
+      image_url: snap.featured_event?.image_url || "",
+      cta_label: snap.featured_event?.cta_label || "",
+    },
+    kids_profile: {
+      enabled: snap.kids_profile?.enabled !== undefined ? Boolean(snap.kids_profile.enabled) : true,
+      home_live_category_id: String(snap.kids_profile?.home_live_category_id || "").trim(),
+      live_category_ids: snap.kids_profile?.live_category_ids || [],
+      vod_category_ids: snap.kids_profile?.vod_category_ids || [],
+      series_category_ids: snap.kids_profile?.series_category_ids || [],
+      brand_card_ids: remappedKidsCardIds,
+    },
+    commentary_studio: snap.commentary_studio || {},
+    ui: snap.ui || {},
+    hosts: snap.hosts || [],
+    linked_brand_ids: snap.linked_brand_ids || [],
+    update: snap.update || {},
+    maintenance: snap.maintenance || {},
+  };
+
+  const syntheticRequest = new Request("http://internal/restore", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(restorePayload),
+  });
+  return handleUpdateAdminBrand(brandId, syntheticRequest, env, corsHeaders);
+}
+
+async function handleDeleteBrandBackup(brandId, snapshotIdParam, env, corsHeaders) {
+  if (!isValidBrandId(brandId)) {
+    return errorResponse("Invalid brand_id", 400, corsHeaders);
+  }
+  const snapshotId = parseInt(snapshotIdParam, 10);
+  if (!Number.isInteger(snapshotId) || snapshotId <= 0) {
+    return errorResponse("Invalid backup id", 400, corsHeaders);
+  }
+  await env.DB.prepare("DELETE FROM brand_config_snapshots WHERE id = ? AND brand_id = ?")
+    .bind(snapshotId, brandId)
+    .run();
+  return jsonResponse({ deleted: true, id: snapshotId }, 200, {
+    ...corsHeaders,
+    "Cache-Control": "no-store",
+  });
+}
+
+async function handleCloneBrand(sourceBrandId, request, env, corsHeaders) {
+  if (!isValidBrandId(sourceBrandId)) {
+    return errorResponse("Invalid source brand_id", 400, corsHeaders);
+  }
+  const body = await readJsonBody(request);
+  if (!body || typeof body !== "object") {
+    return errorResponse("Invalid JSON body", 400, corsHeaders);
+  }
+
+  const targetBrandId = String(body.target_brand_id || "").trim().toLowerCase();
+  if (!isValidBrandId(targetBrandId)) {
+    return errorResponse(
+      "target_brand_id must be 2-48 lowercase letters, digits, underscores, or hyphens",
+      400,
+      corsHeaders
+    );
+  }
+  const targetAppName = String(body.app_name || "").trim();
+  if (!targetAppName || targetAppName.length > 80) {
+    return errorResponse("app_name is required (max 80 chars)", 400, corsHeaders);
+  }
+
+  const source = await env.DB.prepare("SELECT * FROM brands WHERE brand_id = ?")
+    .bind(sourceBrandId)
+    .first();
+  if (!source) {
+    return errorResponse(`Source brand '${sourceBrandId}' not found`, 404, corsHeaders);
+  }
+  const existingTarget = await env.DB.prepare("SELECT brand_id FROM brands WHERE brand_id = ?")
+    .bind(targetBrandId)
+    .first();
+  if (existingTarget) {
+    return errorResponse(`Brand '${targetBrandId}' already exists`, 409, corsHeaders);
+  }
+
+  const copyCards = body.copy_cards !== false;
+  const copyTheme = body.copy_theme !== false;
+  const copyCommentary = body.copy_commentary !== false;
+  const copyKids = body.copy_kids !== false;
+  const copyFeaturedEvent = body.copy_featured_event !== false;
+
+  const nowIso = new Date().toISOString();
+  const basePreset = THEME_PRESETS.meem_classic;
+
+  // Create target brand row first
+  const clonedIntroDuration = copyTheme ? resolveStoredIntroDurationSec(source, 3) : 3;
+  await env.DB.prepare(
+    `INSERT INTO brands (
+       brand_id, app_name, inside_logo_url,
+       primary_hex, secondary_hex, background_hex, surface_hex, default_preset, theme_preset, custom_theme_name,
+       intro_enabled, intro_media_type, intro_media_url, intro_duration_sec, intro_duration_sec_ext,
+       hero_banner_enabled, hero_banner_image_url, hero_banner_badge, hero_banner_title, hero_banner_message,
+       featured_event_enabled, featured_event_badge, featured_event_title, featured_event_subtitle,
+       featured_event_channel_id, featured_event_channel_name, featured_event_image_url, featured_event_cta_label,
+       kids_enabled, kids_home_live_category_id, kids_live_category_ids_json, kids_vod_category_ids_json, kids_series_category_ids_json, kids_brand_card_ids_json,
+       commentary_studio_enabled, commentary_studio_title, commentary_studio_button_label, commentary_studio_welcome_desc,
+       commentary_studio_show_welcome, commentary_studio_auto_sync, commentary_studio_resync_min,
+       commentary_studio_drift_ms, commentary_studio_step_ms, commentary_studio_auto_prompt,
+       button_shape, card_radius_dp, hero_logo_enabled, hero_image_fit, hero_image_top_crop_pct, hero_image_zoom_pct,
+       navbar_show_labels, allow_user_theme_switch, home_row_order_json,
+       hosts_json, latest_version_code, min_version_code, apk_url, force_update,
+       maintenance_mode, maintenance_message,
+       tmdb_api_key, live_stream_format, proxy_hosts_json, byedpi_available, announcement_banner,
+       support_whatsapp, support_telegram, support_website, support_message,
+       updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      targetBrandId,
+      targetAppName,
+      copyTheme ? source.inside_logo_url || "" : "",
+      copyTheme ? source.primary_hex : basePreset.primary_hex,
+      copyTheme ? source.secondary_hex : basePreset.secondary_hex,
+      copyTheme ? source.background_hex : basePreset.background_hex,
+      copyTheme ? source.surface_hex : basePreset.surface_hex,
+      copyTheme ? source.default_preset : "midnight_navy",
+      copyTheme ? source.theme_preset || source.default_preset : "meem_classic",
+      copyTheme ? source.custom_theme_name || "" : "",
+      copyTheme ? Number(source.intro_enabled ?? 0) : 0,
+      copyTheme ? source.intro_media_type || "none" : "none",
+      copyTheme ? source.intro_media_url || "" : "",
+      legacyIntroDurationSec(clonedIntroDuration),
+      clonedIntroDuration,
+      Number(source.hero_banner_enabled ?? 0),
+      source.hero_banner_image_url || "",
+      source.hero_banner_badge || "",
+      source.hero_banner_title || "",
+      source.hero_banner_message || "",
+      copyFeaturedEvent ? Number(source.featured_event_enabled ?? 0) : 0,
+      copyFeaturedEvent ? source.featured_event_badge || "" : "",
+      copyFeaturedEvent ? source.featured_event_title || "" : "",
+      copyFeaturedEvent ? source.featured_event_subtitle || "" : "",
+      copyFeaturedEvent ? source.featured_event_channel_id || "" : "",
+      copyFeaturedEvent ? source.featured_event_channel_name || "" : "",
+      copyFeaturedEvent ? source.featured_event_image_url || "" : "",
+      copyFeaturedEvent ? source.featured_event_cta_label || "" : "",
+      copyKids ? Number(source.kids_enabled ?? 1) : 1,
+      copyKids ? String(source.kids_home_live_category_id || "").trim() : "",
+      copyKids ? source.kids_live_category_ids_json || "[]" : "[]",
+      copyKids ? source.kids_vod_category_ids_json || "[]" : "[]",
+      copyKids ? source.kids_series_category_ids_json || "[]" : "[]",
+      "[]",
+      copyCommentary ? Number(source.commentary_studio_enabled ?? 1) : 0,
+      copyCommentary ? source.commentary_studio_title || "" : "",
+      copyCommentary ? source.commentary_studio_button_label || "" : "",
+      copyCommentary ? source.commentary_studio_welcome_desc || "" : "",
+      copyCommentary ? Number(source.commentary_studio_show_welcome ?? 1) : 1,
+      copyCommentary ? Number(source.commentary_studio_auto_sync ?? 1) : 1,
+      copyCommentary ? Number(source.commentary_studio_resync_min ?? 5) : 5,
+      copyCommentary ? Number(source.commentary_studio_drift_ms ?? 400) : 400,
+      copyCommentary ? Number(source.commentary_studio_step_ms ?? 500) : 500,
+      copyCommentary ? Number(source.commentary_studio_auto_prompt ?? 0) : 0,
+      source.button_shape || "pill",
+      Number(source.card_radius_dp ?? 16),
+      Number(source.hero_logo_enabled ?? 1),
+      source.hero_image_fit || "fit_16_9",
+      Number(source.hero_image_top_crop_pct ?? 30),
+      Number(source.hero_image_zoom_pct ?? 100),
+      Number(source.navbar_show_labels ?? 1),
+      Number(source.allow_user_theme_switch ?? 1),
+      source.home_row_order_json || JSON.stringify(DEFAULT_HOME_ROW_ORDER),
+      source.hosts_json || '["http://newbh4k.store"]',
+      Number(source.latest_version_code ?? 1),
+      Number(source.min_version_code ?? 1),
+      source.apk_url || "",
+      0,
+      0,
+      "",
+      source.tmdb_api_key || "",
+      source.live_stream_format || "hls",
+      source.proxy_hosts_json || "[]",
+      Number(source.byedpi_available ?? 1),
+      "",
+      source.support_whatsapp || "",
+      source.support_telegram || "",
+      source.support_website || "",
+      source.support_message || "",
+      nowIso
+    )
+    .run();
+
+  let cardIdMap = new Map();
+  if (copyCards) {
+    const cardsRes = await env.DB.prepare(
+      "SELECT * FROM brand_cards WHERE brand_id = ? ORDER BY sort_order ASC, id ASC"
+    )
+      .bind(sourceBrandId)
+      .all();
+    cardIdMap = await copyBrandCardsWithParentRemap(env.DB, targetBrandId, cardsRes.results || [], nowIso);
+  }
+
+  if (copyKids && copyCards) {
+    const sourceKidsCards = parseJsonArraySafe(source.kids_brand_card_ids_json);
+    const remapped = sourceKidsCards
+      .map((oldId) => cardIdMap.get(Number(oldId)))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    if (remapped.length > 0) {
+      await env.DB.prepare("UPDATE brands SET kids_brand_card_ids_json = ? WHERE brand_id = ?")
+        .bind(JSON.stringify(remapped), targetBrandId)
+        .run();
+    }
+  }
+
+  if (copyCommentary) {
+    try {
+      const sourceChannels = await queryCommentaryChannelsSafe(env.DB, sourceBrandId, false);
+      for (const ch of sourceChannels) {
+        await env.DB.prepare(
+          `INSERT INTO brand_commentary_channels (
+             brand_id, name, short_label, stream_url, sort_order, enabled, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(
+            targetBrandId,
+            ch.name,
+            ch.short_label || "",
+            ch.stream_url,
+            Number(ch.sort_order ?? 0),
+            Number(ch.enabled ?? 1),
+            nowIso,
+            nowIso
+          )
+          .run();
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  // Clone profile avatars so new white-label brands start with the same avatar pack
+  try {
+    const sourceAvatars = await queryProfileAvatarsSafe(env.DB, sourceBrandId, false);
+    for (const av of sourceAvatars) {
+      await env.DB.prepare(
+        `INSERT INTO brand_profile_avatars (
+           brand_id, avatar_key, label, image_url, is_kids, is_default_main, is_default_kids, sort_order, enabled, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          targetBrandId,
+          av.avatar_key,
+          av.label || "",
+          av.image_url || "",
+          Number(av.is_kids ?? 0),
+          Number(av.is_default_main ?? 0),
+          Number(av.is_default_kids ?? 0),
+          Number(av.sort_order ?? 0),
+          Number(av.enabled ?? 1),
+          nowIso,
+          nowIso
+        )
+        .run();
+    }
+  } catch {
+    // non-fatal
+  }
+
+  // Create initial backup snapshot for the cloned brand
+  try {
+    await captureBrandSnapshot(env.DB, targetBrandId, `Cloned from ${sourceBrandId}`);
+  } catch {
+    // non-fatal
+  }
+
+  const response = await handleGetAdminBrand(targetBrandId, env, corsHeaders);
+  return new Response(response.body, {
+    status: 201,
+    headers: response.headers,
+  });
+}
+
 export async function handleRequest(request, env, ctx, fetchImpl = fetch) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -3288,6 +4794,38 @@ export async function handleRequest(request, env, ctx, fetchImpl = fetch) {
       if (method === "PUT") return handleUpdateAdminBrand(brandId, request, env, corsHeaders);
     }
 
+    const brandCloneMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/clone$/);
+    if (brandCloneMatch && method === "POST") {
+      return handleCloneBrand(decodeURIComponent(brandCloneMatch[1]), request, env, corsHeaders);
+    }
+
+    const backupsCollectionMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/backups$/);
+    if (backupsCollectionMatch) {
+      const brandId = decodeURIComponent(backupsCollectionMatch[1]);
+      if (method === "GET") return handleListBrandBackups(brandId, env, corsHeaders);
+      if (method === "POST") return handleCreateBrandBackup(brandId, request, env, corsHeaders);
+    }
+
+    const backupRestoreMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/backups\/([^/]+)\/restore$/);
+    if (backupRestoreMatch && method === "POST") {
+      return handleRestoreBrandBackup(
+        decodeURIComponent(backupRestoreMatch[1]),
+        decodeURIComponent(backupRestoreMatch[2]),
+        env,
+        corsHeaders
+      );
+    }
+
+    const backupItemMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/backups\/([^/]+)$/);
+    if (backupItemMatch && method === "DELETE") {
+      return handleDeleteBrandBackup(
+        decodeURIComponent(backupItemMatch[1]),
+        decodeURIComponent(backupItemMatch[2]),
+        env,
+        corsHeaders
+      );
+    }
+
     const catalogConnMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/catalog\/connection$/);
     if (catalogConnMatch && method === "PUT") {
       return handleUpdateCatalogConnection(decodeURIComponent(catalogConnMatch[1]), request, env, corsHeaders);
@@ -3306,6 +4844,11 @@ export async function handleRequest(request, env, ctx, fetchImpl = fetch) {
     const catalogItemsMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/catalog\/items$/);
     if (catalogItemsMatch && method === "POST") {
       return handleBrandCatalogItems(decodeURIComponent(catalogItemsMatch[1]), request, env, corsHeaders, fetchImpl);
+    }
+
+    const catalogLiveChannelsMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/catalog\/live-channels$/);
+    if (catalogLiveChannelsMatch && method === "POST") {
+      return handleBrandLiveChannelsPicker(decodeURIComponent(catalogLiveChannelsMatch[1]), request, env, corsHeaders, fetchImpl);
     }
 
     const catalogCacheUploadMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/catalog\/cache-upload$/);
@@ -3382,6 +4925,21 @@ export async function handleRequest(request, env, ctx, fetchImpl = fetch) {
       const channelId = decodeURIComponent(commentaryItemMatch[2]);
       if (method === "PUT") return handleUpdateCommentaryChannel(brandId, channelId, request, env, corsHeaders);
       if (method === "DELETE") return handleDeleteCommentaryChannel(brandId, channelId, env, corsHeaders);
+    }
+
+    const avatarsCollectionMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/avatars$/);
+    if (avatarsCollectionMatch) {
+      const brandId = decodeURIComponent(avatarsCollectionMatch[1]);
+      if (method === "GET") return handleListProfileAvatars(brandId, env, corsHeaders);
+      if (method === "POST") return handleCreateProfileAvatar(brandId, request, env, corsHeaders);
+    }
+
+    const avatarItemMatch = path.match(/^\/api\/v1\/admin\/brands\/([^/]+)\/avatars\/([^/]+)$/);
+    if (avatarItemMatch) {
+      const brandId = decodeURIComponent(avatarItemMatch[1]);
+      const avatarId = decodeURIComponent(avatarItemMatch[2]);
+      if (method === "PUT") return handleUpdateProfileAvatar(brandId, avatarId, request, env, corsHeaders);
+      if (method === "DELETE") return handleDeleteProfileAvatar(brandId, avatarId, env, corsHeaders);
     }
 
     return errorResponse("Admin route not found", 404, corsHeaders);

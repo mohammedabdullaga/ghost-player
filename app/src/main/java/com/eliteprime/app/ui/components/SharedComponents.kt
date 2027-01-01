@@ -60,9 +60,6 @@ import com.eliteprime.app.ui.tv.screens.extractQualityTag
 import com.eliteprime.app.ui.tv.screens.QualityBadge
 import coil3.size.Precision
 import coil3.size.Size
-import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
 import androidx.compose.ui.res.painterResource
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Category
@@ -337,22 +334,15 @@ private fun ChannelRowContent(channel: LiveStream, isActive: Boolean, isFocused:
             modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (!channel.streamIcon.isNullOrBlank()) {
-                SubcomposeAsyncImage(
-                    model = channel.streamIcon,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize().padding(6.dp),
-                    contentScale = ContentScale.Fit,
-                    loading = {
-                        MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.65f)
-                    },
-                    error = {
-                        MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.65f)
-                    }
-                )
-            } else {
-                MeemAppLogoPlaceholder(modifier = Modifier.fillMaxSize(), logoScale = 0.65f)
-            }
+            MeemFastImage(
+                url = channel.streamIcon,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding(6.dp),
+                contentScale = ContentScale.Fit,
+                targetWidthPx = 160,
+                targetHeightPx = 160,
+                logoScale = 0.65f
+            )
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -850,13 +840,14 @@ fun ContinueWatchingCard(
 
     val content = @Composable {
         Box(modifier = Modifier.fillMaxSize()) {
-            SubcomposeAsyncImage(
-                model = history.backdropUrl ?: history.posterUrl,
+            MeemFastImage(
+                url = history.backdropUrl ?: history.posterUrl,
                 contentDescription = cleanTitle,
                 modifier = Modifier.fillMaxSize().alpha(0.8f),
                 contentScale = ContentScale.Crop,
-                loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                targetWidthPx = 480,
+                targetHeightPx = 270,
+                useThumbnailPlaceholder = true
             )
 
             // 4K Ultra HD Badge / Quality Tag on top-start
@@ -1017,13 +1008,14 @@ fun ContinueWatchingCard(
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                 ) {
-                    SubcomposeAsyncImage(
-                        model = history.backdropUrl ?: history.posterUrl,
+                    MeemFastImage(
+                        url = history.backdropUrl ?: history.posterUrl,
                         contentDescription = cleanTitle,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        loading = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) },
-                        error = { MeemThumbnailPlaceholder(Modifier.fillMaxSize()) }
+                        targetWidthPx = 480,
+                        targetHeightPx = 270,
+                        useThumbnailPlaceholder = true
                     )
 
                     // Episode badge on top-start with inverted curve
@@ -1328,4 +1320,64 @@ fun TvConfirmDialog(
             }
         }
     }
+}
+
+/**
+ * Zero-subcomposition Coil 3 image loader optimized for scrolling LazyRows & LazyVerticalGrids.
+ * Uses AsyncImage with explicit downsampled Size and Precision.INEXACT so scrolling TV/mobile
+ * cards never trigger per-item SubcomposeLayout passes or full-resolution bitmap decodes.
+ */
+@Composable
+fun MeemFastImage(
+    url: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    targetWidthPx: Int = 320,
+    targetHeightPx: Int = 480,
+    logoScale: Float = 0.56f,
+    showLogoFallback: Boolean = true,
+    useThumbnailPlaceholder: Boolean = false
+) {
+    val cleanUrl = url?.trim()?.takeIf { it.isNotEmpty() }
+    if (cleanUrl == null) {
+        if (showLogoFallback) {
+            if (useThumbnailPlaceholder) {
+                MeemThumbnailPlaceholder(modifier = modifier)
+            } else {
+                MeemAppLogoPlaceholder(modifier = modifier, logoScale = logoScale)
+            }
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
+
+    if (loadFailed) {
+        if (showLogoFallback) {
+            if (useThumbnailPlaceholder) {
+                MeemThumbnailPlaceholder(modifier = modifier)
+            } else {
+                MeemAppLogoPlaceholder(modifier = modifier, logoScale = logoScale)
+            }
+        }
+        return
+    }
+
+    val request = remember(cleanUrl, targetWidthPx, targetHeightPx) {
+        ImageRequest.Builder(context)
+            .data(cleanUrl)
+            .size(Size(targetWidthPx, targetHeightPx))
+            .precision(Precision.INEXACT)
+            .build()
+    }
+
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        contentScale = contentScale,
+        onError = { loadFailed = true }
+    )
 }

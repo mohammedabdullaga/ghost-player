@@ -31,17 +31,54 @@ data class BrandConfig(
     val intro: BrandIntroConfig = BrandIntroConfig(),
     @SerialName("hero_banner")
     val heroBanner: BrandHeroBannerConfig = BrandHeroBannerConfig(),
+    @SerialName("featured_event")
+    val featuredEvent: BrandFeaturedEventConfig = BrandFeaturedEventConfig(),
+    @SerialName("kids_profile")
+    val kidsProfile: BrandKidsProfileConfig = BrandKidsProfileConfig(),
     @SerialName("commentary_studio")
     val commentaryStudio: BrandCommentaryStudioConfig = BrandCommentaryStudioConfig(),
     val ui: BrandUiConfig = BrandUiConfig(),
     val hosts: List<String> = DEFAULT_HOSTS,
+    @SerialName("linked_brand_ids")
+    val linkedBrandIds: List<String> = emptyList(),
+    @SerialName("partner_brands")
+    val partnerBrands: List<BrandPartnerConfig> = emptyList(),
+    @SerialName("active_catalog_brand_id")
+    val activeCatalogBrandId: String = "",
     val update: BrandUpdateConfig = BrandUpdateConfig(),
     val maintenance: BrandMaintenanceConfig = BrandMaintenanceConfig(),
     @SerialName("brand_cards")
     val brandCards: List<BrandCardConfig> = emptyList(),
+    @SerialName("profile_avatars")
+    val profileAvatars: List<BrandProfileAvatar> = emptyList(),
     @SerialName("updated_at")
     val updatedAt: String = ""
 ) {
+    fun resolvedCatalogBrandId(): String =
+        activeCatalogBrandId.trim().lowercase().ifBlank { brandId.trim().lowercase() }
+
+    fun isUsingPartnerCatalog(): Boolean =
+        !resolvedCatalogBrandId().equals(brandId.trim(), ignoreCase = true)
+
+    fun resolvedPartnerBrands(): List<BrandPartnerConfig> {
+        val selfId = brandId.trim().lowercase()
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<BrandPartnerConfig>()
+        for (partner in partnerBrands) {
+            val cleanId = partner.brandId.trim().lowercase()
+            if (cleanId.isBlank() || cleanId == selfId || !seen.add(cleanId)) continue
+            val cleanHosts = partner.resolvedHosts()
+            if (cleanHosts.isEmpty()) continue
+            result.add(
+                partner.copy(
+                    brandId = cleanId,
+                    hosts = cleanHosts,
+                    proxyHosts = partner.resolvedProxyHosts()
+                )
+            )
+        }
+        return result
+    }
     /**
      * Ordered primary + backup API hosts with unsafe/credential-bearing URLs filtered out.
      */
@@ -184,14 +221,66 @@ data class BrandConfig(
     fun enabledBrandCards(contentType: String? = null): List<BrandCardConfig> =
         brandCards
             .asSequence()
-            .filter { it.enabled }
+            .filter { it.enabled && !it.isSubCard }
             .filter { contentType == null || it.contentType.equals(contentType, ignoreCase = true) }
             .sortedWith(compareBy<BrandCardConfig> { it.sortOrder }.thenBy { it.id })
             .toList()
 
+    fun enabledProfileAvatars(): List<BrandProfileAvatar> =
+        profileAvatars
+            .asSequence()
+            .filter { it.enabled && it.normalizedKey().isNotBlank() && it.resolvedImageUrl() != null }
+            .sortedWith(compareBy<BrandProfileAvatar> { it.sortOrder }.thenBy { it.id })
+            .toList()
+
+    fun defaultMainAvatar(): BrandProfileAvatar? {
+        val enabled = enabledProfileAvatars()
+        if (enabled.isEmpty()) return null
+        return enabled.firstOrNull { it.isDefaultMain }
+            ?: enabled.firstOrNull { !it.isKids }
+            ?: enabled.first()
+    }
+
+    fun defaultKidsAvatar(): BrandProfileAvatar? {
+        val enabled = enabledProfileAvatars()
+        if (enabled.isEmpty()) return null
+        return enabled.firstOrNull { it.isDefaultKids }
+            ?: enabled.firstOrNull { it.isKids }
+            ?: defaultMainAvatar()
+    }
+
     /**
-     * Returns ONLY cards explicitly assigned to Home (`surface_scope == "home"` or `show_on_home == true`)
-     * with valid category mappings, preventing Live/VOD/Series catalog cards from leaking onto Home.
+     * Resolves the Cloudflare profile portrait for a household profile:
+     * 1. Exact match by `avatarKey` (e.g. `man_main`, `girl_1`, or any admin-uploaded key).
+     * 2. Legacy/default fallback: Kids profiles -> [defaultKidsAvatar], Main/regular profiles -> [defaultMainAvatar].
+     */
+    fun resolveProfileAvatar(avatarKey: String, isKids: Boolean): BrandProfileAvatar? {
+        val enabled = enabledProfileAvatars()
+        if (enabled.isEmpty()) return null
+        val normalized = avatarKey.trim().lowercase()
+        if (normalized.isNotEmpty()) {
+            enabled.firstOrNull { it.normalizedKey() == normalized }?.let { return it }
+        }
+        return if (isKids) defaultKidsAvatar() else defaultMainAvatar()
+    }
+
+    /**
+     * Returns enabled Sub-Cards nested under [parentCardId], sorted by admin `sort_order` then `id`.
+     */
+    fun subCardsFor(parentCardId: Long): List<BrandCardConfig> =
+        if (parentCardId <= 0L) {
+            emptyList()
+        } else {
+            brandCards
+                .asSequence()
+                .filter { it.enabled && it.parentCardId == parentCardId }
+                .sortedWith(compareBy<BrandCardConfig> { it.sortOrder }.thenBy { it.id })
+                .toList()
+        }
+
+    /**
+     * Returns ONLY top-level Main Cards explicitly assigned to Home (`surface_scope == "home"` or
+     * `show_on_home == true`), preventing Sub-Cards and unpinned catalog cards from leaking onto Home.
      */
     fun homeBrandCards(): List<BrandCardConfig> =
         brandCards
@@ -211,13 +300,13 @@ data class BrandConfig(
         homeBrandCards().ifEmpty { liveBrandCards() }
 
     /**
-     * Returns enabled cards for the Live TV surface (`surface_scope == "live"` or `content_type == "live"`).
+     * Returns enabled top-level Main Cards for the Live TV surface (`surface_scope == "live"` or `content_type == "live"`).
      */
     fun liveBrandCards(): List<BrandCardConfig> =
         brandCards
             .asSequence()
             .filter {
-                it.enabled && (
+                it.enabled && !it.isSubCard && (
                     it.resolvedSurfaceScope() == BrandCardConfig.SURFACE_LIVE ||
                         it.contentType.equals(BrandCardConfig.CONTENT_TYPE_LIVE, ignoreCase = true)
                     )
@@ -226,13 +315,13 @@ data class BrandConfig(
             .toList()
 
     /**
-     * Returns enabled cards for the Movies (VOD) surface (`surface_scope == "movies"` or `content_type == "vod"`).
+     * Returns enabled top-level Main Cards for the Movies (VOD) surface (`surface_scope == "movies"` or `content_type == "vod"`).
      */
     fun moviesBrandCards(): List<BrandCardConfig> =
         brandCards
             .asSequence()
             .filter {
-                it.enabled && (
+                it.enabled && !it.isSubCard && (
                     it.resolvedSurfaceScope() == BrandCardConfig.SURFACE_MOVIES ||
                         it.contentType.equals(BrandCardConfig.CONTENT_TYPE_VOD, ignoreCase = true)
                     )
@@ -241,13 +330,13 @@ data class BrandConfig(
             .toList()
 
     /**
-     * Returns enabled cards for the Series surface (`surface_scope == "series"` or `content_type == "series"`).
+     * Returns enabled top-level Main Cards for the Series surface (`surface_scope == "series"` or `content_type == "series"`).
      */
     fun seriesBrandCards(): List<BrandCardConfig> =
         brandCards
             .asSequence()
             .filter {
-                it.enabled && (
+                it.enabled && !it.isSubCard && (
                     it.resolvedSurfaceScope() == BrandCardConfig.SURFACE_SERIES ||
                         it.contentType.equals(BrandCardConfig.CONTENT_TYPE_SERIES, ignoreCase = true)
                     )
@@ -310,6 +399,196 @@ data class BrandConfig(
                 hosts = DEFAULT_HOSTS
             )
         }
+
+        /**
+         * Combines the installed app's visual/identity config ([appConfig]) with a connected
+         * partner IPTV host's catalog/package config ([partnerConfig]).
+         *
+         * - App Identity (name, logo, theme, UI, intro, hero, announcements, support, updates,
+         *   maintenance, TMDB, ByeDPI, commentary studio) ALWAYS stays on [appConfig].
+         * - Server/Catalog settings (hosts, proxyHosts, liveStreamFormat, kidsProfile package IDs,
+         *   featuredEvent channel ID) come from [partnerConfig].
+         * - Brand Cards keep [appConfig]'s artwork, titles, surfaces, and order, showing ONLY
+         *   cards explicitly marked `cross_host_enabled` (on either brand) that match an enabled
+         *   partner card with valid `category_ids` (or surviving matched sub-cards), with
+         *   `category_ids` and `item_order` mapped from [partnerConfig].
+         */
+        fun mergeWithPartnerCatalog(
+            appConfig: BrandConfig,
+            partnerConfig: BrandConfig
+        ): BrandConfig {
+            val cleanAppId = appConfig.brandId.trim().lowercase()
+            val cleanPartnerId = partnerConfig.brandId.trim().lowercase()
+            if (cleanPartnerId.isBlank() || cleanPartnerId == cleanAppId) {
+                return appConfig.copy(activeCatalogBrandId = appConfig.brandId)
+            }
+
+            val partnerIdToAppCardId = HashMap<Long, Long>()
+            val mergedCards = mergeCrossHostBrandCards(
+                appCards = appConfig.brandCards,
+                partnerCards = partnerConfig.brandCards,
+                partnerIdToAppCardId = partnerIdToAppCardId
+            )
+
+            val remappedKidsCardIds = partnerConfig.kidsProfile.normalizedBrandCardIds()
+                .mapNotNull { partnerCardId -> partnerIdToAppCardId[partnerCardId] }
+                .distinct()
+
+            val mergedKidsProfile = partnerConfig.kidsProfile.sanitized().copy(
+                brandCardIds = remappedKidsCardIds
+            )
+
+            return appConfig.copy(
+                activeCatalogBrandId = partnerConfig.brandId,
+                hosts = partnerConfig.resolvedHosts().ifEmpty { appConfig.hosts },
+                proxyHosts = partnerConfig.resolvedProxyHosts(),
+                liveStreamFormat = partnerConfig.resolvedLiveStreamFormat().wireValue,
+                featuredEvent = partnerConfig.featuredEvent.sanitized(),
+                kidsProfile = mergedKidsProfile,
+                brandCards = mergedCards
+            )
+        }
+
+        internal fun mergeCrossHostBrandCards(
+            appCards: List<BrandCardConfig>,
+            partnerCards: List<BrandCardConfig>,
+            partnerIdToAppCardId: MutableMap<Long, Long> = HashMap()
+        ): List<BrandCardConfig> {
+            val enabledPartnerCards = partnerCards
+                .filter { it.enabled && it.title.isNotBlank() }
+                .sortedWith(compareBy<BrandCardConfig> { it.sortOrder }.thenBy { it.id })
+
+            if (enabledPartnerCards.isEmpty()) return emptyList()
+
+            val partnerMainsByKey = LinkedHashMap<String, BrandCardConfig>()
+            val partnerAllByKey = LinkedHashMap<String, BrandCardConfig>()
+            val partnerSubsByParentId = LinkedHashMap<Long, MutableList<BrandCardConfig>>()
+
+            for (pCard in enabledPartnerCards) {
+                val key = pCard.resolvedCrossHostMatchKey()
+                if (key.isNotBlank()) {
+                    partnerAllByKey.putIfAbsent(key, pCard)
+                    if (!pCard.isSubCard) {
+                        partnerMainsByKey.putIfAbsent(key, pCard)
+                    }
+                }
+                val pid = pCard.parentCardId
+                if (pid != null && pid > 0L) {
+                    partnerSubsByParentId.getOrPut(pid) { mutableListOf() }.add(pCard)
+                }
+            }
+
+            val enabledAppMains = appCards
+                .filter { it.enabled && !it.isSubCard && it.title.isNotBlank() }
+                .sortedWith(compareBy<BrandCardConfig> { it.sortOrder }.thenBy { it.id })
+
+            val enabledAppSubsByParent = appCards
+                .filter { it.enabled && it.isSubCard && it.title.isNotBlank() }
+                .sortedWith(compareBy<BrandCardConfig> { it.sortOrder }.thenBy { it.id })
+                .groupBy { it.parentCardId ?: 0L }
+
+            val merged = mutableListOf<BrandCardConfig>()
+
+            for (appMain in enabledAppMains) {
+                val mainKey = appMain.resolvedCrossHostMatchKey()
+                val partnerMain = if (mainKey.isNotBlank()) {
+                    partnerMainsByKey[mainKey] ?: partnerAllByKey[mainKey]
+                } else {
+                    null
+                }
+                val partnerSubsForMain = partnerMain?.let { partnerSubsByParentId[it.id] }.orEmpty()
+
+                val survivingSubs = mutableListOf<BrandCardConfig>()
+                for (appSub in enabledAppSubsByParent[appMain.id].orEmpty()) {
+                    val subKey = appSub.resolvedCrossHostMatchKey()
+                    if (subKey.isBlank()) continue
+                    val partnerSub = partnerSubsForMain.firstOrNull {
+                        it.resolvedCrossHostMatchKey() == subKey
+                    } ?: partnerAllByKey[subKey]
+
+                    if (partnerSub == null) continue
+                    val isApproved = appSub.crossHostEnabled || appMain.crossHostEnabled || partnerSub.crossHostEnabled
+                    if (!isApproved) continue
+                    if (partnerSub.categoryIds.isEmpty()) continue
+
+                    survivingSubs.add(
+                        appSub.copy(
+                            categoryIds = partnerSub.categoryIds,
+                            itemOrder = partnerSub.itemOrder
+                        )
+                    )
+                    if (partnerSub.id > 0L && appSub.id > 0L) {
+                        partnerIdToAppCardId[partnerSub.id] = appSub.id
+                    }
+                }
+
+                val mainApproved = partnerMain != null && (appMain.crossHostEnabled || partnerMain.crossHostEnabled)
+                val mainHasPartnerCategories = mainApproved && partnerMain!!.categoryIds.isNotEmpty()
+
+                if (mainHasPartnerCategories || survivingSubs.isNotEmpty()) {
+                    merged.add(
+                        appMain.copy(
+                            categoryIds = if (mainHasPartnerCategories) partnerMain!!.categoryIds else emptyList(),
+                            itemOrder = if (mainHasPartnerCategories) partnerMain!!.itemOrder else emptyList()
+                        )
+                    )
+                    if (partnerMain != null && partnerMain.id > 0L && appMain.id > 0L) {
+                        partnerIdToAppCardId[partnerMain.id] = appMain.id
+                    }
+                    merged.addAll(survivingSubs)
+                }
+            }
+
+            return merged.sortedWith(compareBy<BrandCardConfig> { it.sortOrder }.thenBy { it.id })
+        }
+    }
+}
+
+@Serializable
+data class BrandPartnerConfig(
+    @SerialName("brand_id")
+    val brandId: String = "",
+    val hosts: List<String> = emptyList(),
+    @SerialName("proxy_hosts")
+    val proxyHosts: List<String> = emptyList()
+) {
+    fun resolvedHosts(): List<String> {
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<String>()
+        for (raw in hosts) {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isBlank() || trimmed.contains('@') || trimmed.any { it.isWhitespace() }) continue
+            val normalized = if (
+                trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                trimmed
+            } else {
+                "http://$trimmed"
+            }
+            if (!ControlPlaneConfig.isSafeHttpUrl(normalized)) continue
+            if (seen.add(normalized.lowercase())) {
+                result.add(normalized)
+            }
+        }
+        return result
+    }
+
+    fun resolvedProxyHosts(): List<String> {
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<String>()
+        for (raw in proxyHosts) {
+            val cleaned = raw.trim()
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .substringBefore('/')
+                .substringBefore(':')
+                .trim()
+                .lowercase()
+            if (cleaned.isBlank() || cleaned.contains('@') || cleaned.any { it.isWhitespace() }) continue
+            if (seen.add(cleaned)) result.add(cleaned)
+        }
+        return result
     }
 }
 
@@ -450,7 +729,7 @@ data class BrandIntroConfig(
         const val MEDIA_TYPE_IMAGE = "image"
         const val MEDIA_TYPE_VIDEO = "video"
         const val DEFAULT_DURATION_SEC = 3
-        const val MAX_DURATION_SEC = 5
+        const val MAX_DURATION_SEC = 15
     }
 }
 
@@ -495,6 +774,111 @@ data class BrandHeroBannerConfig(
         const val MAX_TITLE_LENGTH = 120
         const val MAX_MESSAGE_LENGTH = 400
     }
+}
+
+/**
+ * Featured Match / Event Strip pinned at the top of Home, manageable from the Cloudflare Panel.
+ * Launches the target live channel in 1 tap (hidden automatically in Kids Profiles).
+ */
+@Serializable
+data class BrandFeaturedEventConfig(
+    val enabled: Boolean = false,
+    val badge: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    @SerialName("channel_id")
+    val channelId: String = "",
+    @SerialName("channel_name")
+    val channelName: String = "",
+    @SerialName("image_url")
+    val imageUrl: String = "",
+    @SerialName("cta_label")
+    val ctaLabel: String = ""
+) {
+    fun resolvedImageUrl(): String? =
+        imageUrl.trim().takeIf { ControlPlaneConfig.isSafeHttpsUrl(it) }
+
+    fun resolvedChannelIdLong(): Long? =
+        channelId.trim().toLongOrNull()?.takeIf { it > 0L }
+
+    fun resolvedBadge(fallback: String = "LIVE NOW"): String =
+        badge.trim().ifBlank { fallback }
+
+    fun resolvedCtaLabel(fallback: String = "Watch Live"): String =
+        ctaLabel.trim().ifBlank { fallback }
+
+    fun isActive(): Boolean =
+        enabled && title.isNotBlank() && (resolvedChannelIdLong() != null || channelName.isNotBlank())
+
+    fun sanitized(): BrandFeaturedEventConfig {
+        val cleanBadge = badge.trim().take(40)
+        val cleanTitle = title.trim().take(120)
+        val cleanSubtitle = subtitle.trim().take(160)
+        val cleanChannelId = channelId.trim().take(40)
+        val cleanChannelName = channelName.trim().take(100)
+        val cleanImage = imageUrl.trim().takeIf { ControlPlaneConfig.isSafeHttpsUrl(it) }.orEmpty()
+        val cleanCta = ctaLabel.trim().take(40)
+        val cleanEnabled = enabled && cleanTitle.isNotEmpty() && (cleanChannelId.isNotEmpty() || cleanChannelName.isNotEmpty())
+        return copy(
+            enabled = cleanEnabled,
+            badge = cleanBadge,
+            title = cleanTitle,
+            subtitle = cleanSubtitle,
+            channelId = cleanChannelId,
+            channelName = cleanChannelName,
+            imageUrl = cleanImage,
+            ctaLabel = cleanCta
+        )
+    }
+}
+
+/**
+ * Cloudflare-managed Kids Profile catalog allowlist per brand.
+ * Controls which Live TV categories, Movie categories, Series categories, and Brand Cards
+ * are visible whenever a Kids Profile is active.
+ */
+@Serializable
+data class BrandKidsProfileConfig(
+    val enabled: Boolean = true,
+    @SerialName("home_live_category_id")
+    val homeLiveCategoryId: String = "",
+    @SerialName("live_category_ids")
+    val liveCategoryIds: List<String> = emptyList(),
+    @SerialName("vod_category_ids")
+    val vodCategoryIds: List<String> = emptyList(),
+    @SerialName("series_category_ids")
+    val seriesCategoryIds: List<String> = emptyList(),
+    @SerialName("brand_card_ids")
+    val brandCardIds: List<Long> = emptyList()
+) {
+    fun normalizedHomeLiveCategoryId(): String = homeLiveCategoryId.trim()
+
+    fun normalizedLiveCategoryIds(): Set<String> =
+        liveCategoryIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    fun normalizedVodCategoryIds(): Set<String> =
+        vodCategoryIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    fun normalizedSeriesCategoryIds(): Set<String> =
+        seriesCategoryIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    fun normalizedBrandCardIds(): Set<Long> =
+        brandCardIds.asSequence().filter { it > 0L }.toSet()
+
+    fun hasAnyExplicitRules(): Boolean =
+        normalizedHomeLiveCategoryId().isNotEmpty() ||
+            normalizedLiveCategoryIds().isNotEmpty() ||
+            normalizedVodCategoryIds().isNotEmpty() ||
+            normalizedSeriesCategoryIds().isNotEmpty() ||
+            normalizedBrandCardIds().isNotEmpty()
+
+    fun sanitized(): BrandKidsProfileConfig = copy(
+        homeLiveCategoryId = normalizedHomeLiveCategoryId(),
+        liveCategoryIds = normalizedLiveCategoryIds().toList(),
+        vodCategoryIds = normalizedVodCategoryIds().toList(),
+        seriesCategoryIds = normalizedSeriesCategoryIds().toList(),
+        brandCardIds = normalizedBrandCardIds().toList()
+    )
 }
 
 /**
@@ -725,6 +1109,8 @@ data class BrandCardConfig(
     val id: Long = 0L,
     @SerialName("brand_id")
     val brandId: String = BrandConfig.DEFAULT_BRAND_ID,
+    @SerialName("parent_card_id")
+    val parentCardId: Long? = null,
     val title: String = "",
     @SerialName("image_url")
     val imageUrl: String = "",
@@ -740,8 +1126,27 @@ data class BrandCardConfig(
     val itemOrder: List<String> = emptyList(),
     @SerialName("sort_order")
     val sortOrder: Int = 0,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    @SerialName("cross_host_enabled")
+    val crossHostEnabled: Boolean = false,
+    @SerialName("cross_host_key")
+    val crossHostKey: String = ""
 ) {
+    val isSubCard: Boolean
+        get() = parentCardId != null && parentCardId > 0L
+
+    fun resolvedCrossHostMatchKey(): String {
+        val explicitKey = crossHostKey.trim().lowercase()
+        val normalizedBase = if (explicitKey.isNotEmpty()) {
+            explicitKey
+        } else {
+            title.trim().replace(Regex("\\s+"), " ").lowercase()
+        }
+        if (normalizedBase.isBlank()) return ""
+        val type = contentType.trim().lowercase().ifBlank { CONTENT_TYPE_LIVE }
+        return "$normalizedBase|$type"
+    }
+
     fun resolvedImageUrl(): String? =
         imageUrl.trim().takeIf { ControlPlaneConfig.isSafeHttpsUrl(it) }
 
@@ -764,7 +1169,7 @@ data class BrandCardConfig(
     }
 
     fun isPinnedToHome(): Boolean =
-        enabled && (showOnHome || resolvedSurfaceScope() == SURFACE_HOME)
+        enabled && !isSubCard && (showOnHome || resolvedSurfaceScope() == SURFACE_HOME)
 
     companion object {
         const val CONTENT_TYPE_LIVE = "live"
@@ -804,4 +1209,30 @@ data class BrandCardConfig(
                 .map { it.value }
         }
     }
+}
+
+@Serializable
+data class BrandProfileAvatar(
+    val id: Long = 0L,
+    @SerialName("brand_id")
+    val brandId: String = BrandConfig.DEFAULT_BRAND_ID,
+    @SerialName("avatar_key")
+    val avatarKey: String = "",
+    val label: String = "",
+    @SerialName("image_url")
+    val imageUrl: String = "",
+    @SerialName("is_kids")
+    val isKids: Boolean = false,
+    @SerialName("is_default_main")
+    val isDefaultMain: Boolean = false,
+    @SerialName("is_default_kids")
+    val isDefaultKids: Boolean = false,
+    @SerialName("sort_order")
+    val sortOrder: Int = 0,
+    val enabled: Boolean = true
+) {
+    fun normalizedKey(): String = avatarKey.trim().lowercase()
+
+    fun resolvedImageUrl(): String? =
+        imageUrl.trim().takeIf { ControlPlaneConfig.isSafeHttpsUrl(it) }
 }

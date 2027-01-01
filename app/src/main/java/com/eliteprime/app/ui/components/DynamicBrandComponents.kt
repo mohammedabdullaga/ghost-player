@@ -77,10 +77,12 @@ import coil3.size.Size
 import com.eliteprime.app.R
 import com.eliteprime.app.domain.model.BrandCardConfig
 import com.eliteprime.app.domain.model.BrandConfig
+import com.eliteprime.app.domain.model.BrandFeaturedEventConfig
 import com.eliteprime.app.domain.model.BrandHeroBannerConfig
 import com.eliteprime.app.ui.theme.LocalBrandConfig
 import com.eliteprime.app.ui.theme.LocalBrandPalette
 import com.eliteprime.app.ui.theme.LocalBrandShapes
+import com.eliteprime.app.ui.theme.LocalBrandStyle
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -121,7 +123,7 @@ fun MeemSmartNavbar(
     val palette = LocalBrandPalette.current
     val shapes = LocalBrandShapes.current
     val showLabels = brandConfig.ui.navbarShowLabels
-    val pillBarBorder = if (palette.isVelvetRose) palette.secondary.copy(alpha = 0.30f) else palette.divider
+    val pillBarBorder = palette.secondary.copy(alpha = 0.30f)
 
     if (isCompactPortrait) {
         Column(
@@ -167,6 +169,11 @@ fun MeemSmartNavbar(
                         contentDescription = stringResource(R.string.nav_settings),
                         onClick = onOpenSettings,
                         isTv = false
+                    )
+                    com.eliteprime.app.ui.screens.profiles.ProfileAvatarChip(
+                        profile = com.eliteprime.app.ui.theme.LocalActiveProfile.current,
+                        onClick = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current,
+                        compact = true
                     )
                 }
             }
@@ -250,7 +257,20 @@ fun MeemSmartNavbar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SmartNavPill.entries.forEach { pill ->
+                val isKidsNav = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+                val visiblePills = remember(isKidsNav) {
+                    if (isKidsNav) {
+                        SmartNavPill.entries.filter {
+                            it == SmartNavPill.HOME ||
+                                it == SmartNavPill.LIVE_TV ||
+                                it == SmartNavPill.MOVIES ||
+                                it == SmartNavPill.SERIES
+                        }
+                    } else {
+                        SmartNavPill.entries
+                    }
+                }
+                visiblePills.forEach { pill ->
                     SmartNavbarPillButton(
                         pill = pill,
                         selected = pill == activePill,
@@ -289,6 +309,11 @@ fun MeemSmartNavbar(
                     isTv = isTv,
                     downFocusRequester = if (isTv) downFocusRequester else null
                 )
+                com.eliteprime.app.ui.screens.profiles.ProfileAvatarChip(
+                    profile = com.eliteprime.app.ui.theme.LocalActiveProfile.current,
+                    onClick = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current,
+                    compact = !isTv
+                )
                 if (showClockStatus) {
                     SmartNavClockPill(isTv = isTv)
                 }
@@ -319,7 +344,7 @@ private fun SmartNavClockPill(isTv: Boolean) {
             .background(palette.surface.copy(alpha = 0.85f))
             .border(
                 width = 1.dp,
-                color = if (palette.isVelvetRose) palette.secondary.copy(alpha = 0.36f) else palette.divider,
+                color = palette.secondary.copy(alpha = 0.36f),
                 shape = shapes.chipShape
             )
             .padding(horizontal = if (isTv) 11.dp else 9.dp, vertical = if (isTv) 7.dp else 5.dp),
@@ -348,55 +373,12 @@ fun BrandLogoWordmark(
     brandConfig: BrandConfig = LocalBrandConfig.current,
     compact: Boolean = false
 ) {
-    val palette = LocalBrandPalette.current
-    val logoUrl = brandConfig.resolvedInsideLogoUrl()
-    var logoFailed by remember(logoUrl) { mutableStateOf(false) }
-
-    val appDisplayName = brandConfig.resolvedAppName()
-    if (!logoUrl.isNullOrBlank() && !logoFailed) {
-        AsyncImage(
-            model = logoUrl,
-            contentDescription = appDisplayName,
-            contentScale = ContentScale.Fit,
-            onError = { logoFailed = true },
-            modifier = Modifier
-                .height(if (compact) 28.dp else 34.dp)
-                .widthIn(max = if (compact) 128.dp else 160.dp)
-        )
-    } else {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(if (compact) 28.dp else 32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(palette.primary, palette.secondary)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = brandConfig.resolvedBrandMonogram(),
-                    color = palette.onPrimary,
-                    fontSize = if (compact) 16.sp else 18.sp,
-                    fontWeight = FontWeight.Black
-                )
-            }
-            Text(
-                text = appDisplayName,
-                color = palette.textPrimary,
-                fontSize = if (compact) 15.sp else 17.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.2.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+    MeemLogo(
+        height = if (compact) 28.dp else 34.dp,
+        maxWidth = if (compact) 136.dp else 168.dp,
+        variant = MeemLogoVariant.WORDMARK,
+        brandConfigOverride = brandConfig
+    )
 }
 
 @Composable
@@ -452,7 +434,7 @@ private fun SmartNavbarPillButton(
             .border(
                 width = if (isFocused) 1.8.dp else if (selected) 1.dp else 0.dp,
                 color = when {
-                    isFocused -> if (palette.isVelvetRose) palette.secondary else palette.textPrimary
+                    isFocused -> palette.secondary
                     selected -> palette.primary
                     else -> Color.Transparent
                 },
@@ -532,9 +514,8 @@ private fun SmartNavIconButton(
             .border(
                 width = if (isFocused) 1.8.dp else 1.dp,
                 color = when {
-                    isFocused -> if (palette.isVelvetRose) palette.secondary else palette.textPrimary
-                    palette.isVelvetRose -> palette.secondary.copy(alpha = 0.28f)
-                    else -> palette.divider
+                    isFocused -> palette.secondary
+                    else -> palette.secondary.copy(alpha = 0.28f)
                 },
                 shape = shapes.buttonShape
             )
@@ -581,25 +562,27 @@ fun MeemDynamicHeroSection(
     year: String? = null,
     qualityTag: String? = null,
     genre: String? = null,
+    primaryButtonLabel: String? = null,
+    showWatchlistButton: Boolean = true,
+    showDetailsButton: Boolean = true,
     watchFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
     brandConfig: BrandConfig = LocalBrandConfig.current
 ) {
     val palette = LocalBrandPalette.current
     val shapes = LocalBrandShapes.current
-    val showHeroLogo = brandConfig.ui.heroLogoEnabled && !tmdbLogoUrl.isNullOrBlank()
-    var logoFailed by remember(tmdbLogoUrl) { mutableStateOf(false) }
+    val brandStyle = LocalBrandStyle.current
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(heroHeight)
-            .clip(shapes.cardShape)
+            .clip(brandStyle.heroShape)
             .background(palette.background)
             .border(
                 width = 1.dp,
-                color = if (palette.isVelvetRose) palette.secondary.copy(alpha = 0.26f) else palette.divider,
-                shape = shapes.cardShape
+                color = palette.secondary.copy(alpha = 0.26f),
+                shape = brandStyle.heroShape
             )
     ) {
         // Remote-controlled hero framing from Cloudflare Control Panel:
@@ -613,7 +596,8 @@ fun MeemDynamicHeroSection(
             userZoomScale,
             1f / (1f - topCropFraction).coerceAtLeast(0.45f)
         )
-        val isWideStage = maxWidth > maxHeight * 1.85f
+        // Keep the 16:9 right-stage framing consistent across all themes whether a left rail is present or not.
+        val isWideStage = maxWidth > maxHeight * 1.55f
         val useRight16By9Stage = isWideStage && heroImageFit == com.eliteprime.app.domain.model.HeroImageFit.FIT_16_9
         val artworkWidth = if (useRight16By9Stage) {
             (maxHeight * (16f / 9f)).coerceAtMost(maxWidth)
@@ -778,48 +762,40 @@ fun MeemDynamicHeroSection(
                 }
             }
 
-            // TMDB Title Logo centerpiece when hero_logo_enabled = true, with bold text fallback only if missing
-            if (showHeroLogo && !logoFailed) {
-                AsyncImage(
-                    model = tmdbLogoUrl,
-                    contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.CenterStart,
-                    onError = { logoFailed = true },
-                    modifier = Modifier
-                        .height(if (isTv) 86.dp else 62.dp)
-                        .widthIn(max = if (isTv) 400.dp else 270.dp)
-                )
-            } else {
-                Text(
-                    text = title,
-                    color = palette.textPrimary,
-                    fontSize = if (isTv) 34.sp else 24.sp,
-                    fontWeight = FontWeight.Black,
-                    lineHeight = if (isTv) 38.sp else 28.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            // Universal TMDB Title Logo centerpiece across all themes, with seamless text fallback
+            DetailTitleOrLogo(
+                title = title,
+                logoUrl = tmdbLogoUrl,
+                logoMaxHeight = if (isTv) 86.dp else 62.dp,
+                logoMaxWidth = if (isTv) 400.dp else 270.dp,
+                fontSize = if (isTv) 34.sp else 24.sp,
+                lineHeight = if (isTv) 38.sp else 28.sp,
+                maxLines = 2,
+                titleColor = palette.textPrimary,
+                captionColor = palette.textSecondary,
+                fontWeight = FontWeight.Black,
+                showCaptionBelowLogo = false
+            )
 
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     color = palette.textSecondary,
                     fontSize = if (isTv) 13.5.sp else 12.sp,
+                    lineHeight = if (isTv) 19.sp else 17.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // 3 Action buttons using Cloudflare button_shape
+            // Action buttons using Cloudflare button_shape
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 8.dp),
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.padding(top = 6.dp)
             ) {
                 HeroActionButton(
-                    label = stringResource(R.string.action_play_now),
+                    label = primaryButtonLabel ?: stringResource(R.string.action_play_now),
                     icon = Icons.Rounded.PlayArrow,
                     style = HeroButtonStyle.PRIMARY,
                     isTv = isTv,
@@ -827,23 +803,27 @@ fun MeemDynamicHeroSection(
                     focusRequester = watchFocusRequester,
                     upFocusRequester = upFocusRequester
                 )
-                HeroActionButton(
-                    label = if (isInWatchlist) stringResource(R.string.action_in_my_list) else stringResource(R.string.action_my_list),
-                    icon = if (isInWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
-                    style = HeroButtonStyle.SECONDARY,
-                    isHighlighted = isInWatchlist,
-                    isTv = isTv,
-                    onClick = onToggleWatchlist,
-                    upFocusRequester = upFocusRequester
-                )
-                HeroActionButton(
-                    label = stringResource(R.string.action_details),
-                    icon = Icons.Rounded.Info,
-                    style = HeroButtonStyle.TERTIARY,
-                    isTv = isTv,
-                    onClick = onDetails,
-                    upFocusRequester = upFocusRequester
-                )
+                if (showWatchlistButton) {
+                    HeroActionButton(
+                        label = if (isInWatchlist) stringResource(R.string.action_in_my_list) else stringResource(R.string.action_my_list),
+                        icon = if (isInWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
+                        style = HeroButtonStyle.SECONDARY,
+                        isHighlighted = isInWatchlist,
+                        isTv = isTv,
+                        onClick = onToggleWatchlist,
+                        upFocusRequester = upFocusRequester
+                    )
+                }
+                if (showDetailsButton) {
+                    HeroActionButton(
+                        label = stringResource(R.string.action_details),
+                        icon = Icons.Rounded.Info,
+                        style = HeroButtonStyle.TERTIARY,
+                        isTv = isTv,
+                        onClick = onDetails,
+                        upFocusRequester = upFocusRequester
+                    )
+                }
             }
         }
 
@@ -995,6 +975,7 @@ fun MeemCustomHeroBannerSection(
 ) {
     val palette = LocalBrandPalette.current
     val shapes = LocalBrandShapes.current
+    val brandStyle = LocalBrandStyle.current
     val imageUrl = heroBanner.resolvedImageUrl()
     val badge = heroBanner.badge.trim()
     val title = heroBanner.title.trim()
@@ -1011,11 +992,7 @@ fun MeemCustomHeroBannerSection(
         label = "customHeroScale"
     )
     val borderColor by animateColorAsState(
-        targetValue = when {
-            isTv && isFocused -> palette.primary
-            palette.isVelvetRose -> palette.secondary.copy(alpha = 0.34f)
-            else -> palette.divider
-        },
+        targetValue = if (isTv && isFocused) palette.primary else palette.secondary.copy(alpha = 0.30f),
         label = "customHeroBorder"
     )
 
@@ -1026,12 +1003,12 @@ fun MeemCustomHeroBannerSection(
             scaleX = focusScale
             scaleY = focusScale
         }
-        .clip(shapes.cardShape)
+        .clip(brandStyle.heroShape)
         .background(palette.surface)
         .border(
             width = if (isTv && isFocused) 2.5.dp else 1.dp,
             color = borderColor,
-            shape = shapes.cardShape
+            shape = brandStyle.heroShape
         )
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .then(
@@ -1630,4 +1607,201 @@ fun CuratedMediaShelfRow(
         }
     }
 }
+
+/**
+ * Pinned Featured Match / Event Strip at the top of Home (controlled from Cloudflare Panel).
+ * Clicking or pressing OK jumps straight into the configured Live TV channel.
+ * Automatically hidden in Kids Profiles.
+ */
+@Composable
+fun MeemFeaturedEventStrip(
+    event: BrandFeaturedEventConfig,
+    onWatchClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isTv: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null,
+    downFocusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null
+) {
+    if (!event.isActive()) return
+
+    val palette = LocalBrandPalette.current
+    val brandStyle = LocalBrandStyle.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isTv && isFocused) 1.012f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "featuredEventStripScale"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) palette.primary else palette.primary.copy(alpha = 0.42f),
+        label = "featuredEventStripBorder"
+    )
+
+    val imageUrl = event.resolvedImageUrl()
+    val badgeText = event.resolvedBadge()
+    val ctaText = event.resolvedCtaLabel()
+    val subLine = buildString {
+        if (event.subtitle.isNotBlank()) append(event.subtitle.trim())
+        if (event.channelName.isNotBlank()) {
+            if (isNotEmpty()) append(" • ")
+            append(event.channelName.trim())
+        }
+    }
+
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        palette.primary.copy(alpha = if (isFocused) 0.24f else 0.16f),
+                        palette.surfaceElevated.copy(alpha = 0.94f),
+                        palette.surface.copy(alpha = 0.96f)
+                    )
+                )
+            )
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = borderColor,
+                shape = shape
+            )
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(
+                if (isTv && (upFocusRequester != null || downFocusRequester != null)) {
+                    Modifier.focusProperties {
+                        if (upFocusRequester != null) up = upFocusRequester
+                        if (downFocusRequester != null) down = downFocusRequester
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onWatchClick
+            )
+            .padding(
+                horizontal = if (isTv) 18.dp else 14.dp,
+                vertical = if (isTv) 12.dp else 10.dp
+            )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isTv) 16.dp else 12.dp)
+        ) {
+            // Optional match/event artwork thumbnail
+            if (imageUrl != null) {
+                Box(
+                    modifier = Modifier
+                        .size(width = if (isTv) 78.dp else 62.dp, height = if (isTv) 46.dp else 40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.background)
+                        .border(1.dp, palette.divider, RoundedCornerShape(10.dp))
+                ) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = event.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // Badge + Title + Subtitle
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444).copy(alpha = 0.22f))
+                            .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.65f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFF4D4D))
+                        )
+                        Text(
+                            text = badgeText.uppercase(),
+                            color = Color.White,
+                            fontSize = if (isTv) 10.sp else 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.7.sp,
+                            maxLines = 1
+                        )
+                    }
+                    if (subLine.isNotEmpty()) {
+                        Text(
+                            text = subLine,
+                            color = palette.textSecondary,
+                            fontSize = if (isTv) 12.sp else 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Text(
+                    text = event.title.trim(),
+                    color = palette.textPrimary,
+                    fontSize = if (isTv) 17.sp else 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Watch Live CTA pill
+            Row(
+                modifier = Modifier
+                    .clip(brandStyle.buttonShape)
+                    .background(if (isFocused) palette.primary else palette.primary.copy(alpha = 0.90f))
+                    .padding(
+                        horizontal = if (isTv) 16.dp else 12.dp,
+                        vertical = if (isTv) 8.dp else 7.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = palette.onPrimary,
+                    modifier = Modifier.size(if (isTv) 18.dp else 15.dp)
+                )
+                Text(
+                    text = ctaText,
+                    color = palette.onPrimary,
+                    fontSize = if (isTv) 13.sp else 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 

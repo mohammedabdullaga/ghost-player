@@ -14,5 +14,6 @@ data class XtreamAccount(
     var lastSyncedAt: Long = 0,
     var expiryDate: Long? = null,
     var maxConnections: Int? = null,
-    var status: String? = null
+    var status: String? = null,
+    var catalogBrandId: String = ""
 )

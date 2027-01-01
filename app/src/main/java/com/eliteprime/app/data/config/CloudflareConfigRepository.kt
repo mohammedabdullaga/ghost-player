@@ -5,6 +5,7 @@ import android.util.Log
 import com.eliteprime.app.BuildConfig
 import com.eliteprime.app.domain.model.BrandCardConfig
 import com.eliteprime.app.domain.model.BrandConfig
+import com.eliteprime.app.domain.model.BrandProfileAvatar
 import com.eliteprime.app.domain.model.BrandThemeConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -104,6 +105,9 @@ class CloudflareConfigRepository @Inject constructor(
             val cleanedCards = parsed.brandCards
                 .filter { it.title.isNotBlank() }
                 .sortedWith(compareBy<BrandCardConfig> { it.sortOrder }.thenBy { it.id })
+            val cleanedAvatars = parsed.profileAvatars
+                .filter { it.enabled && it.normalizedKey().isNotBlank() && it.resolvedImageUrl() != null }
+                .sortedWith(compareBy<BrandProfileAvatar> { it.sortOrder }.thenBy { it.id })
             return parsed.copy(
                 brandId = parsed.brandId.trim().ifBlank { fallback.brandId },
                 appName = parsed.appName.trim().ifBlank { fallback.appName },
@@ -115,18 +119,25 @@ class CloudflareConfigRepository @Inject constructor(
                 theme = parsed.theme.sanitized(fallback.theme),
                 intro = parsed.intro.sanitized(),
                 heroBanner = parsed.heroBanner.sanitized(),
+                featuredEvent = parsed.featuredEvent.sanitized(),
+                kidsProfile = parsed.kidsProfile.sanitized(),
                 commentaryStudio = parsed.commentaryStudio.sanitized(),
                 ui = parsed.ui.sanitized(),
                 hosts = cleanedHosts,
-                brandCards = cleanedCards
+                linkedBrandIds = parsed.linkedBrandIds
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotBlank() && !it.equals(parsed.brandId.trim(), ignoreCase = true) }
+                    .distinct(),
+                partnerBrands = parsed.resolvedPartnerBrands(),
+                brandCards = cleanedCards,
+                profileAvatars = cleanedAvatars
             )
         }
     }
 
-    private val activeBrandId: String = BuildConfig.BRAND_ID.trim().ifBlank { BrandConfig.DEFAULT_BRAND_ID }
+    private val activeBrandId: String = BuildConfig.BRAND_ID.trim().lowercase().ifBlank { BrandConfig.DEFAULT_BRAND_ID }
     private val configBaseUrl: String = BuildConfig.CONFIG_BASE_URL.trim()
-    private val cacheJsonKey = "brand_config_json_$activeBrandId"
-    private val cacheTimestampKey = "brand_config_cached_at_ms_$activeBrandId"
+    private val activeCatalogBrandPrefKey = "active_catalog_brand_id_$activeBrandId"
     private val persistJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -150,26 +161,59 @@ class CloudflareConfigRepository @Inject constructor(
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
 
-    private val initialLoaded: Pair<BrandConfig, Boolean> = loadPersistedConfig()
+    private fun cacheJsonKeyFor(brandId: String): String =
+        "brand_config_json_${brandId.trim().lowercase()}"
 
-    private val _brandConfig = MutableStateFlow(initialLoaded.first)
+    private fun cacheTimestampKeyFor(brandId: String): String =
+        "brand_config_cached_at_ms_${brandId.trim().lowercase()}"
+
+    private val initialAppLoaded: Pair<BrandConfig, Boolean> = loadPersistedConfigFor(activeBrandId)
+
+    @Volatile
+    private var appBrandConfig: BrandConfig = initialAppLoaded.first
+
+    @Volatile
+    private var activeCatalogBrandId: String = loadPersistedCatalogBrandId()
+
+    @Volatile
+    private var partnerBrandConfig: BrandConfig? =
+        if (activeCatalogBrandId != activeBrandId) {
+            loadPersistedConfigFor(activeCatalogBrandId).takeIf { it.second }?.first
+        } else {
+            null
+        }
+
+    private val initialEffective: BrandConfig = computeEffectiveConfig()
+
+    private val _brandConfig = MutableStateFlow(initialEffective)
     val brandConfig: StateFlow<BrandConfig> = _brandConfig.asStateFlow()
 
-    private val _themeConfig = MutableStateFlow(initialLoaded.first.theme)
+    private val _themeConfig = MutableStateFlow(initialEffective.theme)
     val themeConfig: StateFlow<BrandThemeConfig> = _themeConfig.asStateFlow()
 
-    private val _brandCards = MutableStateFlow(initialLoaded.first.enabledBrandCards())
+    private val _brandCards = MutableStateFlow(initialEffective.enabledBrandCards())
     val brandCards: StateFlow<List<BrandCardConfig>> = _brandCards.asStateFlow()
 
-    private val _isLoadedFromRemote = MutableStateFlow(initialLoaded.second)
+    private val _isLoadedFromRemote = MutableStateFlow(initialAppLoaded.second)
     val isLoadedFromRemote: StateFlow<Boolean> = _isLoadedFromRemote.asStateFlow()
 
     init {
-        BrandConfig.currentAppName = initialLoaded.first.resolvedAppName()
+        BrandConfig.currentAppName = initialEffective.resolvedAppName()
     }
 
     @Volatile
-    private var lastFetchedAtMs: Long = loadPersistedTimestamp()
+    private var lastFetchedAtMs: Long = loadPersistedTimestampFor(activeBrandId)
+
+    @Volatile
+    private var lastPartnerFetchedAtMs: Long =
+        if (activeCatalogBrandId != activeBrandId) loadPersistedTimestampFor(activeCatalogBrandId) else 0L
+
+    fun getAppBrandId(): String = activeBrandId
+
+    fun getActiveCatalogBrandId(): String = activeCatalogBrandId
+
+    /** Returns the unmerged config for the installed APK brand (contains own hosts + linked partner_brands). */
+    fun currentAppConfig(): BrandConfig = appBrandConfig
 
     fun currentConfig(): BrandConfig = _brandConfig.value
 
@@ -181,6 +225,78 @@ class CloudflareConfigRepository @Inject constructor(
         _brandConfig.value.enabledBrandCards(contentType)
 
     fun hasRemoteConfig(): Boolean = _isLoadedFromRemote.value
+
+    /**
+     * Switches the active IPTV catalog/package brand (e.g., when an Arena subscriber logs into
+     * the MeeM TV app). App identity (name, theme, logo, hero, support, updates) always stays
+     * on [activeBrandId], while hosts, Kids packages, Featured Event, and cross-host Brand Card
+     * category mappings come from [catalogBrandId].
+     */
+    suspend fun setActiveCatalogBrandId(
+        catalogBrandId: String?,
+        forceRefresh: Boolean = true
+    ): BrandConfig = withContext(Dispatchers.IO) {
+        val normalized = catalogBrandId?.trim()?.lowercase()?.ifBlank { activeBrandId } ?: activeBrandId
+        refreshMutex.withLock {
+            activeCatalogBrandId = normalized
+            persistCatalogBrandId(normalized)
+
+            if (normalized == activeBrandId) {
+                partnerBrandConfig = null
+                lastPartnerFetchedAtMs = 0L
+                val effective = computeEffectiveConfig()
+                publishEffectiveConfig(effective, markLoaded = _isLoadedFromRemote.value)
+                return@withLock effective
+            }
+
+            // Load persisted partner cache immediately if available
+            val cachedPartner = loadPersistedConfigFor(normalized)
+            if (cachedPartner.second) {
+                partnerBrandConfig = cachedPartner.first
+                lastPartnerFetchedAtMs = loadPersistedTimestampFor(normalized)
+                publishEffectiveConfig(computeEffectiveConfig(), markLoaded = _isLoadedFromRemote.value)
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val needsPartnerFetch = forceRefresh ||
+                partnerBrandConfig == null ||
+                !isCacheFresh(lastPartnerFetchedAtMs, nowMs, FOREGROUND_REFRESH_TTL_MS)
+
+            if (needsPartnerFetch) {
+                val fetchedPartner = fetchSingleBrandFromWorker(
+                    targetBrandId = normalized,
+                    forceRefresh = forceRefresh,
+                    nowMs = nowMs
+                )
+                if (fetchedPartner != null) {
+                    val fetchedAt = System.currentTimeMillis()
+                    partnerBrandConfig = fetchedPartner
+                    lastPartnerFetchedAtMs = fetchedAt
+                    persistConfigFor(normalized, fetchedPartner, fetchedAt)
+                    Log.i(
+                        TAG,
+                        "Loaded partner catalog config for '$normalized' inside app '$activeBrandId': hosts=${fetchedPartner.hosts.size}, cards=${fetchedPartner.brandCards.size}"
+                    )
+                }
+            }
+
+            val merged = computeEffectiveConfig()
+            publishEffectiveConfig(merged, markLoaded = _isLoadedFromRemote.value)
+            merged
+        }
+    }
+
+    /**
+     * Synchronously resets the active catalog brand back to the installed app's own brand.
+     * Call on logout so the app immediately reverts to its native hosts and Brand Cards.
+     */
+    fun resetCatalogBrandToAppDefault() {
+        activeCatalogBrandId = activeBrandId
+        partnerBrandConfig = null
+        lastPartnerFetchedAtMs = 0L
+        persistCatalogBrandId(activeBrandId)
+        publishEffectiveConfig(computeEffectiveConfig(), markLoaded = _isLoadedFromRemote.value)
+    }
 
     /**
      * Non-blocking fire-and-forget refresh suitable for cold start (`Application.onCreate`)
@@ -198,108 +314,198 @@ class CloudflareConfigRepository @Inject constructor(
     }
 
     /**
-     * Fetches `/api/v1/config/{BRAND_ID}` if local cache is older than 6 hours or [forceRefresh] is true.
-     * Falls back silently to the cached config or offline hardcoded defaults if the Worker is unreachable.
+     * Fetches `/api/v1/config/{BRAND_ID}` (plus the active partner catalog brand when logged into
+     * a partner host) if local cache is older than [ttlMs] or [forceRefresh] is true.
+     * Falls back silently to cached config or offline hardcoded defaults if unreachable.
      */
     suspend fun refresh(
         forceRefresh: Boolean = false,
         ttlMs: Long = DEFAULT_CACHE_TTL_MS
     ): BrandConfig = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
-        if (!forceRefresh && isCacheFresh(lastFetchedAtMs, nowMs, ttlMs)) {
+        val partnerBrand = activeCatalogBrandId.takeIf { it != activeBrandId }
+        val appFresh = !forceRefresh && isCacheFresh(lastFetchedAtMs, nowMs, ttlMs)
+        val partnerFresh = partnerBrand == null || (
+            !forceRefresh && partnerBrandConfig != null && isCacheFresh(lastPartnerFetchedAtMs, nowMs, ttlMs)
+        )
+        if (appFresh && partnerFresh) {
             return@withContext _brandConfig.value
         }
 
         refreshMutex.withLock {
             val lockedNow = System.currentTimeMillis()
-            if (!forceRefresh && isCacheFresh(lastFetchedAtMs, lockedNow, ttlMs)) {
+            val lockedPartnerBrand = activeCatalogBrandId.takeIf { it != activeBrandId }
+            val needApp = forceRefresh || !isCacheFresh(lastFetchedAtMs, lockedNow, ttlMs)
+            val needPartner = lockedPartnerBrand != null && (
+                forceRefresh || partnerBrandConfig == null || !isCacheFresh(lastPartnerFetchedAtMs, lockedNow, ttlMs)
+            )
+
+            if (!needApp && !needPartner) {
                 return@withLock _brandConfig.value
             }
 
-            val endpoint = buildConfigUrl(
-                baseUrl = configBaseUrl,
-                brandId = activeBrandId,
-                fresh = forceRefresh,
-                timestampMs = if (forceRefresh) lockedNow else 0L
-            )
-            if (endpoint == null) {
+            if (configBaseUrl.isBlank()) {
                 Log.d(TAG, "CONFIG_BASE_URL not configured; using offline defaults for brand=$activeBrandId")
                 return@withLock _brandConfig.value
             }
 
-            try {
-                val requestBuilder = Request.Builder()
-                    .url(endpoint)
-                    .get()
-                    .header("Accept", "application/json")
-                if (forceRefresh) {
-                    requestBuilder
-                        .cacheControl(CacheControl.FORCE_NETWORK)
-                        .header("Cache-Control", "no-cache")
-                }
-                val request = requestBuilder.build()
+            var updatedAny = false
 
-                directHttpClient.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val body = response.body?.string().orEmpty()
-                        val parsed = parseBrandConfigJson(body, activeBrandId, json)
-                        if (parsed != null) {
-                            val fetchedAt = System.currentTimeMillis()
-                            publishConfig(parsed, fetchedAt)
-                            persistConfig(parsed, fetchedAt)
-                            Log.i(
-                                TAG,
-                                "Loaded Cloudflare config for brand='${parsed.brandId}': hosts=${parsed.hosts.size}, cards=${parsed.brandCards.size}, rows=${parsed.ui.homeRowOrder}, maintenance=${parsed.maintenance.enabled}, latestV=${parsed.update.latestVersionCode}"
-                            )
-                        } else {
-                            Log.w(TAG, "Cloudflare config JSON invalid for brand=$activeBrandId; keeping cached/default config")
-                        }
-                    } else {
-                        Log.w(TAG, "Cloudflare config HTTP ${response.code} for $endpoint; keeping cached/default config")
-                    }
+            if (needApp) {
+                val parsedApp = fetchSingleBrandFromWorker(
+                    targetBrandId = activeBrandId,
+                    forceRefresh = forceRefresh,
+                    nowMs = lockedNow
+                )
+                if (parsedApp != null) {
+                    val fetchedAt = System.currentTimeMillis()
+                    appBrandConfig = parsedApp
+                    lastFetchedAtMs = fetchedAt
+                    persistConfigFor(activeBrandId, parsedApp, fetchedAt)
+                    updatedAny = true
+                    Log.i(
+                        TAG,
+                        "Loaded Cloudflare config for brand='${parsedApp.brandId}': hosts=${parsedApp.hosts.size}, partners=${parsedApp.partnerBrands.size}, cards=${parsedApp.brandCards.size}"
+                    )
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                Log.w(TAG, "Cloudflare config fetch failed (${e.message}); keeping cached/default config")
+            }
+
+            if (needPartner && lockedPartnerBrand != null) {
+                val parsedPartner = fetchSingleBrandFromWorker(
+                    targetBrandId = lockedPartnerBrand,
+                    forceRefresh = forceRefresh,
+                    nowMs = lockedNow
+                )
+                if (parsedPartner != null) {
+                    val fetchedAt = System.currentTimeMillis()
+                    partnerBrandConfig = parsedPartner
+                    lastPartnerFetchedAtMs = fetchedAt
+                    persistConfigFor(lockedPartnerBrand, parsedPartner, fetchedAt)
+                    updatedAny = true
+                    Log.i(
+                        TAG,
+                        "Refreshed partner catalog config '$lockedPartnerBrand' for app '$activeBrandId': hosts=${parsedPartner.hosts.size}, cards=${parsedPartner.brandCards.size}"
+                    )
+                }
+            }
+
+            if (updatedAny) {
+                publishEffectiveConfig(computeEffectiveConfig(), markLoaded = true)
             }
 
             _brandConfig.value
         }
     }
 
-    private fun publishConfig(config: BrandConfig, fetchedAtMs: Long) {
-        lastFetchedAtMs = fetchedAtMs
+    private fun fetchSingleBrandFromWorker(
+        targetBrandId: String,
+        forceRefresh: Boolean,
+        nowMs: Long
+    ): BrandConfig? {
+        val endpoint = buildConfigUrl(
+            baseUrl = configBaseUrl,
+            brandId = targetBrandId,
+            fresh = forceRefresh,
+            timestampMs = if (forceRefresh) nowMs else 0L
+        ) ?: return null
+
+        return try {
+            val requestBuilder = Request.Builder()
+                .url(endpoint)
+                .get()
+                .header("Accept", "application/json")
+            if (forceRefresh) {
+                requestBuilder
+                    .cacheControl(CacheControl.FORCE_NETWORK)
+                    .header("Cache-Control", "no-cache")
+            }
+            val request = requestBuilder.build()
+
+            directHttpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    val parsed = parseBrandConfigJson(body, targetBrandId, json)
+                    if (parsed == null) {
+                        Log.w(TAG, "Cloudflare config JSON invalid for brand=$targetBrandId")
+                    }
+                    parsed
+                } else {
+                    Log.w(TAG, "Cloudflare config HTTP ${response.code} for $endpoint")
+                    null
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Cloudflare config fetch failed for brand=$targetBrandId (${e.message})")
+            null
+        }
+    }
+
+    private fun computeEffectiveConfig(): BrandConfig {
+        val partner = partnerBrandConfig
+        return if (activeCatalogBrandId != activeBrandId && partner != null) {
+            BrandConfig.mergeWithPartnerCatalog(appBrandConfig, partner)
+        } else {
+            appBrandConfig.copy(activeCatalogBrandId = activeBrandId)
+        }
+    }
+
+    private fun publishEffectiveConfig(config: BrandConfig, markLoaded: Boolean) {
         BrandConfig.currentAppName = config.resolvedAppName()
         _brandConfig.value = config
         _themeConfig.value = config.theme
         _brandCards.value = config.enabledBrandCards()
-        _isLoadedFromRemote.value = true
+        if (markLoaded) {
+            _isLoadedFromRemote.value = true
+        }
     }
 
-    private fun loadPersistedConfig(): Pair<BrandConfig, Boolean> {
-        val raw = runCatching { prefs.getString(cacheJsonKey, null) }.getOrNull()
+    private fun loadPersistedCatalogBrandId(): String {
+        val saved = runCatching { prefs.getString(activeCatalogBrandPrefKey, null) }
+            .getOrNull()
+            ?.trim()
+            ?.lowercase()
+        return saved?.takeIf { it.isNotBlank() } ?: activeBrandId
+    }
+
+    private fun persistCatalogBrandId(brandId: String) {
+        runCatching {
+            val editor = prefs.edit()
+            if (brandId == activeBrandId) {
+                editor.remove(activeCatalogBrandPrefKey)
+            } else {
+                editor.putString(activeCatalogBrandPrefKey, brandId)
+            }
+            editor.apply()
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to persist active catalog brand id: ${e.message}")
+        }
+    }
+
+    private fun loadPersistedConfigFor(brandId: String): Pair<BrandConfig, Boolean> {
+        val raw = runCatching { prefs.getString(cacheJsonKeyFor(brandId), null) }.getOrNull()
         if (!raw.isNullOrBlank()) {
-            val parsed = parseBrandConfigJson(raw, activeBrandId, json)
+            val parsed = parseBrandConfigJson(raw, brandId, json)
             if (parsed != null) {
                 return parsed to true
             }
         }
-        return BrandConfig.defaultFor(activeBrandId) to false
+        return BrandConfig.defaultFor(brandId) to false
     }
 
-    private fun loadPersistedTimestamp(): Long =
-        runCatching { prefs.getLong(cacheTimestampKey, 0L) }.getOrDefault(0L)
+    private fun loadPersistedTimestampFor(brandId: String): Long =
+        runCatching { prefs.getLong(cacheTimestampKeyFor(brandId), 0L) }.getOrDefault(0L)
 
-    private fun persistConfig(config: BrandConfig, cachedAtMs: Long) {
+    private fun persistConfigFor(brandId: String, config: BrandConfig, cachedAtMs: Long) {
         runCatching {
             val encoded = persistJson.encodeToString(config)
             prefs.edit()
-                .putString(cacheJsonKey, encoded)
-                .putLong(cacheTimestampKey, cachedAtMs)
+                .putString(cacheJsonKeyFor(brandId), encoded)
+                .putLong(cacheTimestampKeyFor(brandId), cachedAtMs)
                 .apply()
         }.onFailure { e ->
-            Log.w(TAG, "Failed to persist Cloudflare config cache: ${e.message}")
+            Log.w(TAG, "Failed to persist Cloudflare config cache for $brandId: ${e.message}")
         }
     }
 }

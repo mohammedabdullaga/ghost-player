@@ -1,0 +1,8 @@
+name = "tv-quick-login"
+compatibility_date = "2025-03-01"
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meem-control-db"
+database_id = "efcd7b20-b41c-4f39-8ca4-d505aa1a8a02"

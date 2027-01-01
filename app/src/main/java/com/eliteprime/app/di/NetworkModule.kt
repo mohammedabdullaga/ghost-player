@@ -169,7 +169,8 @@ object NetworkModule {
             .addInterceptor(HttpLoggingInterceptor().apply {
                 level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
             })
-            .addInterceptor(RateLimitInterceptor(60))
+            // Apply rate limiting strictly on network calls so HTTP cache hits return in 0ms
+            .addNetworkInterceptor(RateLimitInterceptor(60))
             .build()
     }
 

@@ -10,6 +10,7 @@ import com.eliteprime.app.data.model.VodBrandMovieItem
 import com.eliteprime.app.data.model.VodBrandRegistry
 import com.eliteprime.app.data.model.VodBrandSortOption
 import com.eliteprime.app.data.model.VodBrandTagFilter
+import com.eliteprime.app.data.repository.TmdbLogoRepository
 import com.eliteprime.app.data.repository.VodBrandRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ data class BrandMoviesUiState(
     val allMovies: List<VodBrandMovieItem> = emptyList(),
     val filteredMovies: List<VodBrandMovieItem> = emptyList(),
     val heroMovie: VodBrandMovieItem? = null,
+    val heroLogoUrl: String? = null,
     val selectedSubCategoryId: String = VodBrandRegistry.SUB_CATEGORY_ALL,
     val subCategoryCounts: Map<String, Int> = emptyMap(),
     val showOptionalSubCategories: Boolean = false,
@@ -46,7 +48,8 @@ data class BrandMoviesUiState(
 @HiltViewModel
 class BrandMoviesViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val repository: VodBrandRepository
+    private val repository: VodBrandRepository,
+    private val tmdbLogoRepository: TmdbLogoRepository
 ) : ViewModel() {
 
     private val brand: VodBrandConfig = run {
@@ -60,6 +63,27 @@ class BrandMoviesViewModel @Inject constructor(
 
     private var cachedAllMovies: List<VodBrandMovieItem> = emptyList()
     private var recomputeJob: Job? = null
+
+    var lastFocusedStreamId: Long? = null
+    var lastGridFirstVisibleIndex: Int = 0
+    var lastGridFirstVisibleOffset: Int = 0
+
+    fun recordFocusedMovie(streamId: Long, firstVisibleIndex: Int, firstVisibleOffset: Int) {
+        lastFocusedStreamId = streamId
+        lastGridFirstVisibleIndex = firstVisibleIndex.coerceAtLeast(0)
+        lastGridFirstVisibleOffset = firstVisibleOffset.coerceAtLeast(0)
+    }
+
+    fun recordGridScroll(firstVisibleIndex: Int, firstVisibleOffset: Int) {
+        lastGridFirstVisibleIndex = firstVisibleIndex.coerceAtLeast(0)
+        lastGridFirstVisibleOffset = firstVisibleOffset.coerceAtLeast(0)
+    }
+
+    fun clearSavedFocusAndScroll() {
+        lastFocusedStreamId = null
+        lastGridFirstVisibleIndex = 0
+        lastGridFirstVisibleOffset = 0
+    }
 
     init {
         loadBrandMoviesOnce()
@@ -98,12 +122,31 @@ class BrandMoviesViewModel @Inject constructor(
                     isLoading = false
                 )
             }
+
+            computed.heroMovie?.let { hero ->
+                viewModelScope.launch(Dispatchers.IO) {
+                    val logoUrl = tmdbLogoRepository.resolveLogoForMedia(
+                        streamId = hero.streamId,
+                        rawTitle = hero.movie.name,
+                        isSeries = false,
+                        knownTmdbId = hero.movie.tmdbId.takeIf { it > 0L }?.toInt()
+                    )
+                    _uiState.update { state ->
+                        if (state.heroMovie?.streamId == hero.streamId) {
+                            state.copy(heroLogoUrl = logoUrl)
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
         }
     }
 
     fun selectSubCategory(subCategoryId: String) {
         val current = _uiState.value
         if (current.selectedSubCategoryId == subCategoryId) return
+        clearSavedFocusAndScroll()
         val isOptional = brand.optionalSubCategories.any { it.id == subCategoryId }
         _uiState.update {
             it.copy(
@@ -119,6 +162,9 @@ class BrandMoviesViewModel @Inject constructor(
         val nextExpanded = !current.showOptionalSubCategories
         val resetToAll = !nextExpanded &&
             brand.optionalSubCategories.any { it.id == current.selectedSubCategoryId }
+        if (resetToAll) {
+            clearSavedFocusAndScroll()
+        }
         _uiState.update {
             it.copy(
                 showOptionalSubCategories = nextExpanded,
@@ -132,23 +178,27 @@ class BrandMoviesViewModel @Inject constructor(
 
     fun selectSort(sortOption: VodBrandSortOption) {
         if (_uiState.value.selectedSort == sortOption) return
+        clearSavedFocusAndScroll()
         _uiState.update { it.copy(selectedSort = sortOption) }
         recomputeInMemory()
     }
 
     fun selectTagFilter(tagFilter: VodBrandTagFilter) {
         if (_uiState.value.selectedTagFilter == tagFilter) return
+        clearSavedFocusAndScroll()
         _uiState.update { it.copy(selectedTagFilter = tagFilter) }
         recomputeInMemory()
     }
 
     fun updateSearchQuery(query: String) {
         if (_uiState.value.searchQuery == query) return
+        clearSavedFocusAndScroll()
         _uiState.update { it.copy(searchQuery = query) }
         recomputeInMemory()
     }
 
     fun clearFilters() {
+        clearSavedFocusAndScroll()
         _uiState.update {
             it.copy(
                 selectedSubCategoryId = VodBrandRegistry.SUB_CATEGORY_ALL,

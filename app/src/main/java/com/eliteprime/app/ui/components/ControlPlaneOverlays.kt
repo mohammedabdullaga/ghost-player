@@ -207,7 +207,11 @@ fun ControlPlaneMaintenanceOverlay(
                 modifier = Modifier.padding(horizontal = 30.dp, vertical = 34.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                MeemLogo(textSize = 24.sp, useImage = true)
+                MeemLogo(
+                    height = 44.dp,
+                    maxWidth = 210.dp,
+                    useImage = true
+                )
                 Spacer(modifier = Modifier.height(22.dp))
                 Box(
                     modifier = Modifier

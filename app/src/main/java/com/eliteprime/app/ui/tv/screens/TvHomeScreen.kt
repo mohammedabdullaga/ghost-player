@@ -56,7 +56,8 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Surface as TvSurface
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.ui.components.MeemFastImage
+import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.LiveStream
 import com.eliteprime.app.data.local.entity.Movie
@@ -530,24 +531,33 @@ fun TvHomeScreen(
     }
 
     val brandConfig = LocalBrandConfig.current
-    val homeBrandCards = remember(brandConfig) { brandConfig.resolvedHomeBrandCards() }
+    val activeProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current
+    val isKidsMode = activeProfile.isKids
+    val homeBrandCards = remember(brandConfig, isKidsMode) {
+        val raw = brandConfig.resolvedHomeBrandCards()
+        if (isKidsMode) {
+            com.eliteprime.app.domain.model.KidsCatalogFilter.filterBrandCards(raw, brandConfig.kidsProfile)
+        } else {
+            raw
+        }
+    }
 
     val enabledShelves = remember(uiState.homeShelves) {
         uiState.homeShelves.filter { it.enabled }.map { it.id }
     }
-    val orderedHomeRows = remember(brandConfig.ui.homeRowOrder, enabledShelves, uiState.hasCustomHomeShelves) {
-        resolveOrderedHomeRows(
+    val orderedHomeRows = remember(brandConfig.ui.homeRowOrder, enabledShelves, uiState.hasCustomHomeShelves, isKidsMode) {
+        val base = resolveOrderedHomeRows(
             remoteRowOrder = brandConfig.ui.homeRowOrder,
             enabledLocalShelves = enabledShelves,
             hasCustomLocalOrder = uiState.hasCustomHomeShelves
         )
+        if (isKidsMode) base.filterNot { it == "top_matches" } else base
     }
     val isHeroEnabled = remember(enabledShelves) { HomeShelfId.HERO_STAGE in enabledShelves }
 
     // Fetch TMDB Title Logo for active Hero slide (memory + disk cached in TmdbLogoRepository)
-    LaunchedEffect(currentFeaturedItem?.type, currentFeaturedItem?.id, brandConfig.ui.heroLogoEnabled) {
+    LaunchedEffect(currentFeaturedItem?.type, currentFeaturedItem?.id) {
         val hero = currentFeaturedItem ?: return@LaunchedEffect
-        if (!brandConfig.ui.heroLogoEnabled) return@LaunchedEffect
         val key = "${hero.type}:${hero.id}"
         val knownTmdbId = when (val orig = hero.originalItem) {
             is Movie -> orig.tmdbId.toInt().takeIf { it > 0 }
@@ -565,18 +575,37 @@ fun TvHomeScreen(
     }
 
     val isIntroActive = LocalOpeningIntroActive.current
+    val isProfilePickerActive = com.eliteprime.app.ui.theme.LocalProfilePickerActive.current
     val hasCustomHeroBanner = brandConfig.heroBanner.isActive()
     val hasHeroContent = hasCustomHeroBanner || currentFeaturedItem != null
 
+    // Reset initial focus flag whenever the profile picker opens or the active profile changes
+    // so entering a profile always lands focus directly on main Home content instead of the sidebar.
+    LaunchedEffect(activeProfile.id, isProfilePickerActive) {
+        if (isProfilePickerActive) {
+            didRequestInitialFocus = false
+        }
+    }
+
     // Focus restoration:
-    // - Wait until OpeningIntroOverlay finishes so it never competes with intro skip focus.
+    // - Wait until OpeningIntroOverlay and ProfileSelectionScreen finish so focus is never blocked
+    //   and never falls back to expanding the collapsible left sidebar rail.
     // - If returning from BrandCatalogScreen, restore focus directly onto the clicked Brand card.
-    // - Otherwise, on initial launch focus the Hero Play button / custom banner (or rail fallback if Hero is disabled).
-    LaunchedEffect(hasHeroContent, isHeroEnabled, isIntroActive) {
-        if (isIntroActive) return@LaunchedEffect
+    // - Otherwise, on initial launch or profile entry focus the Hero Play button / custom banner.
+    LaunchedEffect(hasHeroContent, isHeroEnabled, isIntroActive, isProfilePickerActive, activeProfile.id, isKidsMode) {
+        if (isIntroActive || isProfilePickerActive) return@LaunchedEffect
         if (!didRequestInitialFocus) {
             val pendingBrandKey = viewModel.lastClickedBrandKey
-            if (pendingBrandKey != null) {
+            if (isKidsMode) {
+                repeat(4) {
+                    delay(60)
+                    if (runCatching { heroPrimaryFocusRequester.requestFocus() }.isSuccess) {
+                        didRequestInitialFocus = true
+                        return@LaunchedEffect
+                    }
+                }
+                didRequestInitialFocus = true
+            } else if (pendingBrandKey != null) {
                 viewModel.lastClickedBrandKey = null
                 didRequestInitialFocus = true
                 val brandIdx = BrandCatalogRegistry.HOME_SHELF_BRANDS
@@ -600,12 +629,20 @@ fun TvHomeScreen(
                     }
                 }
             } else if (isHeroEnabled && hasHeroContent) {
-                delay(60)
-                runCatching { heroPrimaryFocusRequester.requestFocus() }
+                repeat(4) {
+                    delay(60)
+                    if (runCatching { heroPrimaryFocusRequester.requestFocus() }.isSuccess) {
+                        didRequestInitialFocus = true
+                        return@LaunchedEffect
+                    }
+                }
                 didRequestInitialFocus = true
             } else if (!isHeroEnabled) {
                 delay(60)
-                runCatching { topBarFocusRequester.requestFocus() }
+                runCatching {
+                    val firstBrand = brandFocusRequesters.values.firstOrNull()
+                    if (firstBrand != null) firstBrand.requestFocus() else topBarFocusRequester.requestFocus()
+                }
                 didRequestInitialFocus = true
             }
         }
@@ -614,14 +651,72 @@ fun TvHomeScreen(
     val isHeroAttached by remember {
         derivedStateOf { scrollState.firstVisibleItemIndex == 0 }
     }
+    val openProfilePicker = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
 
     val homeContent: @Composable (Modifier) -> Unit = { listModifier ->
-        LazyColumn(
+        if (isKidsMode) {
+            com.eliteprime.app.ui.components.KidsEasyHomeContent(
+                profile = activeProfile,
+                uiState = uiState,
+                approvedBrandCards = homeBrandCards,
+                isTv = true,
+                isCompactPortrait = false,
+                scrollState = scrollState,
+                onSwitchProfile = openProfilePicker,
+                onNavigateToLive = onNavigateToLive,
+                onNavigateToMovies = onNavigateToMovies,
+                onNavigateToSeries = onNavigateToSeries,
+                onNavigateToFavorites = onNavigateToFavorites,
+                onChannelClick = onChannelClick,
+                onMovieClick = onMovieClick,
+                onSeriesClick = onSeriesClick,
+                onResumeHistory = onResumeHistoryItem,
+                onToggleFavoriteMovie = { viewModel.toggleFavorite(it) },
+                onToggleFavoriteSeries = { viewModel.toggleFavorite(it) },
+                onDynamicBrandCardClick = onDynamicBrandCardClick,
+                modifier = listModifier,
+                initialFocusRequester = heroPrimaryFocusRequester,
+                topBarFocusRequester = topBarFocusRequester,
+                onResolveSpotlightLogo = { heroKey, streamId, rawTitle, isSeries, knownTmdbId ->
+                    viewModel.resolveHeroLogo(
+                        heroKey = heroKey,
+                        streamId = streamId,
+                        rawTitle = rawTitle,
+                        isSeries = isSeries,
+                        knownTmdbId = knownTmdbId
+                    )
+                }
+            )
+        } else LazyColumn(
             state = scrollState,
             modifier = listModifier.focusProperties { canFocus = false },
             contentPadding = PaddingValues(top = if (isVelvetRose) 6.dp else 12.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!isKidsMode && brandConfig.featuredEvent.isActive()) {
+                item(key = "tv_home_featured_event_strip") {
+                    com.eliteprime.app.ui.components.MeemFeaturedEventStrip(
+                        event = brandConfig.featuredEvent,
+                        isTv = true,
+                        upFocusRequester = if (isVelvetRose) topBarFocusRequester else null,
+                        downFocusRequester = heroPrimaryFocusRequester,
+                        onWatchClick = {
+                            viewModel.resolveFeaturedEventChannel(
+                                channelId = brandConfig.featuredEvent.resolvedChannelIdLong(),
+                                channelName = brandConfig.featuredEvent.channelName
+                            ) { resolvedChannel ->
+                                if (resolvedChannel != null) {
+                                    onChannelClick(resolvedChannel)
+                                } else {
+                                    onNavigateToLive()
+                                }
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
             orderedHomeRows.forEach { rowKey ->
                 when (rowKey) {
                     "hero_stage" -> {
@@ -738,7 +833,7 @@ fun TvHomeScreen(
                                     listState = brandRowListState
                                 )
                             }
-                        } else {
+                        } else if (!isKidsMode) {
                             item(key = "tv_home_explore_by_brand_row") {
                                 ExploreByBrandShelf(
                                     onBrandClick = { brandKey ->
@@ -800,7 +895,8 @@ fun TvHomeScreen(
                                     ) {
                                         items(
                                             uiState.topTeamMatches,
-                                            key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } }
+                                            key = { it.idEvent.ifBlank { "${it.homeTeam}_${it.awayTeam}_${it.dateEvent}" } },
+                                            contentType = { "tv_radar_match" }
                                         ) { match ->
                                             TvCompactRadarMatchCard(
                                                 match = match,
@@ -832,7 +928,8 @@ fun TvHomeScreen(
                                                     is Series -> "tv_trend_s_${media.id}"
                                                     else -> "tv_trend_$idx"
                                                 }
-                                            }
+                                            },
+                                            contentType = { _, _ -> "tv_trending_card" }
                                         ) { _, entry ->
                                             val item = entry.media
                                             val rawTitle = when (item) {
@@ -881,7 +978,8 @@ fun TvHomeScreen(
                                     ) {
                                         itemsIndexed(
                                             uiState.continueWatching,
-                                            key = { _, h -> "tv_cw_${h.id}" }
+                                            key = { idx, h -> "tv_cw_${h.type}_${h.streamId}_${h.seriesId ?: 0L}_$idx" },
+                                            contentType = { _, _ -> "tv_cw_card" }
                                         ) { _, history ->
                                             ContinueWatchingCard(
                                                 history = history,
@@ -921,7 +1019,8 @@ fun TvHomeScreen(
                                                     is Series -> "tv_byw_s_${item.id}"
                                                     else -> "tv_byw_$idx"
                                                 }
-                                            }
+                                            },
+                                            contentType = { _, _ -> "tv_poster_card" }
                                         ) { _, item ->
                                             MoviePosterCard(
                                                 item = item,
@@ -951,7 +1050,8 @@ fun TvHomeScreen(
                                     ) {
                                         items(
                                             uiState.favoriteChannels,
-                                            key = { "tv_fav_ch_${it.id}" }
+                                            key = { "tv_fav_ch_${it.id}" },
+                                            contentType = { "tv_fav_channel" }
                                         ) { channel ->
                                             TvFavoriteChannelHomeCard(
                                                 channel = channel,
@@ -1104,7 +1204,7 @@ fun TvHomeScreen(
         }
     }
 
-    if (isVelvetRose) {
+    if (isVelvetRose && !isKidsMode) {
         Column(modifier = Modifier.fillMaxSize()) {
             MeemSmartNavbar(
                 activePill = SmartNavPill.HOME,
@@ -1152,10 +1252,30 @@ fun TvHomeScreen(
             homeContent(Modifier.weight(1f).fillMaxWidth())
         }
     } else {
+        val isHeroScrolled by remember {
+            derivedStateOf {
+                scrollState.firstVisibleItemIndex > 0 || scrollState.firstVisibleItemScrollOffset > 36
+            }
+        }
         // COLLAPSIBLE FLOATING LEFT RAIL + ASYMMETRIC EDITORIAL STAGE
         MeemTvRailScaffold(
             activeTab = TvNavTab.HOME,
             topBarFocusRequester = topBarFocusRequester,
+            isContentScrolled = isHeroScrolled,
+            onKidsTopBarMoveDown = if (isKidsMode) {
+                {
+                    homeScope.launch {
+                        scrollState.scrollToItem(0, 0)
+                        withFrameNanos { }
+                        if (runCatching { heroPrimaryFocusRequester.requestFocus() }.isFailure) {
+                            withFrameNanos { }
+                            runCatching { heroPrimaryFocusRequester.requestFocus() }
+                        }
+                    }
+                }
+            } else {
+                null
+            },
             onTabSelected = { tab ->
                 when (tab) {
                     TvNavTab.HOME -> {}
@@ -1409,9 +1529,14 @@ private fun MoviePosterCard(
             }
             .then(
                 if (isFocused) {
-                    Modifier
-                        .shadow(14.dp, brandStyle.posterShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
-                        .border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.posterShape)
+                    val base = Modifier.border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.posterShape)
+                    if (DeviceRenderProfile.isReducedTier()) {
+                        base
+                    } else {
+                        Modifier
+                            .shadow(14.dp, brandStyle.posterShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                            .then(base)
+                    }
                 } else {
                     Modifier.border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.posterShape)
                 }
@@ -1419,25 +1544,22 @@ private fun MoviePosterCard(
             .clip(brandStyle.posterShape)
             .background(AppColors.CanvasElevated)
     ) {
-        // Pure unobstructed 2:3 poster artwork — Ghost TV app logo fallback if missing/failed
+        // Pure unobstructed 2:3 poster artwork — zero-subcomposition downsampled AsyncImage
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .background(AppColors.Surface)
         ) {
-            if (validPosterUrl != null) {
-                SubcomposeAsyncImage(
-                    model = validPosterUrl,
-                    contentDescription = cleanTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
-            }
+            MeemFastImage(
+                url = validPosterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 300,
+                targetHeightPx = 450,
+                logoScale = 0.56f
+            )
         }
 
         // Generous fixed-height footer so title + rating/year/tags NEVER clip below card edges
@@ -1609,18 +1731,15 @@ private fun ContinueWatchingCard(
                 .aspectRatio(16f / 9f)
                 .background(AppColors.Surface)
         ) {
-            if (validCwArtwork != null) {
-                SubcomposeAsyncImage(
-                    model = validCwArtwork,
-                    contentDescription = cleanTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
-            }
+            MeemFastImage(
+                url = validCwArtwork,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 440,
+                targetHeightPx = 248,
+                logoScale = 0.48f
+            )
 
             // Progress bar cleanly docked at the bottom edge of thumbnail
             LinearProgressIndicator(
@@ -1702,9 +1821,14 @@ private fun TvFavoriteChannelHomeCard(
             .clickable { onClick() }
             .then(
                 if (isFocused) {
-                    Modifier
-                        .shadow(14.dp, brandStyle.cardShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
-                        .border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.cardShape)
+                    val base = Modifier.border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.cardShape)
+                    if (DeviceRenderProfile.isReducedTier()) {
+                        base
+                    } else {
+                        Modifier
+                            .shadow(14.dp, brandStyle.cardShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                            .then(base)
+                    }
                 } else {
                     Modifier.border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.cardShape)
                 }
@@ -1719,20 +1843,17 @@ private fun TvFavoriteChannelHomeCard(
                 .background(AppColors.Surface),
             contentAlignment = Alignment.Center
         ) {
-            if (iconUrl != null) {
-                SubcomposeAsyncImage(
-                    model = iconUrl,
-                    contentDescription = cleanName,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    contentScale = ContentScale.Fit,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.45f)
-            }
+            MeemFastImage(
+                url = iconUrl,
+                contentDescription = cleanName,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp),
+                contentScale = ContentScale.Fit,
+                targetWidthPx = 180,
+                targetHeightPx = 180,
+                logoScale = 0.45f
+            )
 
             // Compact LIVE indicator pill
             Surface(

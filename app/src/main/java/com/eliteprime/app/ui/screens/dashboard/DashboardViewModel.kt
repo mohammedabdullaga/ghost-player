@@ -3,6 +3,7 @@ package com.eliteprime.app.ui.screens.dashboard
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.eliteprime.app.data.config.CloudflareConfigRepository
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.model.RadarMatch
@@ -14,11 +15,14 @@ import com.eliteprime.app.data.radar.SportsChannelMatcher
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.remote.TmdbGenreResponse
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.ProfileRepository
 import com.eliteprime.app.data.repository.SportsRadarRepository
 import com.eliteprime.app.data.repository.TmdbLogoRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.domain.model.BrandKidsProfileConfig
 import com.eliteprime.app.domain.model.HomeShelfId
+import com.eliteprime.app.domain.model.KidsCatalogFilter
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -53,12 +57,15 @@ class DashboardViewModel @Inject constructor(
     private val sportsRadarRepository: SportsRadarRepository,
     private val sportsChannelMatcher: SportsChannelMatcher,
     private val tmdbLogoRepository: TmdbLogoRepository,
-    private val tastePersonalizationRepository: TastePersonalizationRepository
+    private val tastePersonalizationRepository: TastePersonalizationRepository,
+    private val profileRepository: ProfileRepository,
+    private val cloudflareConfigRepository: CloudflareConfigRepository
 ) : ViewModel() {
 
     private val liveBox = boxStore.boxFor(LiveStream::class.java)
     private val movieBox = boxStore.boxFor(Movie::class.java)
     private val seriesBox = boxStore.boxFor(Series::class.java)
+    private val categoryBox = boxStore.boxFor(Category::class.java)
     private val trendingBox = boxStore.boxFor(TrendingCache::class.java)
     
     private val gson = Gson()
@@ -69,7 +76,21 @@ class DashboardViewModel @Inject constructor(
             hasCustomHomeShelves = preferenceRepository.hasCustomHomeShelves.value
         )
     )
-    val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
+    val uiState: StateFlow<DashboardUiState> = combine(
+        _uiState,
+        profileRepository.activeProfile,
+        cloudflareConfigRepository.brandConfig
+    ) { state, activeProfile, brandConfig ->
+        if (activeProfile.isKids) {
+            filterDashboardStateForKids(state, brandConfig.kidsProfile)
+        } else {
+            state
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = _uiState.value
+    )
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
@@ -143,10 +164,27 @@ class DashboardViewModel @Inject constructor(
             }
             .launchIn(viewModelScope)
 
-        // Observe Home shelf layout preferences reactively
+        // Reload Home shelves once whenever active profile, favorites, or Kids config changes
+        combine(
+            profileRepository.activeProfile
+                .map { "${it.id}:${it.isKids}:${it.favoriteLiveIds.size}:${it.favoriteMovieIds.size}:${it.favoriteSeriesIds.size}" }
+                .distinctUntilChanged(),
+            cloudflareConfigRepository.brandConfig.map { it.kidsProfile }.distinctUntilChanged()
+        ) { profileSig, kidsCfg -> profileSig to kidsCfg }
+            .drop(1)
+            .onEach {
+                loadHomeSwimlanes()
+                loadOptionalHomeShelves()
+            }
+            .launchIn(viewModelScope)
+
+        // Observe Home shelf layout preferences reactively (drop initial value already loaded in init)
         preferenceRepository.homeShelves
             .onEach { shelves ->
                 _uiState.update { it.copy(homeShelves = shelves) }
+            }
+            .drop(1)
+            .onEach {
                 loadOptionalHomeShelves()
             }
             .launchIn(viewModelScope)
@@ -204,6 +242,117 @@ class DashboardViewModel @Inject constructor(
                 loadAppTrending()
             }
             .launchIn(viewModelScope)
+    }
+
+    /**
+     * Resolves a Featured Match / Event Strip's target Live TV channel by numeric ID or channel name.
+     */
+    fun resolveFeaturedEventChannel(
+        channelId: Long?,
+        channelName: String,
+        onResolved: (LiveStream?) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val found = runCatching {
+                val byId = channelId?.takeIf { it > 0L }?.let { liveBox.get(it) }
+                if (byId != null) {
+                    byId
+                } else {
+                    val needle = channelName.trim()
+                    if (needle.isNotEmpty()) {
+                        liveBox.query()
+                            .contains(LiveStream_.name, needle, StringOrder.CASE_INSENSITIVE)
+                            .build().use { it.findFirst() }
+                    } else {
+                        null
+                    }
+                }
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                onResolved(found)
+            }
+        }
+    }
+
+    private fun isMovieAllowedForKids(movie: Movie, kidsConfig: BrandKidsProfileConfig): Boolean {
+        val catName = runCatching { movie.category.target?.categoryName }.getOrNull()
+        val catId = movie.remoteCategoryId ?: runCatching { movie.category.target?.categoryId }.getOrNull()
+        if (KidsCatalogFilter.isBlockedForKids(movie.name)) return false
+        return KidsCatalogFilter.isAllowedVodCategory(catId, catName, kidsConfig) ||
+            (kidsConfig.normalizedVodCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(movie.name))
+    }
+
+    private fun isSeriesAllowedForKids(series: Series, kidsConfig: BrandKidsProfileConfig): Boolean {
+        val catName = runCatching { series.category.target?.categoryName }.getOrNull()
+        val catId = series.remoteCategoryId ?: runCatching { series.category.target?.categoryId }.getOrNull()
+        if (KidsCatalogFilter.isBlockedForKids(series.name)) return false
+        return KidsCatalogFilter.isAllowedSeriesCategory(catId, catName, kidsConfig) ||
+            (kidsConfig.normalizedSeriesCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(series.name))
+    }
+
+    private fun isLiveAllowedForKids(stream: LiveStream, kidsConfig: BrandKidsProfileConfig): Boolean {
+        val catName = runCatching { stream.category.target?.categoryName }.getOrNull()
+        val catId = stream.remoteCategoryId ?: runCatching { stream.category.target?.categoryId }.getOrNull()
+        if (KidsCatalogFilter.isBlockedForKids(stream.name)) return false
+        return KidsCatalogFilter.isAllowedLiveCategory(catId, catName, kidsConfig) ||
+            (kidsConfig.normalizedLiveCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(stream.name))
+    }
+
+    private fun isAnyMediaAllowedForKids(item: Any, kidsConfig: BrandKidsProfileConfig): Boolean = when (item) {
+        is Movie -> isMovieAllowedForKids(item, kidsConfig)
+        is Series -> isSeriesAllowedForKids(item, kidsConfig)
+        is LiveStream -> isLiveAllowedForKids(item, kidsConfig)
+        else -> false
+    }
+
+    private fun filterDashboardStateForKids(
+        state: DashboardUiState,
+        kidsConfig: BrandKidsProfileConfig
+    ): DashboardUiState {
+        return state.copy(
+            topTeamMatches = emptyList(),
+            selectedMatch = null,
+            trendingMovies = state.trendingMovies.filter { item ->
+                item.localMatch != null && isMovieAllowedForKids(item.localMatch, kidsConfig)
+            },
+            trendingSeries = state.trendingSeries.filter { item ->
+                item.localMatch != null && isSeriesAllowedForKids(item.localMatch, kidsConfig)
+            },
+            appTrendingItems = state.appTrendingItems.filter { item ->
+                isAnyMediaAllowedForKids(item.media, kidsConfig)
+            },
+            recentlyAdded = state.recentlyAdded.filter { isAnyMediaAllowedForKids(it, kidsConfig) },
+            recentlyAddedMovies = state.recentlyAddedMovies.filter { isMovieAllowedForKids(it, kidsConfig) },
+            recentlyAddedSeries = state.recentlyAddedSeries.filter { isSeriesAllowedForKids(it, kidsConfig) },
+            favoriteChannels = state.favoriteChannels.filter { isLiveAllowedForKids(it, kidsConfig) },
+            kidsLiveChannels = run {
+                val homeLivePkg = kidsConfig.normalizedHomeLiveCategoryId()
+                if (homeLivePkg.isBlank()) {
+                    emptyList()
+                } else {
+                    state.kidsLiveChannels.filter { ch ->
+                        val catId = ch.remoteCategoryId ?: runCatching { ch.category.target?.categoryId }.getOrNull()
+                        catId?.trim().equals(homeLivePkg, ignoreCase = true) && !KidsCatalogFilter.isBlockedForKids(ch.name)
+                    }
+                }
+            },
+            kidsHomeLivePackageName = if (kidsConfig.normalizedHomeLiveCategoryId().isBlank()) null else state.kidsHomeLivePackageName,
+            favoriteVod = state.favoriteVod.filter { isAnyMediaAllowedForKids(it, kidsConfig) },
+            topRatedMovies = state.topRatedMovies.filter { isMovieAllowedForKids(it, kidsConfig) },
+            topRatedSeries = state.topRatedSeries.filter { isSeriesAllowedForKids(it, kidsConfig) },
+            categoryRows = state.categoryRows.mapNotNull { row ->
+                val allowed = when (row.type) {
+                    "movie" -> KidsCatalogFilter.isAllowedVodCategory(row.categoryId, row.categoryName, kidsConfig)
+                    "series" -> KidsCatalogFilter.isAllowedSeriesCategory(row.categoryId, row.categoryName, kidsConfig)
+                    else -> false
+                }
+                if (!allowed) null else row.copy(items = row.items.filter { isAnyMediaAllowedForKids(it, kidsConfig) })
+                    .takeIf { it.items.isNotEmpty() }
+            },
+            turkishItems = state.turkishItems.filter { isAnyMediaAllowedForKids(it, kidsConfig) },
+            arabicDramaItems = state.arabicDramaItems.filter { isAnyMediaAllowedForKids(it, kidsConfig) },
+            becauseYouWatched = state.becauseYouWatched.filter { isAnyMediaAllowedForKids(it, kidsConfig) }
+        )
     }
 
     fun loadAppTrending(forceRefresh: Boolean = false) {
@@ -289,27 +438,86 @@ class DashboardViewModel @Inject constructor(
         homeSwimlanesJob?.cancel()
         homeSwimlanesJob = viewModelScope.launch(Dispatchers.IO) {
             try {
+                // Preload categoryId -> categoryName once to avoid N+1 ObjectBox ToOne lookups during scoring
+                cachedCategoryNames = runCatching {
+                    categoryBox.all.associate { it.categoryId to it.categoryName }
+                }.getOrDefault(cachedCategoryNames)
                 val hideNonAr = preferenceRepository.hideNonArContent.value
+                val isKidsProfile = profileRepository.activeProfile.value.isKids
+                val kidsConfig = cloudflareConfigRepository.brandConfig.value.kidsProfile
                 val tasteSnapshot = tastePersonalizationRepository.getScoringSnapshot()
                 val affinity = tasteSnapshot.affinityProfile
 
                 // Lightweight Home: Recently Added (Movies + Series), boosted locally by TasteScoringEngine.
+                // When a Kids Profile is active, query directly from Kids-approved categories so Kids Home is rich!
                 val rawRecentMovies = runCatching {
-                    movieBox.query().orderDesc(Movie_.id).build().use { q ->
-                        if (hideNonAr) {
-                            q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(40)
+                    if (isKidsProfile) {
+                        val kidsVodIds = kidsConfig.normalizedVodCategoryIds()
+                        if (kidsVodIds.isNotEmpty()) {
+                            movieBox.query()
+                                .`in`(Movie_.remoteCategoryId, kidsVodIds.toTypedArray(), StringOrder.CASE_INSENSITIVE)
+                                .orderDesc(Movie_.id)
+                                .build().use { it.find(0, 60) }
                         } else {
-                            q.find(0, 40)
+                            val kidsCatIds = categoryBox.query()
+                                .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
+                                .build().use { it.find() }
+                                .filter { KidsCatalogFilter.matchesKidsKeyword(it.categoryName) }
+                                .mapNotNull { it.categoryId.takeIf { id -> id.isNotBlank() } }
+                            if (kidsCatIds.isNotEmpty()) {
+                                movieBox.query()
+                                    .`in`(Movie_.remoteCategoryId, kidsCatIds.toTypedArray(), StringOrder.CASE_INSENSITIVE)
+                                    .orderDesc(Movie_.id)
+                                    .build().use { it.find(0, 60) }
+                            } else {
+                                movieBox.query().orderDesc(Movie_.id).build().use { q ->
+                                    q.find(0, 250).filter { isMovieAllowedForKids(it, kidsConfig) }.take(40)
+                                }
+                            }
+                        }
+                    } else {
+                        movieBox.query().orderDesc(Movie_.id).build().use { q ->
+                            if (hideNonAr) {
+                                q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(40)
+                            } else {
+                                q.find(0, 40)
+                            }
                         }
                     }
                 }.getOrDefault(emptyList())
 
                 val rawRecentSeries = runCatching {
-                    seriesBox.query().orderDesc(Series_.id).build().use { q ->
-                        if (hideNonAr) {
-                            q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(40)
+                    if (isKidsProfile) {
+                        val kidsSeriesIds = kidsConfig.normalizedSeriesCategoryIds()
+                        if (kidsSeriesIds.isNotEmpty()) {
+                            seriesBox.query()
+                                .`in`(Series_.remoteCategoryId, kidsSeriesIds.toTypedArray(), StringOrder.CASE_INSENSITIVE)
+                                .orderDesc(Series_.id)
+                                .build().use { it.find(0, 60) }
                         } else {
-                            q.find(0, 40)
+                            val kidsCatIds = categoryBox.query()
+                                .equal(Category_.type, "series", StringOrder.CASE_INSENSITIVE)
+                                .build().use { it.find() }
+                                .filter { KidsCatalogFilter.matchesKidsKeyword(it.categoryName) }
+                                .mapNotNull { it.categoryId.takeIf { id -> id.isNotBlank() } }
+                            if (kidsCatIds.isNotEmpty()) {
+                                seriesBox.query()
+                                    .`in`(Series_.remoteCategoryId, kidsCatIds.toTypedArray(), StringOrder.CASE_INSENSITIVE)
+                                    .orderDesc(Series_.id)
+                                    .build().use { it.find(0, 60) }
+                            } else {
+                                seriesBox.query().orderDesc(Series_.id).build().use { q ->
+                                    q.find(0, 250).filter { isSeriesAllowedForKids(it, kidsConfig) }.take(40)
+                                }
+                            }
+                        }
+                    } else {
+                        seriesBox.query().orderDesc(Series_.id).build().use { q ->
+                            if (hideNonAr) {
+                                q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(40)
+                            } else {
+                                q.find(0, 40)
+                            }
                         }
                     }
                 }.getOrDefault(emptyList())
@@ -348,6 +556,31 @@ class DashboardViewModel @Inject constructor(
                 }.toSet()
 
                 val recommendationPool: List<Any> = if (affinity.hasPersonalizationData) {
+                    // Direct TMDB-ID lookup so TMDB /recommendations hits anywhere in the IPTV library surface
+                    val targetTmdbIds = affinity.prewarmByTmdbId.keys
+                        .asSequence()
+                        .filter { it > 0 }
+                        .map { it.toLong() }
+                        .toList()
+                        .toLongArray()
+                    val tmdbMatchedMovies = if (targetTmdbIds.isNotEmpty()) {
+                        runCatching {
+                            movieBox.query().`in`(Movie_.tmdbId, targetTmdbIds).build().use { q ->
+                                q.find(0, 120).filter { !hideNonAr || shouldShowByContentFilter(it.name, true) }
+                            }
+                        }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    val tmdbMatchedSeries = if (targetTmdbIds.isNotEmpty()) {
+                        runCatching {
+                            seriesBox.query().`in`(Series_.tmdbId, targetTmdbIds).build().use { q ->
+                                q.find(0, 120).filter { !hideNonAr || shouldShowByContentFilter(it.name, true) }
+                            }
+                        }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
                     val extraTopMovies = runCatching {
                         movieBox.query().orderDesc(Movie_.rating).build().use { q ->
                             q.find(0, 80).filter { !hideNonAr || shouldShowByContentFilter(it.name, true) }
@@ -358,7 +591,7 @@ class DashboardViewModel @Inject constructor(
                             q.find(0, 80).filter { !hideNonAr || shouldShowByContentFilter(it.name, true) }
                         }
                     }.getOrDefault(emptyList())
-                    (rawRecentMovies + rawRecentSeries + extraTopMovies + extraTopSeries)
+                    (tmdbMatchedMovies + tmdbMatchedSeries + rawRecentMovies + rawRecentSeries + extraTopMovies + extraTopSeries)
                         .distinctBy { mediaDescriptor(it).contentKey }
                 } else {
                     emptyList()
@@ -372,14 +605,118 @@ class DashboardViewModel @Inject constructor(
                     descriptorOf = ::mediaDescriptor
                 )
 
+                // Direct 1-tap Kids Home Live TV channels — strictly from the package chosen in Control Panel
+                val homeLivePackageId = kidsConfig.normalizedHomeLiveCategoryId()
+                var kidsHomeLivePackageName: String? = null
+                val kidsLiveChannels = if (isKidsProfile && homeLivePackageId.isNotBlank()) {
+                    runCatching {
+                        kidsHomeLivePackageName = categoryBox.query()
+                            .equal(Category_.type, "live", StringOrder.CASE_INSENSITIVE)
+                            .equal(Category_.categoryId, homeLivePackageId, StringOrder.CASE_INSENSITIVE)
+                            .build().use { it.findFirst() }
+                            ?.categoryName
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+
+                        liveBox.query()
+                            .equal(
+                                com.eliteprime.app.data.local.entity.LiveStream_.remoteCategoryId,
+                                homeLivePackageId,
+                                StringOrder.CASE_INSENSITIVE
+                            )
+                            .build().use { it.find(0, 80) }
+                            .filter { !KidsCatalogFilter.isBlockedForKids(it.name) }
+                            .take(40)
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+
+                // All Kids Movie & Series categories listed directly as rows on Kids Home
+                val kidsCategoryRows: List<HomeCategoryRow> = if (isKidsProfile) {
+                    runCatching {
+                        val explicitVodIds = kidsConfig.normalizedVodCategoryIds()
+                        val vodCategories = categoryBox.query()
+                            .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
+                            .build().use { it.find() }
+                            .filter { cat ->
+                                cat.categoryId.isNotBlank() &&
+                                    KidsCatalogFilter.isAllowedVodCategory(cat.categoryId, cat.categoryName, kidsConfig)
+                            }
+                            .distinctBy { it.categoryId }
+                            .let { cats ->
+                                if (explicitVodIds.isNotEmpty()) {
+                                    val order = kidsConfig.vodCategoryIds.map { it.trim() }
+                                    cats.sortedBy { c -> order.indexOf(c.categoryId.trim()).let { if (it < 0) Int.MAX_VALUE else it } }
+                                } else {
+                                    cats
+                                }
+                            }
+
+                        val movieRows = vodCategories.mapNotNull { cat ->
+                            val moviesInCat = movieBox.query()
+                                .equal(Movie_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                                .orderDesc(Movie_.id)
+                                .build().use { it.find(0, 24) }
+                                .filter { !KidsCatalogFilter.isBlockedForKids(it.name) }
+                            if (moviesInCat.isEmpty()) null
+                            else HomeCategoryRow(
+                                categoryId = cat.categoryId,
+                                categoryName = cat.categoryName,
+                                type = "movie",
+                                items = moviesInCat
+                            )
+                        }
+
+                        val explicitSeriesIds = kidsConfig.normalizedSeriesCategoryIds()
+                        val seriesCategories = categoryBox.query()
+                            .equal(Category_.type, "series", StringOrder.CASE_INSENSITIVE)
+                            .build().use { it.find() }
+                            .filter { cat ->
+                                cat.categoryId.isNotBlank() &&
+                                    KidsCatalogFilter.isAllowedSeriesCategory(cat.categoryId, cat.categoryName, kidsConfig)
+                            }
+                            .distinctBy { it.categoryId }
+                            .let { cats ->
+                                if (explicitSeriesIds.isNotEmpty()) {
+                                    val order = kidsConfig.seriesCategoryIds.map { it.trim() }
+                                    cats.sortedBy { c -> order.indexOf(c.categoryId.trim()).let { if (it < 0) Int.MAX_VALUE else it } }
+                                } else {
+                                    cats
+                                }
+                            }
+
+                        val seriesRows = seriesCategories.mapNotNull { cat ->
+                            val seriesInCat = seriesBox.query()
+                                .equal(Series_.remoteCategoryId, cat.categoryId, StringOrder.CASE_INSENSITIVE)
+                                .orderDesc(Series_.id)
+                                .build().use { it.find(0, 24) }
+                                .filter { !KidsCatalogFilter.isBlockedForKids(it.name) }
+                            if (seriesInCat.isEmpty()) null
+                            else HomeCategoryRow(
+                                categoryId = cat.categoryId,
+                                categoryName = cat.categoryName,
+                                type = "series",
+                                items = seriesInCat
+                            )
+                        }
+
+                        movieRows + seriesRows
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+
                 _uiState.update {
                     it.copy(
                         recentlyAdded = combinedRecent,
                         recentlyAddedMovies = recentMovies,
                         recentlyAddedSeries = recentSeries,
+                        kidsLiveChannels = kidsLiveChannels,
+                        kidsHomeLivePackageName = kidsHomeLivePackageName,
                         becauseYouWatched = becauseYouWatched,
                         becauseYouWatchedAnchor = affinity.anchorTitle,
-                        categoryRows = emptyList()
+                        categoryRows = kidsCategoryRows
                     )
                 }
 
@@ -390,12 +727,16 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    @Volatile
+    private var cachedCategoryNames: Map<String, String> = emptyMap()
+
     private fun movieDescriptor(movie: Movie): TasteScoringEngine.CandidateDescriptor =
         TasteScoringEngine.CandidateDescriptor(
             contentKey = TasteScoringEngine.contentKey("movie", movie.id),
             contentType = "movie",
             title = movie.name,
-            categoryName = movie.category.target?.categoryName.orEmpty(),
+            categoryName = movie.remoteCategoryId?.let { cachedCategoryNames[it] }
+                ?: movie.category.target?.categoryName.orEmpty(),
             genreText = movie.genre.orEmpty(),
             tmdbId = movie.tmdbId.toInt(),
             rating = movie.rating
@@ -406,7 +747,8 @@ class DashboardViewModel @Inject constructor(
             contentKey = TasteScoringEngine.contentKey("series", series.id),
             contentType = "series",
             title = series.name,
-            categoryName = series.category.target?.categoryName.orEmpty(),
+            categoryName = series.remoteCategoryId?.let { cachedCategoryNames[it] }
+                ?: series.category.target?.categoryName.orEmpty(),
             genreText = series.genre.orEmpty(),
             tmdbId = series.tmdbId.toInt(),
             rating = series.rating
@@ -909,13 +1251,15 @@ class DashboardViewModel @Inject constructor(
     fun toggleFavorite(movie: Movie) {
         movie.isFavorite = !movie.isFavorite
         movieBox.put(movie)
+        profileRepository.recordFavoriteChange(ProfileRepository.TYPE_MOVIE, movie.id, movie.isFavorite)
         tastePersonalizationRepository.recordFavoriteSignalAsync(
             streamId = movie.id,
             contentType = "movie",
             title = movie.name,
             categoryName = movie.category.target?.categoryName.orEmpty(),
             rawGenre = movie.genre.orEmpty(),
-            isFavorite = movie.isFavorite
+            isFavorite = movie.isFavorite,
+            tmdbId = movie.tmdbId.toInt()
         )
         loadOptionalHomeShelves()
     }
@@ -923,13 +1267,15 @@ class DashboardViewModel @Inject constructor(
     fun toggleFavorite(series: Series) {
         series.isFavorite = !series.isFavorite
         seriesBox.put(series)
+        profileRepository.recordFavoriteChange(ProfileRepository.TYPE_SERIES, series.id, series.isFavorite)
         tastePersonalizationRepository.recordFavoriteSignalAsync(
             streamId = series.id,
             contentType = "series",
             title = series.name,
             categoryName = series.category.target?.categoryName.orEmpty(),
             rawGenre = series.genre.orEmpty(),
-            isFavorite = series.isFavorite
+            isFavorite = series.isFavorite,
+            tmdbId = series.tmdbId.toInt()
         )
         loadOptionalHomeShelves()
     }
@@ -945,14 +1291,16 @@ class DashboardViewModel @Inject constructor(
                 contentType = "movie",
                 title = item.name,
                 categoryName = item.category.target?.categoryName.orEmpty(),
-                rawGenre = item.genre.orEmpty()
+                rawGenre = item.genre.orEmpty(),
+                tmdbId = item.tmdbId.toInt()
             )
             is Series -> tastePersonalizationRepository.recordSkipOrDismissAsync(
                 streamId = item.id,
                 contentType = "series",
                 title = item.name,
                 categoryName = item.category.target?.categoryName.orEmpty(),
-                rawGenre = item.genre.orEmpty()
+                rawGenre = item.genre.orEmpty(),
+                tmdbId = item.tmdbId.toInt()
             )
         }
     }

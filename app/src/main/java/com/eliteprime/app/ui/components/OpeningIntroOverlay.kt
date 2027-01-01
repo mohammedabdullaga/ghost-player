@@ -1,6 +1,8 @@
 package com.eliteprime.app.ui.components
 
 import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -64,6 +66,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.eliteprime.app.R
+import com.eliteprime.app.data.config.IntroMediaCache
 import com.eliteprime.app.domain.model.BrandIntroConfig
 import com.eliteprime.app.ui.theme.AppColors
 import kotlinx.coroutines.delay
@@ -85,8 +88,8 @@ val LocalOpeningIntroActive = staticCompositionLocalOf { false }
  * Cloudflare Control Panel.
  *
  * Guarantees:
- * - Strictly capped at [BrandIntroConfig.MAX_DURATION_SEC] (5 seconds max) via an authoritative
- *   deadline timer — even if a video is longer than 5s or stalls while buffering.
+ * - Strictly capped at [BrandIntroConfig.MAX_DURATION_SEC] (15 seconds max) via an authoritative
+ *   deadline timer — even if a video is longer than 15s or stalls while buffering.
  * - Uses a standalone short-lived [ExoPlayer] completely isolated from main playback internals.
  * - Auto-dismisses immediately on media error so cold start is never blocked.
  * - Supports instant skip via D-pad Center/Enter/Back on TV or tapping the RTL-aware Skip pill.
@@ -106,16 +109,32 @@ fun OpeningIntroOverlay(
         return
     }
 
-    // Hard 5-second ceiling regardless of remote payload
+    val context = LocalContext.current
+    val cachedVideoFile = remember(mediaUrl, mediaType) {
+        if (mediaType == BrandIntroConfig.MEDIA_TYPE_VIDEO) {
+            IntroMediaCache.getCachedVideoFile(context, mediaUrl)
+        } else {
+            null
+        }
+    }
+    val playbackUri = remember(cachedVideoFile, mediaUrl) {
+        cachedVideoFile?.let { Uri.fromFile(it).toString() } ?: mediaUrl
+    }
+    val isLocalVideo = cachedVideoFile != null
+
+    // Hard 15-second ceiling regardless of remote payload
     val maxDurationMs = intro.resolvedDurationMs().coerceIn(1_000L, BrandIntroConfig.MAX_DURATION_SEC * 1_000L)
+    val bufferingTimeoutMs = if (isLocalVideo || mediaType == BrandIntroConfig.MEDIA_TYPE_IMAGE) 4_500L else 8_500L
 
     var isDismissing by remember { mutableStateOf(false) }
+    var mediaReady by remember(playbackUri) { mutableStateOf(false) }
+    var showBufferingSpinner by remember(playbackUri) { mutableStateOf(false) }
     val overlayAlpha by animateFloatAsState(
         targetValue = if (isDismissing) 0f else 1f,
         animationSpec = tween(durationMillis = 220),
         label = "introFadeOut"
     )
-    val progress = remember { Animatable(0f) }
+    val progress = remember(playbackUri) { Animatable(0f) }
     val skipFocusRequester = remember { FocusRequester() }
     var isSkipFocused by remember { mutableStateOf(false) }
 
@@ -125,6 +144,13 @@ fun OpeningIntroOverlay(
                 isDismissing = true
             }
         }
+    }
+
+    LaunchedEffect(playbackUri, isLocalVideo, maxDurationMs) {
+        Log.i(
+            "OpeningIntro",
+            "Starting opening intro: type=$mediaType, localCache=$isLocalVideo, durationMs=$maxDurationMs"
+        )
     }
 
     BackHandler(enabled = !isDismissing) {
@@ -139,13 +165,34 @@ fun OpeningIntroOverlay(
         }
     }
 
-    // Authoritative 5-second max deadline timer + smooth progress animation
-    LaunchedEffect(mediaUrl, maxDurationMs) {
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = maxDurationMs.toInt(), easing = LinearEasing)
-        )
-        triggerDismiss()
+    // Safety buffering watchdog: dismiss if first frame/image never arrives within timeout
+    LaunchedEffect(playbackUri, mediaReady) {
+        if (!mediaReady) {
+            delay(300L)
+            if (!mediaReady) {
+                showBufferingSpinner = true
+            }
+            val remainingTimeout = (bufferingTimeoutMs - 300L).coerceAtLeast(1_000L)
+            delay(remainingTimeout)
+            if (!mediaReady) {
+                Log.w("OpeningIntro", "Intro media did not render within ${bufferingTimeoutMs}ms; dismissing")
+                triggerDismiss()
+            }
+        } else {
+            showBufferingSpinner = false
+        }
+    }
+
+    // Authoritative playback countdown: starts ONLY after the first frame/image actually renders
+    // so buffering never cuts into visible intro playback time.
+    LaunchedEffect(playbackUri, maxDurationMs, mediaReady) {
+        if (mediaReady) {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = maxDurationMs.toInt(), easing = LinearEasing)
+            )
+            triggerDismiss()
+        }
     }
 
     // Claim focus on TV so D-pad events never leak behind the splash overlay
@@ -178,20 +225,6 @@ fun OpeningIntroOverlay(
                 true
             }
     ) {
-        var mediaReady by remember(mediaUrl) { mutableStateOf(false) }
-        var showBufferingSpinner by remember(mediaUrl) { mutableStateOf(false) }
-
-        LaunchedEffect(mediaUrl, mediaReady) {
-            if (!mediaReady) {
-                delay(300L)
-                if (!mediaReady) {
-                    showBufferingSpinner = true
-                }
-            } else {
-                showBufferingSpinner = false
-            }
-        }
-
         if (!mediaReady && showBufferingSpinner) {
             CircularProgressIndicator(
                 color = AppColors.Brand,
@@ -205,14 +238,13 @@ fun OpeningIntroOverlay(
         when (mediaType) {
             BrandIntroConfig.MEDIA_TYPE_VIDEO -> {
                 IntroVideoSurface(
-                    videoUrl = mediaUrl,
+                    videoUrl = playbackUri,
                     onFirstFrameRendered = { mediaReady = true },
                     onEndedOrError = triggerDismiss,
                     modifier = Modifier.fillMaxSize()
                 )
             }
             BrandIntroConfig.MEDIA_TYPE_IMAGE -> {
-                val context = LocalContext.current
                 val imageScale = 1f + (progress.value * 0.045f)
                 AsyncImage(
                     model = ImageRequest.Builder(context)
@@ -258,7 +290,7 @@ fun OpeningIntroOverlay(
             )
         }
 
-        // Subtle bottom progress bar reflecting the remaining <=5s intro time
+        // Subtle bottom progress bar reflecting the remaining <=15s intro time
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)

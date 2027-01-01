@@ -2,8 +2,12 @@ package com.eliteprime.app.ui.screens.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.eliteprime.app.data.config.CloudflareConfigRepository
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.ProfileRepository
+import com.eliteprime.app.domain.model.BrandKidsProfileConfig
+import com.eliteprime.app.domain.model.KidsCatalogFilter
 import com.eliteprime.app.ui.tv.screens.shouldShowByContentFilter
 import com.eliteprime.app.util.SearchTextNormalizer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,8 +21,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,7 +33,9 @@ import javax.inject.Inject
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val boxStore: BoxStore,
-    private val preferenceRepository: PreferenceRepository
+    private val preferenceRepository: PreferenceRepository,
+    private val profileRepository: ProfileRepository,
+    private val cloudflareConfigRepository: CloudflareConfigRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -41,6 +49,18 @@ class SearchViewModel @Inject constructor(
 
     init {
         preferenceRepository.hideNonArContent
+            .drop(1)
+            .onEach {
+                val current = _query.value
+                if (current.trim().length >= 2) {
+                    executeSearch(current.trim(), debounce = false)
+                }
+            }
+            .launchIn(viewModelScope)
+
+        profileRepository.activeProfile
+            .map { "${it.id}:${it.isKids}" }
+            .distinctUntilChanged()
             .drop(1)
             .onEach {
                 val current = _query.value
@@ -142,6 +162,8 @@ class SearchViewModel @Inject constructor(
 
         val box = boxStore.boxFor(entityClass)
         val hideNonAr = preferenceRepository.hideNonArContent.value
+        val isKidsMode = profileRepository.activeProfile.value.isKids
+        val kidsConfig = cloudflareConfigRepository.brandConfig.value.kidsProfile
 
         // 1. Native C++ multi-variant query capped to 500 entities (fast & zero GC thrashing on TV)
         val candidates = runCatching {
@@ -150,11 +172,12 @@ class SearchViewModel @Inject constructor(
                 .use { it.find(0, 500) }
         }.getOrDefault(emptyList())
 
-        // 2. Refine with full Arabic/Latin normalization and relevance-rank matched entries
+        // 2. Refine with full Arabic/Latin normalization, Kids Profile allowlist, and relevance-rank
         return candidates.asSequence()
             .filter { entity ->
                 val originalName = getEntityName(entity)
-                shouldShowByContentFilter(originalName, hideNonAr) &&
+                (!isKidsMode || isEntityAllowedForKids(entity, kidsConfig)) &&
+                    shouldShowByContentFilter(originalName, hideNonAr) &&
                     SearchTextNormalizer.matchesQuery(originalName, preparedQuery)
             }
             .map { entity ->
@@ -170,6 +193,37 @@ class SearchViewModel @Inject constructor(
             )
             .map { it.first }
             .toList()
+    }
+
+    private fun isEntityAllowedForKids(entity: Any?, kidsConfig: BrandKidsProfileConfig): Boolean = when (entity) {
+        is LiveStream -> {
+            if (KidsCatalogFilter.isBlockedForKids(entity.name)) false
+            else {
+                val catName = runCatching { entity.category.target?.categoryName }.getOrNull()
+                val catId = entity.remoteCategoryId ?: runCatching { entity.category.target?.categoryId }.getOrNull()
+                KidsCatalogFilter.isAllowedLiveCategory(catId, catName, kidsConfig) ||
+                    (kidsConfig.normalizedLiveCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(entity.name))
+            }
+        }
+        is Movie -> {
+            if (KidsCatalogFilter.isBlockedForKids(entity.name)) false
+            else {
+                val catName = runCatching { entity.category.target?.categoryName }.getOrNull()
+                val catId = entity.remoteCategoryId ?: runCatching { entity.category.target?.categoryId }.getOrNull()
+                KidsCatalogFilter.isAllowedVodCategory(catId, catName, kidsConfig) ||
+                    (kidsConfig.normalizedVodCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(entity.name))
+            }
+        }
+        is Series -> {
+            if (KidsCatalogFilter.isBlockedForKids(entity.name)) false
+            else {
+                val catName = runCatching { entity.category.target?.categoryName }.getOrNull()
+                val catId = entity.remoteCategoryId ?: runCatching { entity.category.target?.categoryId }.getOrNull()
+                KidsCatalogFilter.isAllowedSeriesCategory(catId, catName, kidsConfig) ||
+                    (kidsConfig.normalizedSeriesCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(entity.name))
+            }
+        }
+        else -> false
     }
 
     private fun getEntityName(entity: Any?): String {
@@ -188,6 +242,7 @@ class SearchViewModel @Inject constructor(
     fun toggleFavorite(movie: Movie) {
         movie.isFavorite = !movie.isFavorite
         boxStore.boxFor(Movie::class.java).put(movie)
+        profileRepository.recordFavoriteChange(ProfileRepository.TYPE_MOVIE, movie.id, movie.isFavorite)
         _uiState.value = _uiState.value.copy(
             movies = _uiState.value.movies.map { if (it.id == movie.id) movie else it }
         )
@@ -196,6 +251,7 @@ class SearchViewModel @Inject constructor(
     fun toggleFavorite(series: Series) {
         series.isFavorite = !series.isFavorite
         boxStore.boxFor(Series::class.java).put(series)
+        profileRepository.recordFavoriteChange(ProfileRepository.TYPE_SERIES, series.id, series.isFavorite)
         _uiState.value = _uiState.value.copy(
             series = _uiState.value.series.map { if (it.id == series.id) series else it }
         )
@@ -204,6 +260,7 @@ class SearchViewModel @Inject constructor(
     fun toggleFavorite(channel: LiveStream) {
         channel.isFavorite = !channel.isFavorite
         boxStore.boxFor(LiveStream::class.java).put(channel)
+        profileRepository.recordFavoriteChange(ProfileRepository.TYPE_LIVE, channel.id, channel.isFavorite)
         _uiState.value = _uiState.value.copy(
             channels = _uiState.value.channels.map { if (it.id == channel.id) channel else it }
         )

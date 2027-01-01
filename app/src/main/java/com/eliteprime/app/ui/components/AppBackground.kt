@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -22,7 +22,8 @@ fun AppBackground(
 ) {
     val style = LocalBrandStyle.current
     val palette = LocalBrandPalette.current
-    val isVelvetRose = palette.isVelvetRose
+    val primaryGlow = palette.primary.copy(alpha = 0.08f)
+    val secondaryGlow = palette.secondary.copy(alpha = 0.06f)
 
     val cleanBackgroundBrush = remember(
         style.backgroundGradientTop,
@@ -47,39 +48,33 @@ fun AppBackground(
                 } else {
                     Modifier
                         .background(cleanBackgroundBrush)
-                        .then(
-                            if (isVelvetRose) {
-                                // Boutique Velvet Rose & Champagne ambient radial glow (strictly scoped to velvet_rose)
-                                Modifier.drawBehind {
-                                    val w = size.width
-                                    val h = size.height
-                                    if (w > 0f && h > 0f) {
-                                        drawRect(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    palette.primary.copy(alpha = 0.085f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(w * 0.14f, h * 0.08f),
-                                                radius = maxOf(w, h) * 0.62f
-                                            )
-                                        )
-                                        drawRect(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    palette.secondary.copy(alpha = 0.065f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(w * 0.88f, h * 0.12f),
-                                                radius = maxOf(w, h) * 0.50f
-                                            )
-                                        )
-                                    }
-                                }
+                        .drawWithCache {
+                            val w = size.width
+                            val h = size.height
+                            val maxDim = maxOf(w, h)
+                            val primaryBrush = if (w > 0f && h > 0f) {
+                                Brush.radialGradient(
+                                    colors = listOf(primaryGlow, Color.Transparent),
+                                    center = Offset(w * 0.14f, h * 0.08f),
+                                    radius = maxDim * 0.62f
+                                )
                             } else {
-                                Modifier
+                                null
                             }
-                        )
+                            val secondaryBrush = if (w > 0f && h > 0f) {
+                                Brush.radialGradient(
+                                    colors = listOf(secondaryGlow, Color.Transparent),
+                                    center = Offset(w * 0.88f, h * 0.12f),
+                                    radius = maxDim * 0.50f
+                                )
+                            } else {
+                                null
+                            }
+                            onDrawBehind {
+                                primaryBrush?.let { drawRect(brush = it) }
+                                secondaryBrush?.let { drawRect(brush = it) }
+                            }
+                        }
                 }
             )
     ) {

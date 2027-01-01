@@ -73,7 +73,7 @@
     <string name="login_error_vpn_detected">Active VPN or traffic inspection tool detected. Please disable it to continue.</string>
     <string name="login_qr_title">Sign In via Phone</string>
     <string name="login_qr_msg">Scan the QR code to enter your credentials quickly from your phone</string>
-    <string name="login_qr_footer">Your phone must be on the same Wi-Fi network</string>
+    <string name="login_qr_footer">Works from any phone — no same Wi-Fi needed</string>
     <string name="login_qr_generating">Generating QR code...</string>
     <string name="login_secure_vpn">Secure Connection (VPN)</string>
     <string name="login_sync_finishing">Finalizing setup...</string>
@@ -877,6 +877,12 @@
     <string name="brand_card_titles_count">%1$d titles</string>
     <string name="brand_card_channels_count">%1$d channels</string>
     <string name="brand_card_curated_count">%1$d curated titles</string>
+    <string name="brand_card_all_tab">All</string>
+    <string name="brand_card_search_placeholder">Search in %1$s…</string>
+    <string name="brand_card_search_results_count">%1$d of %2$d results</string>
+    <string name="brand_card_search_no_results">No results for “%1$s”</string>
+    <string name="brand_card_search_all_cta">Search all of %1$s (%2$d)</string>
+    <string name="brand_card_clear_search">Clear search</string>
 
     <!-- Theme & Visual Style Picker -->
     <string name="settings_theme_section_title">Theme &amp; Visual Style</string>
@@ -936,4 +942,54 @@
     <string name="action_in_my_list">In My List</string>
     <string name="hero_badge_new_episode">New Episode</string>
     <string name="hero_badge_featured">Featured</string>
+
+    <!-- Multi-Profile & Kids Mode -->
+    <string name="profiles_whos_watching">Who\'s Watching?</string>
+    <string name="profiles_subtitle">Each profile keeps its own watchlist, history, and theme</string>
+    <string name="profiles_add">Add Profile</string>
+    <string name="profiles_manage">Manage Profiles</string>
+    <string name="profiles_done">Done</string>
+    <string name="profiles_kids_badge">KIDS</string>
+    <string name="profiles_ask_on_startup">Ask on startup</string>
+    <string name="profiles_edit_title">Edit Profile</string>
+    <string name="profiles_new_title">New Profile</string>
+    <string name="profiles_name_label">Profile Name</string>
+    <string name="profiles_avatar_label">Avatar</string>
+    <string name="profiles_color_label">Accent Color</string>
+    <string name="profiles_theme_label">Profile Theme</string>
+    <string name="profiles_theme_default">Brand Default</string>
+    <string name="profiles_kids_mode_title">Kids Profile</string>
+    <string name="profiles_kids_mode_desc">Only shows Kids-approved channels, movies, series, and cards</string>
+    <string name="profiles_pin_title">4-Digit PIN Lock (Optional)</string>
+    <string name="profiles_pin_placeholder">Leave blank to keep unchanged</string>
+    <string name="profiles_pin_clear">Remove PIN</string>
+    <string name="profiles_pin_prompt_title">Enter PIN for %1$s</string>
+    <string name="profiles_pin_wrong">Incorrect PIN. Try again.</string>
+    <string name="profiles_delete">Delete Profile</string>
+    <string name="profiles_switch_title">Switch Profile</string>
+    <string name="settings_profiles_section">Household Profiles</string>
+    <string name="settings_profiles_desc">Active: %1$s · Switch profile, manage Kids Mode &amp; PIN</string>
+    <string name="settings_profiles_startup_title">Show Profile Picker on Launch</string>
+    <string name="settings_profiles_startup_desc">Ask who is watching when opening the app</string>
+    <string name="profiles_cancel">Cancel</string>
+    <string name="profiles_save">Save</string>
+
+    <!-- Easy Kids Home Mode -->
+    <string name="kids_home_greeting">Hi, %1$s!</string>
+    <string name="kids_home_subtitle">Pick what you want to watch</string>
+    <string name="kids_tile_tv">Kids TV</string>
+    <string name="kids_tile_tv_sub">Live cartoons</string>
+    <string name="kids_tile_movies">Kids Movies</string>
+    <string name="kids_tile_movies_sub">Fun movies</string>
+    <string name="kids_tile_series">Cartoons &amp; Shows</string>
+    <string name="kids_tile_series_sub">Episodes &amp; series</string>
+    <string name="kids_tile_favorites">My Favorites</string>
+    <string name="kids_tile_favorites_sub">Saved picks</string>
+    <string name="kids_row_live_channels">Watch Live Cartoons</string>
+    <string name="kids_row_continue">Keep Watching</string>
+    <string name="kids_row_movies">Fun Movies</string>
+    <string name="kids_row_series">Cartoon Series</string>
+    <string name="kids_row_collections">Kids Collections</string>
+    <string name="kids_empty_title">Ready for Kids Content</string>
+    <string name="kids_empty_subtitle">Ask a parent to assign Kids categories in the Control Panel or sync your library.</string>
 </resources>

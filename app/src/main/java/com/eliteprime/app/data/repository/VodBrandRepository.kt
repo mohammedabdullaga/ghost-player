@@ -24,7 +24,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class VodBrandRepository @Inject constructor(
-    private val boxStore: BoxStore
+    private val boxStore: BoxStore,
+    private val profileRepository: ProfileRepository
 ) {
 
     suspend fun getBrandMovieCounts(): Map<String, Int> = withContext(Dispatchers.IO) {
@@ -83,6 +84,7 @@ class VodBrandRepository @Inject constructor(
             val movie = movieBox.get(streamId) ?: return@withContext false
             movie.isFavorite = !movie.isFavorite
             movieBox.put(movie)
+            profileRepository.recordFavoriteChange(ProfileRepository.TYPE_MOVIE, movie.id, movie.isFavorite)
             movie.isFavorite
         } catch (e: Exception) {
             Log.w(TAG, "Failed toggling favorite for movie streamId=$streamId", e)

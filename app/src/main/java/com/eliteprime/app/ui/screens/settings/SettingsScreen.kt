@@ -52,6 +52,8 @@ import com.eliteprime.app.domain.model.Socks5ProxyConfig
 import com.eliteprime.app.ui.components.AppUpdatesControlCard
 import com.eliteprime.app.ui.components.CategoryManagementDialog
 import com.eliteprime.app.ui.components.CloudProfileSyncCard
+import com.eliteprime.app.ui.components.MeemLogo
+import com.eliteprime.app.ui.components.MeemLogoVariant
 import com.eliteprime.app.ui.components.Socks5ProxyControlSection
 import com.eliteprime.app.ui.components.SupportContactCard
 import com.eliteprime.app.util.isTelevisionDevice
@@ -623,7 +625,10 @@ private fun SettingsCategoryContent(
         SettingCategory.HOME_DISPLAY -> {
             val brandConfig by viewModel.brandConfig.collectAsStateWithLifecycle()
             val userThemePreset by viewModel.userThemePreset.collectAsStateWithLifecycle()
+            val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+            val askProfileOnLaunch by viewModel.askProfileOnLaunch.collectAsStateWithLifecycle()
             val tasteProfile by viewModel.tasteProfileState.collectAsStateWithLifecycle()
+            val openProfilePicker = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
             HomeDisplaySettingsContent(
                 category = selectedCategory,
                 contentPadding = contentPadding,
@@ -632,6 +637,10 @@ private fun SettingsCategoryContent(
                 allowThemeSwitch = brandConfig.ui.allowUserThemeSwitch,
                 activeThemePreset = userThemePreset ?: brandConfig.theme.defaultPreset,
                 onThemePresetChange = { viewModel.setUserThemePreset(it) },
+                activeProfileName = activeProfile.name,
+                askProfileOnLaunch = askProfileOnLaunch,
+                onOpenProfilePicker = openProfilePicker,
+                onAskProfileOnLaunchChange = { viewModel.setAskProfileOnLaunch(it) },
                 tasteSummary = stringResource(
                     R.string.settings_taste_summary,
                     tasteProfile.selectedGenres.size,
@@ -959,6 +968,10 @@ private fun HomeDisplaySettingsContent(
     allowThemeSwitch: Boolean,
     activeThemePreset: String,
     onThemePresetChange: (String) -> Unit,
+    activeProfileName: String,
+    askProfileOnLaunch: Boolean,
+    onOpenProfilePicker: () -> Unit,
+    onAskProfileOnLaunchChange: (Boolean) -> Unit,
     tasteSummary: String,
     onRerunOnboarding: () -> Unit,
     isTv: Boolean,
@@ -981,6 +994,36 @@ private fun HomeDisplaySettingsContent(
                 subtitle = stringResource(category.subtitleRes),
                 isTv = isTv
             )
+        }
+
+        item(key = "mobile_settings_profiles") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionHeader(
+                    title = stringResource(R.string.settings_profiles_section),
+                    subtitle = stringResource(R.string.settings_profiles_desc, activeProfileName)
+                )
+                SettingsGroupCard {
+                    SettingsGroupRow(
+                        title = stringResource(R.string.profiles_switch_title),
+                        subtitle = stringResource(R.string.settings_profiles_desc, activeProfileName),
+                        icon = Icons.Default.Person,
+                        isTv = isTv,
+                        showChevron = true,
+                        onClick = onOpenProfilePicker
+                    )
+                    SettingsRowDivider()
+                    SettingsGroupRow(
+                        title = stringResource(R.string.settings_profiles_startup_title),
+                        subtitle = stringResource(R.string.settings_profiles_startup_desc),
+                        icon = Icons.Default.People,
+                        isTv = isTv,
+                        onClick = { onAskProfileOnLaunchChange(!askProfileOnLaunch) },
+                        trailing = {
+                            SettingsCapsuleToggle(checked = askProfileOnLaunch)
+                        }
+                    )
+                }
+            }
         }
 
         if (allowThemeSwitch) {
@@ -1974,6 +2017,43 @@ private fun AboutSettingsContent(
                 SettingsSectionHeader(title = stringResource(R.string.settings_about_app_info))
                 val brandConfig = com.eliteprime.app.ui.theme.LocalBrandConfig.current
                 SettingsGroupCard {
+                    // Brand Identity Header Banner
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        SettingsPalette.Accent.copy(alpha = 0.10f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MeemLogo(
+                            height = 34.dp,
+                            maxWidth = 168.dp,
+                            variant = MeemLogoVariant.WORDMARK,
+                            brandConfigOverride = brandConfig
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = SettingsPalette.Accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, SettingsPalette.Accent.copy(alpha = 0.34f))
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                color = SettingsPalette.Accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    SettingsRowDivider(startIndent = 16.dp)
                     AboutKeyValueRow(
                         label = stringResource(R.string.settings_about_app_name),
                         value = brandConfig.resolvedAppName()

@@ -1,5 +1,49 @@
 (() => {
   const SESSION_TOKEN_KEY = "meem_cf_admin_token";
+  const ACTIVE_BRAND_STORAGE_KEY = "meem_cf_active_brand_id";
+  const ACTIVE_PAGE_STORAGE_KEY = "meem_cf_active_page";
+
+  function readInitialUrlParam(key) {
+    try {
+      return new URLSearchParams(window.location.search).get(key)?.trim() || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function safeStorageGet(storage, key) {
+    try {
+      return storage.getItem(key) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function safeStorageSet(storage, key, value) {
+    try {
+      storage.setItem(key, value);
+    } catch {
+      // Ignore storage quota/privacy restrictions
+    }
+  }
+
+  function syncUrlState(brandId, pageKey) {
+    try {
+      const url = new URL(window.location.href);
+      if (brandId) url.searchParams.set("brand", brandId);
+      if (pageKey) url.searchParams.set("page", pageKey);
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore history API errors
+    }
+  }
+
+  function applyPanelThemeForBrand(brandId, appName = "") {
+    const idLower = String(brandId || "").trim().toLowerCase();
+    const nameLower = String(appName || "").trim().toLowerCase();
+    const isArena = idLower.includes("arena") || nameLower.includes("arena");
+    document.body.dataset.panelTheme = isArena ? "arena" : "default";
+  }
 
   const THEME_PRESETS = {
     meem_classic: {
@@ -112,56 +156,79 @@
   ];
 
   const PAGE_META = {
+    cards: {
+      title: "Brand Cards",
+      subtitle: "Create, organize, and reorder all Main Cards and Sub-Cards for Home, Live TV, Movies, and Series in one place.",
+    },
     home: {
-      title: "Home Page",
-      subtitle: "Manage Home-pinned campaign cards, Home shelf order, and top-level display toggles.",
-    },
-    live: {
-      title: "Live TV Page",
-      subtitle: "Manage Live TV network cards and their Live TV category IDs shown on the Live TV tab.",
-    },
-    movies: {
-      title: "Movies Page (VOD)",
-      subtitle: "Manage studio & movie collection cards and their VOD category IDs shown on the Movies tab.",
-    },
-    series: {
-      title: "Series Page",
-      subtitle: "Manage network & series platform cards and their Series category IDs shown on the Series tab.",
+      title: "Home Layout",
+      subtitle: "Customize the Home hero banner, arrange Home screen sections, and adjust display preferences.",
     },
     commentary: {
-      title: "Arabic Commentary Studio",
-      subtitle: "Manage live Arabic commentary audio stream URLs, chip labels, display order, and bulk server URL updates.",
+      title: "Commentary Studio",
+      subtitle: "Manage live Arabic commentary audio channels, studio title, sync settings, and bulk server updates.",
+    },
+    kids: {
+      title: "Kids Profile",
+      subtitle: "Assign allowed Live TV channels, Movies, Series categories, and Brand Cards for Kids Profiles.",
+    },
+    avatars: {
+      title: "Profile Avatars",
+      subtitle: "Manage household profile portraits, set default Main & Kids avatars, and replace any artwork live.",
     },
     branding: {
-      title: "Branding, Intro & Theme",
-      subtitle: "Customize app name, inside logo, 5-second opening intro, default theme, custom buyer colors, and UI shapes.",
+      title: "Branding & Theme",
+      subtitle: "Set your app name, inside logo, color palette, button style, backdrop framing, and opening splash intro.",
     },
     catalog: {
-      title: "Media Server Connection (Xtream)",
-      subtitle: "Save your brand's Xtream server credentials once and reuse them everywhere to fetch categories and bulk-reorder channels, movies, and series.",
+      title: "Media Server",
+      subtitle: "Connect your media server account once to load categories and arrange channels, movies, and series inside cards.",
     },
     hosts: {
-      title: "Hosts & Updates",
-      subtitle: "Manage failover media API hosts, maintenance mode, and OTA APK version rules.",
+      title: "App Settings",
+      subtitle: "Manage server addresses, Live TV format, maintenance mode, app updates, announcements, and support contacts.",
     },
   };
 
   const SURFACE_LABELS = {
     home: "Home",
-    live: "Live",
+    live: "Live TV",
     movies: "Movies",
     series: "Series",
   };
 
+  const initialBrandId =
+    readInitialUrlParam("brand") ||
+    safeStorageGet(localStorage, ACTIVE_BRAND_STORAGE_KEY) ||
+    "meem_tv";
+  const initialPageKey =
+    readInitialUrlParam("page") ||
+    safeStorageGet(sessionStorage, ACTIVE_PAGE_STORAGE_KEY) ||
+    "cards";
+
+  // Apply panel theme immediately so page reloads never flash the wrong brand theme
+  applyPanelThemeForBrand(initialBrandId);
+
   const state = {
     token: sessionStorage.getItem(SESSION_TOKEN_KEY) || "",
-    activePage: "home",
+    activePage: PAGE_META[initialPageKey] ? initialPageKey : "cards",
+    cardsSurfaceTab: "all",
     brands: [],
-    activeBrandId: "meem_tv",
+    activeBrandId: initialBrandId,
     activeBrand: null,
     catalogConnection: null,
     hosts: [],
     cards: [],
+    profileAvatars: [],
+    replacingAvatarId: null,
+    eventChannelPicker: {
+      categories: [],
+      channels: [],
+      selectedCategoryId: "all",
+      loading: false,
+      loadedBrandId: "",
+      source: "",
+    },
     commentaryStudio: {
       enabled: true,
       title: "",
@@ -174,15 +241,26 @@
       default_delay_step_ms: 500,
       auto_prompt_foreign_channels: false,
     },
+    kidsProfile: {
+      enabled: true,
+      home_live_category_id: "",
+      live_category_ids: [],
+      vod_category_ids: [],
+      series_category_ids: [],
+      brand_card_ids: [],
+    },
+    kidsCategoriesCache: {
+      live: [],
+      vod: [],
+      series: [],
+    },
+    backups: [],
     commentaryChannels: [],
     commentarySearch: "",
     editingCommentaryId: null,
     homeRowOrder: [...DEFAULT_HOME_ROW_ORDER],
     filters: {
-      home: { query: "", status: "all" },
-      live: { query: "", status: "all" },
-      vod: { query: "", status: "all" },
-      series: { query: "", status: "all" },
+      unified: { query: "", status: "all" },
     },
     draggingCardId: null,
     draggingType: null,
@@ -264,9 +342,20 @@
     await loadBrandsList();
   }
 
+  function setMobileDrawerOpen(open) {
+    const sidebar = $("sidebar");
+    const backdrop = $("sidebar-backdrop");
+    if (!sidebar || !backdrop) return;
+    sidebar.classList.toggle("is-open", open);
+    backdrop.classList.toggle("hidden", !open);
+    document.body.classList.toggle("drawer-open", open);
+  }
+
   function switchPage(pageKey) {
-    if (!PAGE_META[pageKey]) pageKey = "home";
+    if (!PAGE_META[pageKey]) pageKey = "cards";
     state.activePage = pageKey;
+    safeStorageSet(sessionStorage, ACTIVE_PAGE_STORAGE_KEY, pageKey);
+    syncUrlState(state.activeBrandId, pageKey);
     document.querySelectorAll(".nav-item").forEach((btn) => {
       const isActive = btn.dataset.page === pageKey;
       btn.classList.toggle("active", isActive);
@@ -277,18 +366,23 @@
     });
     $("page-heading").textContent = PAGE_META[pageKey].title;
     $("page-subheading").textContent = PAGE_META[pageKey].subtitle;
+    setMobileDrawerOpen(false);
   }
 
   async function loadBrandsList(preferredBrandId = null) {
     const res = await apiFetch("/api/v1/admin/brands");
     state.brands = res.brands || [];
-    const selector = $("brand-selector");
-    selector.innerHTML = "";
-    for (const brand of state.brands) {
-      const opt = document.createElement("option");
-      opt.value = brand.brand_id;
-      opt.textContent = `${brand.app_name} (${brand.brand_id})`;
-      selector.appendChild(opt);
+    const selectors = [$("brand-selector"), $("mobile-brand-selector")].filter(Boolean);
+    for (const selector of selectors) {
+      selector.innerHTML = "";
+      for (const brand of state.brands) {
+        const opt = document.createElement("option");
+        opt.value = brand.brand_id;
+        opt.textContent = selector.id === "mobile-brand-selector"
+          ? brand.app_name || brand.brand_id
+          : `${brand.app_name} (${brand.brand_id})`;
+        selector.appendChild(opt);
+      }
     }
     const targetId =
       preferredBrandId ||
@@ -296,7 +390,9 @@
         ? state.activeBrandId
         : state.brands[0]?.brand_id || "meem_tv");
     state.activeBrandId = targetId;
-    selector.value = targetId;
+    for (const selector of selectors) {
+      selector.value = targetId;
+    }
     await loadBrandDetails(targetId);
   }
 
@@ -305,24 +401,52 @@
     state.activeBrandId = brand.brand_id;
     state.activeBrand = brand;
     state.hosts = Array.isArray(brand.hosts) ? [...brand.hosts] : [];
+    state.linkedBrandIds = Array.isArray(brand.linked_brand_ids) ? [...brand.linked_brand_ids] : [];
     state.cards = Array.isArray(brand.brand_cards) ? [...brand.brand_cards] : [];
 
-    // Sidebar brand identity & public config link
-    $("sidebar-brand-name").textContent = brand.app_name || brand.brand_id;
+    // Persist selected brand across page refreshes & sync browser URL (?brand=...)
+    safeStorageSet(localStorage, ACTIVE_BRAND_STORAGE_KEY, brand.brand_id);
+    syncUrlState(brand.brand_id, state.activePage);
+    applyPanelThemeForBrand(brand.brand_id, brand.app_name);
+
+    // Keep both desktop & mobile brand selectors in sync
+    if ($("brand-selector")) $("brand-selector").value = brand.brand_id;
+    if ($("mobile-brand-selector")) $("mobile-brand-selector").value = brand.brand_id;
+
+    // Sidebar, mobile topbar, page title & active brand indicator
+    const displayName = brand.app_name || brand.brand_id;
+    document.title = `${displayName} — App Control Panel`;
+    $("sidebar-brand-name").textContent = displayName;
+    if ($("mobile-brand-name")) $("mobile-brand-name").textContent = displayName;
+    if ($("active-brand-pill-name")) $("active-brand-pill-name").textContent = displayName;
+    const pillDot = $("active-brand-pill-dot");
+    if (pillDot) {
+      const accent = brand.theme?.primary_hex || "#38BDF8";
+      pillDot.style.background = accent;
+      pillDot.style.boxShadow = `0 0 8px ${accent}`;
+    }
     const sidebarLogo = $("sidebar-brand-logo");
     const sidebarDot = $("sidebar-brand-dot");
+    const mobileLogo = $("mobile-brand-logo");
     if (brand.inside_logo_url) {
       sidebarLogo.src = brand.inside_logo_url;
       sidebarLogo.classList.remove("hidden");
       sidebarDot.classList.add("hidden");
+      if (mobileLogo) {
+        mobileLogo.src = brand.inside_logo_url;
+        mobileLogo.classList.remove("hidden");
+      }
     } else {
       sidebarLogo.classList.add("hidden");
       sidebarDot.classList.remove("hidden");
+      if (mobileLogo) mobileLogo.classList.add("hidden");
     }
 
     const link = $("public-config-link");
-    link.href = `/api/v1/config/${encodeURIComponent(brand.brand_id)}`;
-    link.textContent = `/api/v1/config/${brand.brand_id}`;
+    if (link) {
+      link.href = `/api/v1/config/${encodeURIComponent(brand.brand_id)}`;
+      link.textContent = `/api/v1/config/${brand.brand_id}`;
+    }
 
     const updatedText = brand.updated_at
       ? `Last synced: ${new Date(brand.updated_at).toLocaleString()}`
@@ -332,6 +456,7 @@
 
     // Populate Hosts & Updates
     renderHostsList();
+    renderLinkedBrandsList();
     $("latest-version-input").value = brand.update?.latest_version_code ?? 1;
     $("min-version-input").value = brand.update?.min_version_code ?? 1;
     $("apk-url-input").value = brand.update?.apk_url || "";
@@ -377,12 +502,12 @@
       default_preset: brand.theme?.default_preset || "meem_classic",
     });
 
-    // Populate Opening Intro (max 5s)
+    // Populate Opening Intro (max 15s)
     const intro = brand.intro || {};
     $("intro-enabled-toggle").checked = Boolean(intro.raw_enabled ?? intro.enabled);
     $("intro-media-type-select").value = intro.media_type || "none";
     $("intro-media-url-input").value = intro.media_url || "";
-    const introSec = Math.max(1, Math.min(5, parseInt(intro.duration_sec ?? 3, 10) || 3));
+    const introSec = Math.max(1, Math.min(15, parseInt(intro.duration_sec ?? 3, 10) || 3));
     $("intro-duration-input").value = String(introSec);
     $("intro-duration-value").textContent = String(introSec);
 
@@ -421,6 +546,48 @@
     $("hero-banner-title-input").value = heroBanner.title || "";
     $("hero-banner-message-input").value = heroBanner.message || "";
 
+    const fe = brand.featured_event || {};
+    if ($("featured-event-enabled-toggle")) {
+      $("featured-event-enabled-toggle").checked = Boolean(fe.raw_enabled ?? fe.enabled);
+      $("featured-event-badge-input").value = fe.badge || "";
+      $("featured-event-title-input").value = fe.title || "";
+      $("featured-event-subtitle-input").value = fe.subtitle || "";
+      $("featured-event-channel-id-input").value = fe.channel_id || "";
+      $("featured-event-channel-name-input").value = fe.channel_name || "";
+      $("featured-event-image-url-input").value = fe.image_url || "";
+      $("featured-event-cta-input").value = fe.cta_label || "";
+      if (state.eventChannelPicker.loadedBrandId !== brand.brand_id) {
+        state.eventChannelPicker = {
+          categories: [],
+          channels: [],
+          selectedCategoryId: "all",
+          loading: false,
+          loadedBrandId: "",
+          source: "",
+        };
+        $("event-channel-picker-body")?.classList.add("hidden");
+        $("event-refresh-channels-btn")?.classList.add("hidden");
+        if ($("event-channel-search-input")) $("event-channel-search-input").value = "";
+        if ($("event-channel-results")) $("event-channel-results").innerHTML = "";
+        if ($("event-channel-picker-status")) $("event-channel-picker-status").textContent = "";
+      }
+      updateEventSelectedChannelPill();
+      updateFeaturedEventPreview();
+    }
+
+    const kp = brand.kids_profile || {};
+    state.kidsProfile = {
+      enabled: kp.enabled !== false,
+      home_live_category_id: String(kp.home_live_category_id || "").trim(),
+      live_category_ids: Array.isArray(kp.live_category_ids) ? [...kp.live_category_ids] : [],
+      vod_category_ids: Array.isArray(kp.vod_category_ids) ? [...kp.vod_category_ids] : [],
+      series_category_ids: Array.isArray(kp.series_category_ids) ? [...kp.series_category_ids] : [],
+      brand_card_ids: Array.isArray(kp.brand_card_ids) ? kp.brand_card_ids.map(Number).filter((n) => n > 0) : [],
+    };
+    state.kidsCategoriesCache = { live: [], vod: [], series: [] };
+    renderKidsProfilePanel();
+    loadBrandBackups(brand.brand_id);
+
     state.homeRowOrder =
       Array.isArray(ui.home_row_order) && ui.home_row_order.length > 0
         ? [...ui.home_row_order]
@@ -458,6 +625,11 @@
       : [];
     renderCommentaryStudio();
 
+    state.profileAvatars = Array.isArray(brand.profile_avatars)
+      ? [...brand.profile_avatars]
+      : [];
+    renderProfileAvatars();
+
     // Render all per-page card grids + Home shelf order
     renderAllCardPages();
     renderHomeRowOrderList();
@@ -477,26 +649,43 @@
     return "live";
   }
 
+  function isSubCard(card) {
+    return card?.parent_card_id !== null && card?.parent_card_id !== undefined && Number(card.parent_card_id) > 0;
+  }
+
+  function subCardsFor(parentCardId) {
+    const pid = Number(parentCardId);
+    if (!Number.isFinite(pid) || pid <= 0) return [];
+    return state.cards
+      .filter((c) => Number(c.parent_card_id || 0) === pid)
+      .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) || Number(a.id) - Number(b.id));
+  }
+
   function isCardShownOnHome(card) {
+    if (isSubCard(card)) return false;
     return resolvedCardSurface(card) === "home" || Boolean(card?.show_on_home);
   }
 
   function cardsForGridGroup(groupKey) {
+    const mainCards = state.cards.filter((c) => !isSubCard(c));
+    if (groupKey === "all") {
+      return mainCards;
+    }
     if (groupKey === "home") {
-      return state.cards.filter((c) => isCardShownOnHome(c));
+      return mainCards.filter((c) => isCardShownOnHome(c));
     }
     if (groupKey === "live") {
-      return state.cards.filter(
+      return mainCards.filter(
         (c) => resolvedCardSurface(c) === "live" || String(c.content_type).toLowerCase() === "live"
       );
     }
     if (groupKey === "vod") {
-      return state.cards.filter(
+      return mainCards.filter(
         (c) => resolvedCardSurface(c) === "movies" || String(c.content_type).toLowerCase() === "vod"
       );
     }
     if (groupKey === "series") {
-      return state.cards.filter(
+      return mainCards.filter(
         (c) => resolvedCardSurface(c) === "series" || String(c.content_type).toLowerCase() === "series"
       );
     }
@@ -504,40 +693,47 @@
   }
 
   function updateSectionStats() {
+    const allMainCards = cardsForGridGroup("all");
     const homeCards = cardsForGridGroup("home");
     const liveCards = cardsForGridGroup("live");
     const vodCards = cardsForGridGroup("vod");
     const seriesCards = cardsForGridGroup("series");
+    const activeCards = cardsForGridGroup(state.cardsSurfaceTab || "all");
+    const activeSubCardCount = activeCards.reduce((sum, c) => sum + subCardsFor(c.id).length, 0);
 
-    $("nav-count-home").textContent = String(homeCards.length);
-    $("nav-count-live").textContent = String(liveCards.length);
-    $("nav-count-movies").textContent = String(vodCards.length);
-    $("nav-count-series").textContent = String(seriesCards.length);
+    if ($("nav-count-cards")) $("nav-count-cards").textContent = String(allMainCards.length);
+    if ($("nav-count-home-rows")) $("nav-count-home-rows").textContent = String(state.homeRowOrder.length);
 
-    $("stat-home-total").textContent = String(homeCards.length);
-    $("stat-home-visible").textContent = String(homeCards.filter((c) => c.enabled).length);
-    $("stat-home-hidden").textContent = String(homeCards.filter((c) => !c.enabled).length);
-    $("stat-home-rows").textContent = String(state.homeRowOrder.length);
+    if ($("tab-count-all")) $("tab-count-all").textContent = String(allMainCards.length);
+    if ($("tab-count-home")) $("tab-count-home").textContent = String(homeCards.length);
+    if ($("tab-count-live")) $("tab-count-live").textContent = String(liveCards.length);
+    if ($("tab-count-vod")) $("tab-count-vod").textContent = String(vodCards.length);
+    if ($("tab-count-series")) $("tab-count-series").textContent = String(seriesCards.length);
 
-    $("stat-live-total").textContent = String(liveCards.length);
-    $("stat-live-visible").textContent = String(liveCards.filter((c) => c.enabled).length);
-    $("stat-live-hidden").textContent = String(liveCards.filter((c) => !c.enabled).length);
+    if ($("stat-cards-total")) $("stat-cards-total").textContent = String(activeCards.length);
+    if ($("stat-cards-visible")) {
+      $("stat-cards-visible").textContent = String(activeCards.filter((c) => c.enabled).length);
+    }
+    if ($("stat-cards-hidden")) {
+      $("stat-cards-hidden").textContent = String(activeCards.filter((c) => !c.enabled).length);
+    }
+    if ($("stat-cards-subcards")) $("stat-cards-subcards").textContent = String(activeSubCardCount);
+  }
 
-    $("stat-vod-total").textContent = String(vodCards.length);
-    $("stat-vod-visible").textContent = String(vodCards.filter((c) => c.enabled).length);
-    $("stat-vod-hidden").textContent = String(vodCards.filter((c) => !c.enabled).length);
-
-    $("stat-series-total").textContent = String(seriesCards.length);
-    $("stat-series-visible").textContent = String(seriesCards.filter((c) => c.enabled).length);
-    $("stat-series-hidden").textContent = String(seriesCards.filter((c) => !c.enabled).length);
+  function setCardsSurfaceTab(tabKey) {
+    const valid = ["all", "home", "live", "vod", "series"].includes(tabKey) ? tabKey : "all";
+    state.cardsSurfaceTab = valid;
+    document.querySelectorAll("[data-cards-surface]").forEach((btn) => {
+      const isActive = btn.dataset.cardsSurface === valid;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+    });
+    renderAllCardPages();
   }
 
   function renderAllCardPages() {
     updateSectionStats();
-    renderCardsGridForType("home");
-    renderCardsGridForType("live");
-    renderCardsGridForType("vod");
-    renderCardsGridForType("series");
+    renderCardsGridForType(state.cardsSurfaceTab || "all");
   }
 
   async function persistCardOrder(orderedIds) {
@@ -596,9 +792,32 @@
     await reorderWithinType(groupKey, cardId, group[targetIdx].id);
   }
 
+  async function moveSubCardByOffset(parentCardId, subCardId, delta) {
+    const siblings = subCardsFor(parentCardId);
+    const idx = siblings.findIndex((c) => c.id === subCardId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= siblings.length) return;
+
+    const reordered = [...siblings];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(targetIdx, 0, moved);
+
+    const siblingIdSet = new Set(reordered.map((c) => c.id));
+    let ptr = 0;
+    const merged = state.cards
+      .map((c) => (siblingIdSet.has(c.id) ? reordered[ptr++] : c))
+      .map((c, i) => ({ ...c, sort_order: i }));
+
+    state.cards = merged;
+    renderAllCardPages();
+    await persistCardOrder(merged.map((c) => c.id));
+  }
+
   async function toggleCardEnabled(card, enabled) {
-    if (enabled && (!Array.isArray(card.category_ids) || card.category_ids.length === 0)) {
-      showToast(`Cannot enable "${card.title}" without at least 1 category_id assigned`, true);
+    const hasCategories = Array.isArray(card.category_ids) && card.category_ids.length > 0;
+    const hasEnabledSubs = !isSubCard(card) && subCardsFor(card.id).some((sc) => sc.enabled);
+    if (enabled && !hasCategories && !hasEnabledSubs) {
+      showToast(`Cannot enable "${card.title}" without at least 1 category_id or active sub-card`, true);
       renderAllCardPages();
       return;
     }
@@ -646,13 +865,35 @@
     }
   }
 
+  async function toggleCardCrossHost(card, crossHostEnabled) {
+    try {
+      const updated = await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/cards/${card.id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ cross_host_enabled: crossHostEnabled }),
+        }
+      );
+      card.cross_host_enabled = Boolean(updated.cross_host_enabled);
+      renderAllCardPages();
+      showToast(
+        card.cross_host_enabled
+          ? `Enabled "${card.title}" for Cross-Host partner apps`
+          : `Disabled "${card.title}" on Cross-Host partner apps`
+      );
+    } catch (err) {
+      showToast(err.message, true);
+      await loadBrandDetails(state.activeBrandId);
+    }
+  }
+
   function renderCardsGridForType(groupKey) {
-    const grid = $(`cards-grid-${groupKey}`);
+    const grid = $("cards-grid-unified") || $(`cards-grid-${groupKey}`);
     if (!grid) return;
     grid.innerHTML = "";
 
     const allInGroup = cardsForGridGroup(groupKey);
-    const { query, status } = state.filters[groupKey];
+    const { query, status } = state.filters.unified || { query: "", status: "all" };
     const q = query.trim().toLowerCase();
 
     const visibleCards = allInGroup.filter((card) => {
@@ -661,16 +902,23 @@
       if (!q) return true;
       const inTitle = String(card.title || "").toLowerCase().includes(q);
       const inCats = (card.category_ids || []).some((id) => String(id).toLowerCase().includes(q));
-      return inTitle || inCats;
+      const inSubs = subCardsFor(card.id).some(
+        (sub) =>
+          String(sub.title || "").toLowerCase().includes(q) ||
+          (sub.category_ids || []).some((id) => String(id).toLowerCase().includes(q))
+      );
+      return inTitle || inCats || inSubs;
     });
 
     if (allInGroup.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
       empty.textContent =
-        groupKey === "home"
-          ? "No cards pinned to Home yet. Toggle 'Show on Home' on any Live/Movies/Series card or click '+ Add Home Campaign Card' above."
-          : `No cards in ${SURFACE_LABELS[groupKey === "vod" ? "movies" : groupKey] || groupKey} yet. Click "+ Add" above to upload your first card.`;
+        groupKey === "all"
+          ? 'No Brand Cards yet. Click "+ Add Brand Card" above to create your first card.'
+          : groupKey === "home"
+          ? 'No cards pinned to Home yet. Toggle "Show on Home" on any card or click "+ Add Brand Card" above.'
+          : `No cards in ${SURFACE_LABELS[groupKey === "vod" ? "movies" : groupKey] || groupKey} yet. Click "+ Add Brand Card" above to create one.`;
       grid.appendChild(empty);
       return;
     }
@@ -771,13 +1019,22 @@
       surfaceBadge.textContent = SURFACE_LABELS[surface] || surface;
       badgesRow.appendChild(surfaceBadge);
 
+      const childSubCards = subCardsFor(card.id);
+      const hasEnabledSubs = childSubCards.some((sc) => sc.enabled);
+
       if (pinnedHome && surface !== "home") {
         const homePinBadge = document.createElement("span");
         homePinBadge.className = "badge badge-home";
         homePinBadge.textContent = "On Home";
         badgesRow.appendChild(homePinBadge);
       }
-      if ((card.category_ids || []).length === 0) {
+      if (childSubCards.length > 0) {
+        const subBadge = document.createElement("span");
+        subBadge.className = "badge badge-subcards";
+        subBadge.textContent = `${childSubCards.length} Sub-Card${childSubCards.length === 1 ? "" : "s"}`;
+        badgesRow.appendChild(subBadge);
+      }
+      if ((card.category_ids || []).length === 0 && !hasEnabledSubs) {
         const warnBadge = document.createElement("span");
         warnBadge.className = "badge badge-warning";
         warnBadge.textContent = "No Categories";
@@ -788,6 +1045,14 @@
         orderBadge.className = "badge badge-order";
         orderBadge.textContent = `Ordered (${card.item_order.length})`;
         badgesRow.appendChild(orderBadge);
+      }
+      if (card.cross_host_enabled) {
+        const crossBadge = document.createElement("span");
+        crossBadge.className = "badge badge-cross-host";
+        crossBadge.textContent = card.cross_host_key
+          ? `Cross-Host (${card.cross_host_key})`
+          : "Cross-Host";
+        badgesRow.appendChild(crossBadge);
       }
 
       const catsWrap = document.createElement("div");
@@ -853,7 +1118,20 @@
       const homeToggleText = document.createElement("span");
       homeToggleText.textContent = "Show on Home";
       homeToggleLabel.append(homeToggleInput, homeToggleText);
-      homeToggleRow.appendChild(homeToggleLabel);
+
+      const crossHostLabel = document.createElement("label");
+      crossHostLabel.className = "mini-toggle";
+      crossHostLabel.title =
+        "Show this card in both apps when connected to a partner host (matched by title/key)";
+      const crossHostInput = document.createElement("input");
+      crossHostInput.type = "checkbox";
+      crossHostInput.checked = Boolean(card.cross_host_enabled);
+      crossHostInput.onchange = () => toggleCardCrossHost(card, crossHostInput.checked);
+      const crossHostText = document.createElement("span");
+      crossHostText.textContent = "Cross-Host";
+      crossHostLabel.append(crossHostInput, crossHostText);
+
+      homeToggleRow.append(homeToggleLabel, crossHostLabel);
 
       const actions = document.createElement("div");
       actions.className = "brand-card-actions";
@@ -882,7 +1160,105 @@
       delBtn.onclick = () => deleteCard(card);
 
       actions.append(orderBtn, editBtn, delBtn);
-      body.append(top, badgesRow, catsWrap, quickControls, homeToggleRow, actions);
+
+      // Nested Sub-Cards Section (e.g. Netflix Kids, Netflix Action inside Netflix)
+      const subSection = document.createElement("div");
+      subSection.className = "subcards-section";
+
+      const subHeader = document.createElement("div");
+      subHeader.className = "subcards-header";
+      const subLabel = document.createElement("span");
+      subLabel.className = "subcards-header-label";
+      subLabel.textContent =
+        childSubCards.length > 0 ? `Sub-Cards (${childSubCards.length})` : "Sub-Cards";
+      const addSubBtn = document.createElement("button");
+      addSubBtn.type = "button";
+      addSubBtn.className = "btn btn-ghost small-btn";
+      addSubBtn.textContent = "+ Sub-Card";
+      addSubBtn.title = `Add a Sub-Card inside "${card.title}"`;
+      addSubBtn.onclick = () => openCardEditor(null, surface, card);
+      subHeader.append(subLabel, addSubBtn);
+      subSection.appendChild(subHeader);
+
+      if (childSubCards.length > 0) {
+        const subList = document.createElement("div");
+        subList.className = "subcards-list";
+        childSubCards.forEach((sub, subIdx) => {
+          const row = document.createElement("div");
+          row.className = `subcard-row${sub.enabled ? "" : " is-disabled"}`;
+
+          if (sub.image_url) {
+            const sImg = document.createElement("img");
+            sImg.className = "subcard-thumb";
+            sImg.src = sub.image_url;
+            sImg.alt = sub.title;
+            sImg.loading = "lazy";
+            row.appendChild(sImg);
+          } else {
+            const fallback = document.createElement("span");
+            fallback.className = "subcard-thumb-fallback";
+            fallback.textContent = String(sub.content_type || "vod").slice(0, 3).toUpperCase();
+            row.appendChild(fallback);
+          }
+
+          const meta = document.createElement("div");
+          meta.className = "subcard-meta";
+          const sTitle = document.createElement("span");
+          sTitle.className = "subcard-title";
+          sTitle.textContent = sub.title;
+          const sSub = document.createElement("span");
+          sSub.className = "subcard-submeta";
+          sSub.textContent = `${String(sub.content_type || "").toUpperCase()} · ${(sub.category_ids || []).length} cat${(sub.category_ids || []).length === 1 ? "" : "s"}${sub.enabled ? "" : " · Hidden"}`;
+          meta.append(sTitle, sSub);
+
+          const sActions = document.createElement("div");
+          sActions.className = "subcard-actions";
+
+          const sUp = document.createElement("button");
+          sUp.type = "button";
+          sUp.className = "btn btn-ghost small-btn";
+          sUp.textContent = "↑";
+          sUp.title = "Move Sub-Card Up";
+          sUp.disabled = subIdx === 0;
+          sUp.onclick = () => moveSubCardByOffset(card.id, sub.id, -1);
+
+          const sDown = document.createElement("button");
+          sDown.type = "button";
+          sDown.className = "btn btn-ghost small-btn";
+          sDown.textContent = "↓";
+          sDown.title = "Move Sub-Card Down";
+          sDown.disabled = subIdx === childSubCards.length - 1;
+          sDown.onclick = () => moveSubCardByOffset(card.id, sub.id, 1);
+
+          const sOrder = document.createElement("button");
+          sOrder.type = "button";
+          sOrder.className = "btn btn-ghost small-btn";
+          sOrder.textContent = "↕";
+          sOrder.title = "Order Items in Sub-Card";
+          sOrder.disabled = (sub.category_ids || []).length === 0;
+          sOrder.onclick = () => openItemOrderModal(sub);
+
+          const sEdit = document.createElement("button");
+          sEdit.type = "button";
+          sEdit.className = "btn btn-secondary small-btn";
+          sEdit.textContent = "Edit";
+          sEdit.onclick = () => openCardEditor(sub, surface, card);
+
+          const sDel = document.createElement("button");
+          sDel.type = "button";
+          sDel.className = "btn btn-danger small-btn";
+          sDel.textContent = "✕";
+          sDel.title = "Delete Sub-Card";
+          sDel.onclick = () => deleteCard(sub);
+
+          sActions.append(sUp, sDown, sOrder, sEdit, sDel);
+          row.append(meta, sActions);
+          subList.appendChild(row);
+        });
+        subSection.appendChild(subList);
+      }
+
+      body.append(top, badgesRow, catsWrap, quickControls, homeToggleRow, actions, subSection);
       tile.append(thumb, body);
       grid.appendChild(tile);
     });
@@ -890,6 +1266,9 @@
 
   // ---------- Home Row Order & Display Toggles ----------
   function renderHomeRowOrderList() {
+    if ($("nav-count-home-rows")) {
+      $("nav-count-home-rows").textContent = String(state.homeRowOrder.length);
+    }
     const container = $("home-row-order-list");
     if (!container) return;
     container.innerHTML = "";
@@ -1124,6 +1503,676 @@
     }
   }
 
+  // ---------- Featured Match / Event Strip ----------
+  function updateFeaturedEventPreview() {
+    const preview = $("featured-event-preview");
+    if (!preview) return;
+    const enabled = $("featured-event-enabled-toggle").checked;
+    const badge = $("featured-event-badge-input").value.trim() || "LIVE EVENT";
+    const title = $("featured-event-title-input").value.trim();
+    const subtitle = $("featured-event-subtitle-input").value.trim();
+    const channelName = $("featured-event-channel-name-input").value.trim();
+    const imageUrl = $("featured-event-image-url-input").value.trim();
+    const cta = $("featured-event-cta-input").value.trim() || "Watch Now";
+
+    if (!title) {
+      preview.classList.add("hidden");
+      preview.innerHTML = "";
+      return;
+    }
+    preview.classList.remove("hidden");
+    preview.style.opacity = enabled ? "1" : "0.55";
+    const thumbHtml = imageUrl
+      ? `<img class="event-strip-thumb" src="${escapeHtml(imageUrl)}" alt="" />`
+      : "";
+    const subParts = [subtitle, channelName].filter(Boolean).join(" • ");
+    preview.innerHTML = `
+      <div class="event-strip-preview-left">
+        ${thumbHtml}
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="event-strip-badge">● ${escapeHtml(badge)}</span>
+            <strong>${escapeHtml(title)}</strong>
+          </div>
+          ${subParts ? `<div class="muted small" style="margin-top:3px;">${escapeHtml(subParts)}</div>` : ""}
+        </div>
+      </div>
+      <span class="btn btn-primary small-btn" style="pointer-events:none;">▶ ${escapeHtml(cta)}</span>
+    `;
+  }
+
+  function updateEventSelectedChannelPill() {
+    const pill = $("event-selected-channel-pill");
+    if (!pill) return;
+    const chId = $("featured-event-channel-id-input")?.value.trim() || "";
+    const chName = $("featured-event-channel-name-input")?.value.trim() || "";
+    if (!chId && !chName) {
+      pill.classList.add("hidden");
+      pill.textContent = "";
+      return;
+    }
+    pill.className = "badge badge-success";
+    pill.textContent = chName && chId
+      ? `Selected: ${chName} (#${chId})`
+      : chName
+      ? `Selected: ${chName}`
+      : `Selected ID: #${chId}`;
+  }
+
+  function populateEventCategorySelect() {
+    const sel = $("event-channel-category-select");
+    if (!sel) return;
+    const currentVal = state.eventChannelPicker.selectedCategoryId || "all";
+    const cats = state.eventChannelPicker.categories || [];
+    let html = `<option value="all">All Live Channels</option>`;
+    for (const cat of cats) {
+      const id = String(cat.id || "");
+      const name = String(cat.name || id);
+      html += `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`;
+    }
+    sel.innerHTML = html;
+    sel.value = cats.some((c) => String(c.id) === currentVal) ? currentVal : "all";
+    state.eventChannelPicker.selectedCategoryId = sel.value;
+  }
+
+  function renderEventChannelPickerResults() {
+    const container = $("event-channel-results");
+    const statusEl = $("event-channel-picker-status");
+    if (!container) return;
+
+    const channels = state.eventChannelPicker.channels || [];
+    const q = ($("event-channel-search-input")?.value || "").trim().toLowerCase();
+    const selectedId = $("featured-event-channel-id-input")?.value.trim() || "";
+
+    const filtered = q
+      ? channels.filter((ch) => {
+          const name = String(ch.name || "").toLowerCase();
+          const id = String(ch.id || "").toLowerCase();
+          return name.includes(q) || id.includes(q);
+        })
+      : channels;
+
+    if (filtered.length === 0) {
+      container.innerHTML = `<div class="muted small" style="grid-column:1/-1;padding:10px 4px;">${
+        channels.length === 0
+          ? "No channels loaded for this selection. Choose a Live Category from the dropdown above or click Refresh."
+          : `No live channels match "${escapeHtml(q)}".`
+      }</div>`;
+      if (statusEl) {
+        statusEl.textContent = channels.length === 0
+          ? "Tip: Pick a sports or live category from the dropdown to fetch its channels."
+          : `0 of ${channels.length} channels match "${q}"`;
+      }
+      return;
+    }
+
+    const displayLimit = 120;
+    const shown = filtered.slice(0, displayLimit);
+    if (statusEl) {
+      const srcTag = state.eventChannelPicker.source === "live" ? "Live Server" : "Cached";
+      statusEl.textContent = filtered.length > displayLimit
+        ? `Showing first ${displayLimit} of ${filtered.length} matching channels (${srcTag}) — type in search to narrow down.`
+        : `${filtered.length} channel${filtered.length === 1 ? "" : "s"} (${srcTag}) — click any channel to select it.`;
+    }
+
+    container.innerHTML = "";
+    for (const ch of shown) {
+      const idStr = String(ch.id || "");
+      const nameStr = String(ch.name || `Channel #${idStr}`);
+      const isSel = selectedId && selectedId === idStr;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `event-channel-item${isSel ? " is-selected" : ""}`;
+      btn.title = `${nameStr} (ID: ${idStr})`;
+
+      const rawIcon = String(ch.icon || "").trim();
+      const hasSafeIcon = /^https?:\/\//i.test(rawIcon);
+      const initials = nameStr.replace(/[^a-zA-Z0-9\u0600-\u06FF]/g, "").slice(0, 2).toUpperCase() || "TV";
+
+      const logoHtml = hasSafeIcon
+        ? `<img class="event-channel-logo" src="${escapeHtml(rawIcon)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+        : `<div class="event-channel-logo-fallback">${escapeHtml(initials)}</div>`;
+
+      btn.innerHTML = `
+        ${logoHtml}
+        <div class="event-channel-info">
+          <span class="event-channel-name">${escapeHtml(nameStr)}</span>
+          <span class="event-channel-id">ID: ${escapeHtml(idStr)}${isSel ? " · ✓ Selected" : ""}</span>
+        </div>
+      `;
+      btn.addEventListener("click", () => selectEventPickerChannel(ch));
+      container.appendChild(btn);
+    }
+  }
+
+  function selectEventPickerChannel(ch) {
+    if (!ch) return;
+    $("featured-event-channel-id-input").value = String(ch.id || "");
+    $("featured-event-channel-name-input").value = String(ch.name || "");
+    updateEventSelectedChannelPill();
+    updateFeaturedEventPreview();
+    renderEventChannelPickerResults();
+    showToast(`Selected channel "${ch.name}" (#${ch.id})`);
+  }
+
+  async function loadEventPickerChannels({ categoryId, forceRefresh = false } = {}) {
+    const fetchBtn = $("event-fetch-channels-btn");
+    const refreshBtn = $("event-refresh-channels-btn");
+    const bodyEl = $("event-channel-picker-body");
+    const statusEl = $("event-channel-picker-status");
+    const container = $("event-channel-results");
+
+    if (bodyEl) bodyEl.classList.remove("hidden");
+    if (refreshBtn) refreshBtn.classList.remove("hidden");
+    if (fetchBtn) fetchBtn.disabled = true;
+    if (refreshBtn) refreshBtn.disabled = true;
+    state.eventChannelPicker.loading = true;
+
+    const targetCategory = categoryId !== undefined ? String(categoryId) : (state.eventChannelPicker.selectedCategoryId || "all");
+    state.eventChannelPicker.selectedCategoryId = targetCategory;
+
+    if (statusEl) statusEl.textContent = "Fetching live channels from server...";
+    if (container) {
+      container.innerHTML = `<div class="muted small" style="grid-column:1/-1;padding:10px 4px;">Loading channels...</div>`;
+    }
+
+    try {
+      // Load live categories if not loaded for this brand yet (or if refreshing)
+      if (
+        state.eventChannelPicker.loadedBrandId !== state.activeBrandId ||
+        state.eventChannelPicker.categories.length === 0 ||
+        forceRefresh
+      ) {
+        const catRes = await apiFetch(
+          `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/catalog/categories`,
+          {
+            method: "POST",
+            body: JSON.stringify({ type: "live", force_refresh: forceRefresh }),
+          }
+        ).catch(() => ({ categories: [] }));
+        state.eventChannelPicker.categories = Array.isArray(catRes.categories) ? catRes.categories : [];
+        state.eventChannelPicker.loadedBrandId = state.activeBrandId;
+        populateEventCategorySelect();
+      }
+
+      const res = await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/catalog/live-channels`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            category_id: state.eventChannelPicker.selectedCategoryId,
+            force_refresh: forceRefresh,
+            limit: 1500,
+          }),
+        }
+      );
+
+      state.eventChannelPicker.channels = Array.isArray(res.items) ? res.items : [];
+      state.eventChannelPicker.source = res.source || "cache";
+
+      if (res.warning && state.eventChannelPicker.channels.length === 0) {
+        showToast(res.warning, true);
+      }
+      renderEventChannelPickerResults();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message || "Could not load live channels.";
+      if (container) {
+        container.innerHTML = `<div class="muted small" style="grid-column:1/-1;padding:10px 4px;">${escapeHtml(err.message || "Failed to load channels.")}</div>`;
+      }
+      showToast(err.message || "Failed to fetch live channels", true);
+    } finally {
+      state.eventChannelPicker.loading = false;
+      if (fetchBtn) fetchBtn.disabled = false;
+      if (refreshBtn) refreshBtn.disabled = false;
+    }
+  }
+
+  async function saveFeaturedEventStrip() {
+    const btn = $("save-featured-event-btn");
+    btn.disabled = true;
+    try {
+      const enabled = $("featured-event-enabled-toggle").checked;
+      const title = $("featured-event-title-input").value.trim();
+      if (enabled && !title) {
+        showToast("Enter a Match / Event Title before enabling the Event Strip.", true);
+        return;
+      }
+      await apiFetch(`/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          featured_event: {
+            enabled,
+            badge: $("featured-event-badge-input").value.trim(),
+            title,
+            subtitle: $("featured-event-subtitle-input").value.trim(),
+            channel_id: $("featured-event-channel-id-input").value.trim(),
+            channel_name: $("featured-event-channel-name-input").value.trim(),
+            image_url: $("featured-event-image-url-input").value.trim(),
+            cta_label: $("featured-event-cta-input").value.trim(),
+          },
+        }),
+      });
+      await loadBrandDetails(state.activeBrandId);
+      showToast(enabled ? "Featured Match / Event Strip saved & active!" : "Event Strip saved (hidden)");
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---------- Kids Profile Catalog Control ----------
+  function parseManualIdsCsv(raw) {
+    return Array.from(
+      new Set(
+        String(raw || "")
+          .split(/[\n,;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  function renderKidsCategoryChecklist(typeKey, listElId, searchElId, manualElId, pillElId) {
+    const listEl = $(listElId);
+    const manualEl = $(manualElId);
+    const pillEl = $(pillElId);
+    if (!listEl) return;
+
+    const fieldName =
+      typeKey === "live"
+        ? "live_category_ids"
+        : typeKey === "vod"
+        ? "vod_category_ids"
+        : "series_category_ids";
+    const selectedSet = new Set(state.kidsProfile[fieldName] || []);
+    if (pillEl) pillEl.textContent = `${selectedSet.size} selected`;
+    if (manualEl && document.activeElement !== manualEl) {
+      manualEl.value = Array.from(selectedSet).join(", ");
+    }
+
+    const cats = state.kidsCategoriesCache[typeKey] || [];
+    const query = ($(searchElId)?.value || "").trim().toLowerCase();
+    const filtered = query
+      ? cats.filter(
+          (c) =>
+            String(c.category_name || "").toLowerCase().includes(query) ||
+            String(c.category_id || "").toLowerCase().includes(query)
+        )
+      : cats;
+
+    listEl.innerHTML = "";
+    if (cats.length === 0) {
+      const hint = document.createElement("div");
+      hint.className = "muted small";
+      hint.style.padding = "8px 4px";
+      hint.textContent = "Click 'Load Categories' above to pick from your synced Media Server categories, or enter Category IDs below.";
+      listEl.appendChild(hint);
+      return;
+    }
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "muted small";
+      empty.style.padding = "8px 4px";
+      empty.textContent = "No categories match your search.";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((cat) => {
+      const catId = String(cat.category_id || "").trim();
+      const label = document.createElement("label");
+      label.className = "kids-check-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = selectedSet.has(catId);
+      cb.addEventListener("change", () => {
+        if (cb.checked) selectedSet.add(catId);
+        else selectedSet.delete(catId);
+        state.kidsProfile[fieldName] = Array.from(selectedSet);
+        if (pillEl) pillEl.textContent = `${selectedSet.size} selected`;
+        if (manualEl) manualEl.value = Array.from(selectedSet).join(", ");
+        updateKidsStats();
+      });
+      const text = document.createElement("span");
+      text.textContent = `${cat.category_name || "Category"} (#${catId})`;
+      label.appendChild(cb);
+      label.appendChild(text);
+      listEl.appendChild(label);
+    });
+  }
+
+  function renderKidsBrandCardsChecklist() {
+    const container = $("kids-brand-cards-list");
+    const pillEl = $("kids-cards-selected-pill");
+    if (!container) return;
+    const selectedSet = new Set((state.kidsProfile.brand_card_ids || []).map(Number));
+    if (pillEl) pillEl.textContent = `${selectedSet.size} selected`;
+    container.innerHTML = "";
+    if (!state.cards || state.cards.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "muted small";
+      empty.textContent = "No Brand Cards yet. Create cards in the Brand Cards tab first.";
+      container.appendChild(empty);
+      return;
+    }
+    state.cards.forEach((card) => {
+      const label = document.createElement("label");
+      label.className = "kids-check-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = selectedSet.has(Number(card.id));
+      cb.addEventListener("change", () => {
+        if (cb.checked) selectedSet.add(Number(card.id));
+        else selectedSet.delete(Number(card.id));
+        state.kidsProfile.brand_card_ids = Array.from(selectedSet);
+        if (pillEl) pillEl.textContent = `${selectedSet.size} selected`;
+        updateKidsStats();
+      });
+      const prefix = card.parent_card_id ? "↳ " : "";
+      const text = document.createElement("span");
+      text.textContent = `${prefix}${card.title} (${SURFACE_LABELS[resolvedCardSurface(card)] || card.content_type})`;
+      label.appendChild(cb);
+      label.appendChild(text);
+      container.appendChild(label);
+    });
+  }
+
+  function updateKidsStats() {
+    const liveCount = (state.kidsProfile.live_category_ids || []).length;
+    const vodCount = (state.kidsProfile.vod_category_ids || []).length;
+    const seriesCount = (state.kidsProfile.series_category_ids || []).length;
+    const total = liveCount + vodCount + seriesCount + (state.kidsProfile.brand_card_ids || []).length;
+    if ($("nav-count-kids")) $("nav-count-kids").textContent = String(total);
+    if ($("stat-kids-live-count")) $("stat-kids-live-count").textContent = String(liveCount);
+    if ($("stat-kids-vod-count")) $("stat-kids-vod-count").textContent = String(vodCount);
+    if ($("stat-kids-series-count")) $("stat-kids-series-count").textContent = String(seriesCount);
+    if ($("stat-kids-status")) {
+      const enabled = state.kidsProfile.enabled !== false;
+      $("stat-kids-status").textContent = enabled ? "Enabled" : "Disabled";
+      $("stat-kids-status").className = enabled ? "stat-value text-success" : "stat-value text-muted";
+    }
+  }
+
+  function renderKidsHomeLivePackagePicker() {
+    const select = $("kids-home-live-package-select");
+    const manual = $("kids-home-live-manual-input");
+    const pill = $("kids-home-live-selected-pill");
+    const searchQuery = String($("kids-home-live-search")?.value || "").trim().toLowerCase();
+    const selectedId = String(state.kidsProfile.home_live_category_id || "").trim();
+
+    if (manual && manual.value !== selectedId) {
+      manual.value = selectedId;
+    }
+
+    const liveCats = Array.isArray(state.kidsCategoriesCache.live) ? state.kidsCategoriesCache.live : [];
+    const matchedCat = liveCats.find((c) => String(c.category_id || c.id || "").trim() === selectedId);
+
+    if (pill) {
+      if (!selectedId) {
+        pill.textContent = "Not set";
+      } else if (matchedCat) {
+        pill.textContent = `${matchedCat.category_name || matchedCat.name} (#${selectedId})`;
+      } else {
+        pill.textContent = `Package #${selectedId}`;
+      }
+    }
+
+    if (!select) return;
+    const filtered = liveCats.filter((c) => {
+      if (!searchQuery) return true;
+      const id = String(c.category_id || c.id || "").toLowerCase();
+      const name = String(c.category_name || c.name || "").toLowerCase();
+      return id.includes(searchQuery) || name.includes(searchQuery);
+    });
+
+    const options = [`<option value="">— None (Hide Live Channels row on Kids Home) —</option>`];
+    if (selectedId && !filtered.some((c) => String(c.category_id || c.id || "").trim() === selectedId)) {
+      const label = matchedCat
+        ? `${matchedCat.category_name || matchedCat.name} (#${selectedId})`
+        : `Package #${selectedId}`;
+      options.push(`<option value="${escapeHtml(selectedId)}">${escapeHtml(label)}</option>`);
+    }
+    filtered.forEach((c) => {
+      const id = String(c.category_id || c.id || "").trim();
+      const name = String(c.category_name || c.name || id).trim();
+      if (!id) return;
+      options.push(`<option value="${escapeHtml(id)}">${escapeHtml(name)} (#${escapeHtml(id)})</option>`);
+    });
+    select.innerHTML = options.join("");
+    select.value = selectedId;
+  }
+
+  function renderKidsProfilePanel() {
+    if ($("kids-enabled-toggle")) {
+      $("kids-enabled-toggle").checked = state.kidsProfile.enabled !== false;
+    }
+    renderKidsHomeLivePackagePicker();
+    renderKidsCategoryChecklist("live", "kids-live-list", "kids-live-search", "kids-live-manual-input", "kids-live-selected-pill");
+    renderKidsCategoryChecklist("vod", "kids-vod-list", "kids-vod-search", "kids-vod-manual-input", "kids-vod-selected-pill");
+    renderKidsCategoryChecklist("series", "kids-series-list", "kids-series-search", "kids-series-manual-input", "kids-series-selected-pill");
+    renderKidsBrandCardsChecklist();
+    updateKidsStats();
+  }
+
+  async function loadKidsCategoriesFromServer() {
+    const btn = $("kids-load-catalog-btn");
+    if (btn) btn.disabled = true;
+    try {
+      const types = ["live", "vod", "series"];
+      const results = await Promise.all(
+        types.map((type) =>
+          apiFetch(`/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/catalog/categories`, {
+            method: "POST",
+            body: JSON.stringify({ type }),
+          }).catch(() => ({ categories: [] }))
+        )
+      );
+      state.kidsCategoriesCache.live = Array.isArray(results[0]?.categories) ? results[0].categories : [];
+      state.kidsCategoriesCache.vod = Array.isArray(results[1]?.categories) ? results[1].categories : [];
+      state.kidsCategoriesCache.series = Array.isArray(results[2]?.categories) ? results[2].categories : [];
+      renderKidsProfilePanel();
+      const totalLoaded =
+        state.kidsCategoriesCache.live.length +
+        state.kidsCategoriesCache.vod.length +
+        state.kidsCategoriesCache.series.length;
+      if (totalLoaded > 0) {
+        showToast(`Loaded ${totalLoaded} categories for Kids Profile selection`);
+      } else {
+        showToast("No categories returned. Connect your Media Server first or enter Category IDs manually.", true);
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function saveKidsProfileConfig() {
+    const btn = $("save-kids-profile-btn");
+    if (btn) btn.disabled = true;
+    try {
+      const enabled = $("kids-enabled-toggle").checked;
+      await apiFetch(`/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          kids_profile: {
+            enabled,
+            home_live_category_id: String(state.kidsProfile.home_live_category_id || "").trim(),
+            live_category_ids: state.kidsProfile.live_category_ids,
+            vod_category_ids: state.kidsProfile.vod_category_ids,
+            series_category_ids: state.kidsProfile.series_category_ids,
+            brand_card_ids: state.kidsProfile.brand_card_ids,
+          },
+        }),
+      });
+      await loadBrandDetails(state.activeBrandId);
+      showToast("Kids Profile catalog controls saved!");
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // ---------- Config Backups & Restore ----------
+  async function loadBrandBackups(brandId) {
+    const container = $("backups-list");
+    if (!container) return;
+    try {
+      const res = await apiFetch(`/api/v1/admin/brands/${encodeURIComponent(brandId)}/backups`);
+      state.backups = Array.isArray(res.backups) ? res.backups : [];
+      renderBrandBackups();
+    } catch {
+      state.backups = [];
+      renderBrandBackups();
+    }
+  }
+
+  function renderBrandBackups() {
+    const container = $("backups-list");
+    if (!container) return;
+    container.innerHTML = "";
+    if (!state.backups || state.backups.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "muted small";
+      empty.textContent = "No backups yet. Click '+ Create Backup' or save any settings to create automatic snapshots.";
+      container.appendChild(empty);
+      return;
+    }
+    state.backups.forEach((snap) => {
+      const row = document.createElement("div");
+      row.className = "backup-row";
+      const meta = document.createElement("div");
+      meta.className = "backup-row-meta";
+      const title = document.createElement("div");
+      title.className = "backup-row-title";
+      title.textContent = `${snap.label || "Backup"} (#${snap.id})`;
+      const sub = document.createElement("div");
+      sub.className = "backup-row-sub";
+      const dateStr = snap.created_at ? new Date(snap.created_at).toLocaleString() : "";
+      sub.textContent = `${dateStr} · ${snap.card_count} cards · ${snap.commentary_count} commentary channels`;
+      meta.appendChild(title);
+      meta.appendChild(sub);
+
+      const actions = document.createElement("div");
+      actions.className = "row-actions-inline";
+      const restoreBtn = document.createElement("button");
+      restoreBtn.type = "button";
+      restoreBtn.className = "btn btn-secondary small-btn";
+      restoreBtn.textContent = "↺ Restore";
+      restoreBtn.addEventListener("click", () => restoreBrandBackup(snap));
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost small-btn";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => deleteBrandBackup(snap));
+
+      actions.appendChild(restoreBtn);
+      actions.appendChild(delBtn);
+      row.appendChild(meta);
+      row.appendChild(actions);
+      container.appendChild(row);
+    });
+  }
+
+  async function createManualBackup() {
+    const btn = $("create-backup-btn");
+    if (btn) btn.disabled = true;
+    try {
+      const label = $("manual-backup-label-input")?.value.trim() || "Manual backup";
+      await apiFetch(`/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/backups`, {
+        method: "POST",
+        body: JSON.stringify({ label }),
+      });
+      if ($("manual-backup-label-input")) $("manual-backup-label-input").value = "";
+      await loadBrandBackups(state.activeBrandId);
+      showToast("Backup snapshot created!");
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function restoreBrandBackup(snap) {
+    if (!window.confirm(`Restore backup "${snap.label}" (#${snap.id})? Current config will be saved as a safety backup first.`)) {
+      return;
+    }
+    try {
+      await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/backups/${encodeURIComponent(snap.id)}/restore`,
+        { method: "POST" }
+      );
+      await loadBrandDetails(state.activeBrandId);
+      showToast(`Restored snapshot #${snap.id}!`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function deleteBrandBackup(snap) {
+    if (!window.confirm(`Delete backup #${snap.id}?`)) return;
+    try {
+      await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/backups/${encodeURIComponent(snap.id)}`,
+        { method: "DELETE" }
+      );
+      await loadBrandBackups(state.activeBrandId);
+      showToast("Backup deleted");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  // ---------- Clone Brand ----------
+  function openCloneBrandModal() {
+    const modal = $("clone-brand-modal");
+    if (!modal) return;
+    const sourceLabel = state.activeBrand?.app_name || state.activeBrandId;
+    if ($("clone-source-brand-label")) $("clone-source-brand-label").textContent = `${sourceLabel} (${state.activeBrandId})`;
+    $("clone-target-id-input").value = "";
+    $("clone-target-name-input").value = "";
+    modal.classList.remove("hidden");
+  }
+
+  function closeCloneBrandModal() {
+    $("clone-brand-modal")?.classList.add("hidden");
+  }
+
+  async function submitCloneBrand(e) {
+    e.preventDefault();
+    const btn = $("clone-brand-submit-btn");
+    btn.disabled = true;
+    try {
+      const targetBrandId = $("clone-target-id-input").value.trim().toLowerCase();
+      const appName = $("clone-target-name-input").value.trim();
+      const created = await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/clone`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            target_brand_id: targetBrandId,
+            app_name: appName,
+            copy_cards: $("clone-copy-cards-toggle").checked,
+            copy_theme: $("clone-copy-theme-toggle").checked,
+            copy_kids: $("clone-copy-kids-toggle").checked,
+            copy_featured_event: $("clone-copy-event-toggle").checked,
+            copy_commentary: $("clone-copy-commentary-toggle").checked,
+          }),
+        }
+      );
+      closeCloneBrandModal();
+      await loadBrandsList(created.brand_id);
+      showToast(`Cloned into new brand "${created.app_name}"!`);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // ---------- Hosts & Updates ----------
   function renderHostsList() {
     const container = $("hosts-list");
@@ -1182,8 +2231,45 @@
     });
   }
 
+  function renderLinkedBrandsList() {
+    const container = $("linked-brands-list");
+    if (!container) return;
+    container.innerHTML = "";
+
+    const others = (state.brands || []).filter((b) => b.brand_id !== state.activeBrandId);
+    if (others.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent = "No other brands exist yet. Create or clone a second brand to link hosts.";
+      container.appendChild(empty);
+      return;
+    }
+
+    const selectedSet = new Set(state.linkedBrandIds || []);
+    others.forEach((other) => {
+      const row = document.createElement("label");
+      row.className = "toggle-row linked-brand-item";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = selectedSet.has(other.brand_id);
+      checkbox.onchange = () => {
+        if (checkbox.checked) {
+          selectedSet.add(other.brand_id);
+        } else {
+          selectedSet.delete(other.brand_id);
+        }
+        state.linkedBrandIds = Array.from(selectedSet);
+      };
+      const text = document.createElement("span");
+      text.textContent = `${other.app_name || other.brand_id} (${other.brand_id})`;
+      row.append(checkbox, text);
+      container.appendChild(row);
+    });
+  }
+
   async function saveHostsAndUpdates() {
     const proxyHostsRaw = $("proxy-hosts-input") ? $("proxy-hosts-input").value : "";
+
     const proxyHosts = proxyHostsRaw
       .split(/[\n,;]+/)
       .map((s) => s.trim())
@@ -1191,6 +2277,7 @@
 
     const payload = {
       hosts: state.hosts,
+      linked_brand_ids: state.linkedBrandIds || [],
       tmdb_api_key: $("tmdb-api-key-input") ? $("tmdb-api-key-input").value.trim() : "",
       live_stream_format: $("live-stream-format-select") ? $("live-stream-format-select").value : "hls",
       proxy_hosts: proxyHosts,
@@ -1654,7 +2741,7 @@
   function updateIntroPreview() {
     const mediaType = $("intro-media-type-select").value || "none";
     const url = $("intro-media-url-input").value.trim();
-    const durationSec = Math.max(1, Math.min(5, parseInt($("intro-duration-input").value, 10) || 3));
+    const durationSec = Math.max(1, Math.min(15, parseInt($("intro-duration-input").value, 10) || 3));
     $("intro-duration-value").textContent = String(durationSec);
 
     const imgEl = $("intro-preview-img");
@@ -1672,7 +2759,7 @@
       return;
     }
 
-    badge.textContent = `${durationSec}s • MAX 5s`;
+    badge.textContent = `${durationSec}s • MAX 15s`;
     badge.classList.remove("hidden");
     placeholder.classList.add("hidden");
 
@@ -1694,7 +2781,7 @@
     const enabled = $("intro-enabled-toggle").checked;
     const mediaType = $("intro-media-type-select").value || "none";
     const mediaUrl = $("intro-media-url-input").value.trim();
-    const durationSec = Math.max(1, Math.min(5, parseInt($("intro-duration-input").value, 10) || 3));
+    const durationSec = Math.max(1, Math.min(15, parseInt($("intro-duration-input").value, 10) || 3));
     return {
       enabled,
       media_type: mediaType,
@@ -1735,7 +2822,7 @@
         body: JSON.stringify({ intro }),
       });
       await loadBrandDetails(state.activeBrandId);
-      showToast("Saved opening intro settings (max 5s)");
+      showToast("Saved opening intro settings (max 15s)");
     } catch (err) {
       showToast(err.message, true);
     } finally {
@@ -1843,24 +2930,75 @@
     return "live";
   }
 
-  function openCardEditor(card = null, defaultSurface = "live") {
-    const resolvedSurface = card ? resolvedCardSurface(card) : defaultSurface;
-    const resolvedType = card ? card.content_type : defaultContentTypeForSurface(resolvedSurface);
-    const resolvedShowOnHome = card ? isCardShownOnHome(card) : resolvedSurface === "home";
+  function openCardEditor(card = null, defaultSurface = "live", parentCard = null) {
+    const resolvedParent =
+      parentCard ||
+      (card && isSubCard(card) ? state.cards.find((c) => c.id === Number(card.parent_card_id)) || null : null);
+    const parentId = resolvedParent ? resolvedParent.id : card && isSubCard(card) ? Number(card.parent_card_id) : null;
+    const editingSub = parentId !== null;
+
+    const resolvedSurface = resolvedParent
+      ? resolvedCardSurface(resolvedParent)
+      : card
+      ? resolvedCardSurface(card)
+      : defaultSurface;
+    const resolvedType = card
+      ? card.content_type
+      : resolvedParent
+      ? resolvedParent.content_type
+      : defaultContentTypeForSurface(resolvedSurface);
+    const resolvedShowOnHome = editingSub ? false : card ? isCardShownOnHome(card) : resolvedSurface === "home";
 
     state.editingCardId = card ? card.id : null;
+    state.editingParentCardId = parentId;
+
     $("card-editor-title").textContent = card
-      ? `Edit Card: ${card.title}`
+      ? editingSub
+        ? `Edit Sub-Card: ${card.title}`
+        : `Edit Card: ${card.title}`
+      : editingSub
+      ? `Add Sub-Card to ${resolvedParent?.title || "Main Card"}`
       : `Add ${SURFACE_LABELS[resolvedSurface] || resolvedSurface} Card`;
     syncEditorPageBadge(resolvedSurface);
+
+    const parentBanner = $("card-parent-banner");
+    const parentLabel = $("card-parent-name-label");
+    if (editingSub) {
+      parentBanner.classList.remove("hidden");
+      parentLabel.textContent = resolvedParent ? resolvedParent.title : `#${parentId}`;
+    } else {
+      parentBanner.classList.add("hidden");
+      parentLabel.textContent = "";
+    }
+
+    const sizeHint = $("card-image-size-hint");
+    if (sizeHint) {
+      sizeHint.innerHTML = editingSub
+        ? "<strong>Best Sub-Card Size:</strong> 520 × 200 px (Wide 2.6:1 · PNG or WebP · Keep left side clear for title text)"
+        : "<strong>Best Card Size:</strong> 640 × 360 px (16:9 Landscape · PNG or WebP)";
+    }
+
     $("card-id-input").value = card ? String(card.id) : "";
+    $("card-parent-id-input").value = parentId ? String(parentId) : "";
     $("card-title-input").value = card ? card.title : "";
     $("card-surface-select").value = resolvedSurface;
+    $("card-surface-select").disabled = editingSub;
     $("card-type-select").value = resolvedType;
-    $("card-sort-input").value = card ? String(card.sort_order) : String(state.cards.length);
+    $("card-sort-input").value = card
+      ? String(card.sort_order)
+      : String(editingSub ? subCardsFor(parentId).length : state.cards.length);
     $("card-image-url-input").value = card ? card.image_url : "";
     $("card-enabled-toggle").checked = card ? Boolean(card.enabled) : true;
     $("card-show-on-home-toggle").checked = resolvedShowOnHome;
+    $("card-show-on-home-row").classList.toggle("hidden", editingSub);
+    const crossHostToggle = $("card-cross-host-toggle");
+    const crossHostKeyInput = $("card-cross-host-key-input");
+    const crossHostKeyRow = $("card-cross-host-key-row");
+    if (crossHostToggle) {
+      crossHostToggle.checked = Boolean(card?.cross_host_enabled);
+      if (crossHostKeyInput) crossHostKeyInput.value = card?.cross_host_key || "";
+      if (crossHostKeyRow) crossHostKeyRow.classList.toggle("hidden", !crossHostToggle.checked);
+    }
     state.selectedCategoryIds = card ? [...card.category_ids] : [];
     state.fetchedCategories = [];
 
@@ -1871,10 +3009,10 @@
     const conn = state.catalogConnection;
     const hint = $("card-editor-conn-hint");
     if (conn?.configured) {
-      hint.innerHTML = `Using saved brand Media Server: <strong>${escapeHtml(conn.username)}</strong> @ <code>${escapeHtml(conn.host)}</code> (with D1 cache fallback).`;
+      hint.innerHTML = `Connected to Media Server: <strong>${escapeHtml(conn.username)}</strong> @ <code>${escapeHtml(conn.host)}</code>.`;
     } else {
       hint.textContent =
-        "No saved brand Media Server yet — configure it once in 'Media Server' tab or expand Override below.";
+        "No Media Server connected yet — set it up once in the Media Server tab or use Advanced below.";
     }
     const openOrderBtn = $("editor-open-item-order-btn");
     if (card && (card.category_ids || []).length > 0) {
@@ -2002,13 +3140,13 @@
       state.fetchedCategories = res.categories || [];
       renderFetchedCategories();
       renderSelectedCategoryChips();
-      const sourceLabel = res.source === "cache" ? "synced D1 cache" : "Media Server";
-      showToast(`Loaded ${state.fetchedCategories.length} ${type.toUpperCase()} categories from ${sourceLabel}`);
+      const sourceLabel = res.source === "cache" ? "saved catalog" : "Media Server";
+      showToast(`Loaded ${state.fetchedCategories.length} categories from ${sourceLabel}`);
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Fetch Categories";
+      btn.textContent = "Load Categories";
     }
   }
 
@@ -2235,13 +3373,13 @@
         res.source === "live"
           ? "Live Server"
           : res.source === "mixed"
-          ? "Live + Cache"
-          : "Synced D1 Cache";
+          ? "Live + Saved"
+          : "Saved Catalog";
 
       const warnBox = $("item-order-warning");
       if (res.warning) {
         warnBox.className = "callout-box";
-        warnBox.textContent = `Showing synced D1 cache (${res.warning})`;
+        warnBox.textContent = `Showing saved catalog (${res.warning})`;
         warnBox.classList.remove("hidden");
       } else {
         warnBox.classList.add("hidden");
@@ -2550,7 +3688,7 @@
         }
       );
       $("item-order-import-json").value = "";
-      showToast("Imported & cached items into D1");
+      showToast("Imported items successfully");
       await loadItemOrderItems(false);
     } catch (err) {
       showToast(err.message, true);
@@ -2648,10 +3786,20 @@
   }
 
   async function saveCard() {
+    const rawParentId = $("card-parent-id-input").value.trim();
+    const parentCardId = rawParentId ? parseInt(rawParentId, 10) || null : null;
+    const editingSub = parentCardId !== null;
     const surfaceScope = $("card-surface-select").value;
     const enabled = $("card-enabled-toggle").checked;
-    const showOnHome = surfaceScope === "home" || $("card-show-on-home-toggle").checked;
+    const showOnHome = editingSub ? false : surfaceScope === "home" || $("card-show-on-home-toggle").checked;
+    const crossHostEnabled = $("card-cross-host-toggle")
+      ? $("card-cross-host-toggle").checked
+      : false;
+    const crossHostKey = $("card-cross-host-key-input")
+      ? $("card-cross-host-key-input").value.trim()
+      : "";
     const payload = {
+      parent_card_id: parentCardId,
       title: $("card-title-input").value.trim(),
       content_type: $("card-type-select").value,
       surface_scope: surfaceScope,
@@ -2659,14 +3807,21 @@
       sort_order: parseInt($("card-sort-input").value, 10) || 0,
       image_url: $("card-image-url-input").value.trim(),
       enabled,
+      cross_host_enabled: crossHostEnabled,
+      cross_host_key: crossHostKey,
       category_ids: state.selectedCategoryIds,
     };
     if (!payload.title) {
       showToast("Card title is required", true);
       return;
     }
-    if (enabled && payload.category_ids.length === 0) {
-      showToast("Active cards must have at least 1 category_id assigned (or uncheck Enabled to save as draft)", true);
+    const existingHasActiveSubs =
+      !editingSub && state.editingCardId && subCardsFor(state.editingCardId).some((sc) => sc.enabled);
+    if (enabled && payload.category_ids.length === 0 && !existingHasActiveSubs) {
+      showToast(
+        "Active cards must have at least 1 category_id assigned (or uncheck Enabled to save as draft)",
+        true
+      );
       return;
     }
 
@@ -2679,13 +3834,13 @@
           method: "PUT",
           body: JSON.stringify(payload),
         });
-        showToast("Brand card updated");
+        showToast(editingSub ? "Sub-card updated" : "Brand card updated");
       } else {
         await apiFetch(base, {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        showToast("Brand card created");
+        showToast(editingSub ? "Sub-card created" : "Brand card created");
       }
       closeCardEditor();
       await loadBrandDetails(state.activeBrandId);
@@ -2697,7 +3852,12 @@
   }
 
   async function deleteCard(card) {
-    if (!confirm(`Delete brand card "${card.title}"?`)) return;
+    const childCount = isSubCard(card) ? 0 : subCardsFor(card.id).length;
+    const prompt =
+      childCount > 0
+        ? `Delete main card "${card.title}" and its ${childCount} sub-card${childCount === 1 ? "" : "s"}?`
+        : `Delete ${isSubCard(card) ? "sub-card" : "brand card"} "${card.title}"?`;
+    if (!confirm(prompt)) return;
     try {
       await apiFetch(
         `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/cards/${card.id}`,
@@ -2762,9 +3922,28 @@
 
     $("logout-btn").addEventListener("click", () => signOut());
 
-    // Brand switcher
+    // Brand switchers (desktop & mobile)
     $("brand-selector").addEventListener("change", (e) => {
       loadBrandDetails(e.target.value).catch((err) => showToast(err.message, true));
+    });
+    if ($("mobile-brand-selector")) {
+      $("mobile-brand-selector").addEventListener("change", (e) => {
+        loadBrandDetails(e.target.value).catch((err) => showToast(err.message, true));
+      });
+    }
+
+    // Mobile drawer controls
+    if ($("mobile-menu-btn")) {
+      $("mobile-menu-btn").addEventListener("click", () => setMobileDrawerOpen(true));
+    }
+    if ($("sidebar-close-btn")) {
+      $("sidebar-close-btn").addEventListener("click", () => setMobileDrawerOpen(false));
+    }
+    if ($("sidebar-backdrop")) {
+      $("sidebar-backdrop").addEventListener("click", () => setMobileDrawerOpen(false));
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") setMobileDrawerOpen(false);
     });
 
     // Sidebar page navigation
@@ -2772,31 +3951,38 @@
       btn.addEventListener("click", () => switchPage(btn.dataset.page));
     });
 
-    // Per-surface Add Card buttons
-    document.querySelectorAll("[data-add-card-surface]").forEach((btn) => {
-      btn.addEventListener("click", () => openCardEditor(null, btn.dataset.addCardSurface));
+    // Unified Brand Cards surface tabs
+    document.querySelectorAll("[data-cards-surface]").forEach((btn) => {
+      btn.addEventListener("click", () => setCardsSurfaceTab(btn.dataset.cardsSurface));
     });
 
-    // Per-surface search & status filters
-    for (const groupKey of ["home", "live", "vod", "series"]) {
-      const searchInput = $(`search-cards-${groupKey}`);
-      if (searchInput) {
-        searchInput.addEventListener("input", () => {
-          state.filters[groupKey].query = searchInput.value;
-          renderCardsGridForType(groupKey);
+    // Unified Add Brand Card button (pre-selects the currently viewed surface tab)
+    if ($("add-brand-card-btn")) {
+      $("add-brand-card-btn").addEventListener("click", () => {
+        const tab = state.cardsSurfaceTab || "all";
+        const defaultSurface = tab === "vod" ? "movies" : tab === "all" ? "live" : tab;
+        openCardEditor(null, defaultSurface);
+      });
+    }
+
+    // Unified Brand Cards search & visibility filter
+    const unifiedSearch = $("search-cards-unified");
+    if (unifiedSearch) {
+      unifiedSearch.addEventListener("input", () => {
+        state.filters.unified.query = unifiedSearch.value;
+        renderCardsGridForType(state.cardsSurfaceTab || "all");
+      });
+    }
+    const unifiedPills = document.querySelector('[data-filter-group="unified"]');
+    if (unifiedPills) {
+      unifiedPills.querySelectorAll(".filter-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+          unifiedPills.querySelectorAll(".filter-pill").forEach((p) => p.classList.remove("active"));
+          pill.classList.add("active");
+          state.filters.unified.status = pill.dataset.filterValue;
+          renderCardsGridForType(state.cardsSurfaceTab || "all");
         });
-      }
-      const pillGroup = document.querySelector(`[data-filter-group="${groupKey}"]`);
-      if (pillGroup) {
-        pillGroup.querySelectorAll(".filter-pill").forEach((pill) => {
-          pill.addEventListener("click", () => {
-            pillGroup.querySelectorAll(".filter-pill").forEach((p) => p.classList.remove("active"));
-            pill.classList.add("active");
-            state.filters[groupKey].status = pill.dataset.filterValue;
-            renderCardsGridForType(groupKey);
-          });
-        });
-      }
+      });
     }
 
     // Add brand modal helpers
@@ -2859,9 +4045,9 @@
         if (extracted?.palette) {
           applyNewBrandColors(extracted.palette);
           $("new-brand-preset-select").value = "custom";
-          showToast("Logo uploaded & theme colors matched automatically!");
+          showToast("Logo uploaded & matching theme colors applied");
         } else {
-          showToast("Logo uploaded to R2");
+          showToast("Logo uploaded");
         }
       } catch (err) {
         showToast(err.message, true);
@@ -2948,10 +4134,10 @@
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        showToast("Uploading APK to R2...");
+        showToast("Uploading APK...");
         const url = await uploadToR2(file, "apks");
         $("apk-url-input").value = url;
-        showToast("APK uploaded to R2");
+        showToast("APK uploaded");
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -3044,25 +4230,25 @@
         const isVideo = file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name);
         if (isVideo) {
           const duration = await probeVideoDurationSec(file);
-          if (duration !== null && duration > 5.2) {
+          if (duration !== null && duration > 15.2) {
             showToast(
-              `Intro video is ${duration.toFixed(1)}s — maximum allowed duration is 5 seconds. Please trim it to 5s or less.`,
+              `Intro video is ${duration.toFixed(1)}s — maximum allowed duration is 15 seconds. Please trim it to 15s or less.`,
               true
             );
             return;
           }
           if (duration !== null) {
-            const clamped = Math.max(1, Math.min(5, Math.ceil(duration)));
+            const clamped = Math.max(1, Math.min(15, Math.ceil(duration)));
             $("intro-duration-input").value = String(clamped);
           }
         }
-        showToast(isVideo ? "Uploading intro video to R2..." : "Uploading intro image to R2...");
+        showToast(isVideo ? "Uploading intro video..." : "Uploading intro image...");
         const url = await uploadToR2(file, "intros");
         $("intro-media-url-input").value = url;
         $("intro-media-type-select").value = isVideo ? "video" : "image";
         $("intro-enabled-toggle").checked = true;
         updateIntroPreview();
-        showToast(isVideo ? "Intro video uploaded to R2 (click Save to publish)" : "Intro image uploaded to R2 (click Save to publish)");
+        showToast(isVideo ? "Intro video uploaded (click Save to publish)" : "Intro image uploaded (click Save to publish)");
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -3074,7 +4260,7 @@
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        showToast("Uploading logo to R2...");
+        showToast("Uploading logo...");
         const [url, extracted] = await Promise.all([
           uploadToR2(file, "logos"),
           extractPaletteFromLogoSource(file).catch(() => null),
@@ -3083,9 +4269,9 @@
         updateLogoPreview();
         if (extracted?.swatches?.length) {
           renderExtractedLogoSwatches(extracted.swatches);
-          $("logo-extract-status").textContent = "Logo colors detected — click Auto-Match or pick a swatch below";
+          $("logo-extract-status").textContent = "Logo colors detected — click Match Colors or pick a swatch below";
         }
-        showToast("Logo uploaded to R2");
+        showToast("Logo uploaded");
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -3104,12 +4290,12 @@
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        showToast("Uploading Hero Banner image to R2...");
+        showToast("Uploading Hero Banner image...");
         const url = await uploadToR2(file, "heroes");
         $("hero-banner-image-url-input").value = url;
         $("hero-banner-enabled-toggle").checked = true;
         updateHeroBannerPreview();
-        showToast("Hero Banner image uploaded! Click Save Hero Banner to publish.");
+        showToast("Hero Banner uploaded (click Save Hero Banner to publish)");
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -3127,6 +4313,132 @@
     });
     $("save-hero-banner-btn").addEventListener("click", saveHeroBanner);
 
+      // Featured Match / Event Strip listeners
+    [
+      "featured-event-enabled-toggle",
+      "featured-event-badge-input",
+      "featured-event-title-input",
+      "featured-event-subtitle-input",
+      "featured-event-channel-id-input",
+      "featured-event-channel-name-input",
+      "featured-event-image-url-input",
+      "featured-event-cta-input",
+    ].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.addEventListener("input", () => {
+          updateEventSelectedChannelPill();
+          updateFeaturedEventPreview();
+        });
+        el.addEventListener("change", () => {
+          updateEventSelectedChannelPill();
+          updateFeaturedEventPreview();
+        });
+      }
+    });
+    $("event-fetch-channels-btn")?.addEventListener("click", () => {
+      loadEventPickerChannels({ forceRefresh: false });
+    });
+    $("event-refresh-channels-btn")?.addEventListener("click", () => {
+      loadEventPickerChannels({ forceRefresh: true });
+    });
+    $("event-channel-category-select")?.addEventListener("change", (e) => {
+      loadEventPickerChannels({ categoryId: e.target.value, forceRefresh: false });
+    });
+    $("event-channel-search-input")?.addEventListener("input", () => {
+      renderEventChannelPickerResults();
+    });
+    $("featured-event-image-file")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const res = await uploadAsset(file, "heroes");
+        $("featured-event-image-url-input").value = res.url;
+        updateFeaturedEventPreview();
+        showToast("Event artwork uploaded!");
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        e.target.value = "";
+      }
+    });
+    $("clear-featured-event-btn")?.addEventListener("click", () => {
+      $("featured-event-enabled-toggle").checked = false;
+      $("featured-event-badge-input").value = "";
+      $("featured-event-title-input").value = "";
+      $("featured-event-subtitle-input").value = "";
+      $("featured-event-channel-id-input").value = "";
+      $("featured-event-channel-name-input").value = "";
+      $("featured-event-image-url-input").value = "";
+      $("featured-event-cta-input").value = "";
+      updateEventSelectedChannelPill();
+      updateFeaturedEventPreview();
+      renderEventChannelPickerResults();
+      showToast("Cleared Event Strip fields (click Save Event Strip to apply)");
+    });
+    $("save-featured-event-btn")?.addEventListener("click", saveFeaturedEventStrip);
+
+    // Kids Profile Catalog listeners
+    $("kids-enabled-toggle")?.addEventListener("change", (e) => {
+      state.kidsProfile.enabled = e.target.checked;
+      updateKidsStats();
+    });
+    $("kids-home-live-search")?.addEventListener("input", renderKidsHomeLivePackagePicker);
+    $("kids-home-live-package-select")?.addEventListener("change", (e) => {
+      state.kidsProfile.home_live_category_id = String(e.target.value || "").trim();
+      renderKidsHomeLivePackagePicker();
+    });
+    $("kids-home-live-manual-input")?.addEventListener("input", (e) => {
+      state.kidsProfile.home_live_category_id = String(e.target.value || "").trim();
+      renderKidsHomeLivePackagePicker();
+    });
+    $("kids-load-catalog-btn")?.addEventListener("click", loadKidsCategoriesFromServer);
+    $("save-kids-profile-btn")?.addEventListener("click", saveKidsProfileConfig);
+    $("kids-live-search")?.addEventListener("input", () =>
+      renderKidsCategoryChecklist("live", "kids-live-list", "kids-live-search", "kids-live-manual-input", "kids-live-selected-pill")
+    );
+    $("kids-vod-search")?.addEventListener("input", () =>
+      renderKidsCategoryChecklist("vod", "kids-vod-list", "kids-vod-search", "kids-vod-manual-input", "kids-vod-selected-pill")
+    );
+    $("kids-series-search")?.addEventListener("input", () =>
+      renderKidsCategoryChecklist("series", "kids-series-list", "kids-series-search", "kids-series-manual-input", "kids-series-selected-pill")
+    );
+    $("kids-live-manual-input")?.addEventListener("input", (e) => {
+      state.kidsProfile.live_category_ids = parseManualIdsCsv(e.target.value);
+      if ($("kids-live-selected-pill")) $("kids-live-selected-pill").textContent = `${state.kidsProfile.live_category_ids.length} selected`;
+      updateKidsStats();
+    });
+    $("kids-vod-manual-input")?.addEventListener("input", (e) => {
+      state.kidsProfile.vod_category_ids = parseManualIdsCsv(e.target.value);
+      if ($("kids-vod-selected-pill")) $("kids-vod-selected-pill").textContent = `${state.kidsProfile.vod_category_ids.length} selected`;
+      updateKidsStats();
+    });
+    $("kids-series-manual-input")?.addEventListener("input", (e) => {
+      state.kidsProfile.series_category_ids = parseManualIdsCsv(e.target.value);
+      if ($("kids-series-selected-pill")) $("kids-series-selected-pill").textContent = `${state.kidsProfile.series_category_ids.length} selected`;
+      updateKidsStats();
+    });
+
+    // Profile Avatars listeners
+    $("avatar-add-btn")?.addEventListener("click", addProfileAvatar);
+    $("avatar-replace-file-input")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      const targetId = state.replacingAvatarId;
+      e.target.value = "";
+      state.replacingAvatarId = null;
+      if (!file || !targetId) return;
+      await replaceProfileAvatarImage(targetId, file);
+    });
+
+    // Config Backups & Clone Brand listeners
+    $("create-backup-btn")?.addEventListener("click", createManualBackup);
+    $("clone-brand-btn")?.addEventListener("click", openCloneBrandModal);
+    $("close-clone-brand-modal")?.addEventListener("click", closeCloneBrandModal);
+    $("clone-brand-modal")?.addEventListener("click", (e) => {
+      if (e.target === $("clone-brand-modal")) closeCloneBrandModal();
+    });
+    $("clone-brand-form")?.addEventListener("submit", submitCloneBrand);
+
     $("reset-row-order-btn").addEventListener("click", () => {
       state.homeRowOrder = [...DEFAULT_HOME_ROW_ORDER];
       renderHomeRowOrderList();
@@ -3138,6 +4450,10 @@
     // Card Editor Modal
     $("close-card-editor-btn").addEventListener("click", closeCardEditor);
     $("cancel-card-btn").addEventListener("click", closeCardEditor);
+    $("card-cross-host-toggle")?.addEventListener("change", (e) => {
+      const keyRow = $("card-cross-host-key-row");
+      if (keyRow) keyRow.classList.toggle("hidden", !e.target.checked);
+    });
     $("card-editor-modal").addEventListener("click", (e) => {
       if (e.target === $("card-editor-modal")) closeCardEditor();
     });
@@ -3169,11 +4485,11 @@
       previewImg.src = state.cardLocalPreviewUrl;
       previewImg.classList.remove("hidden");
       try {
-        showToast("Compressing & uploading image to R2...");
+        showToast("Uploading card image...");
         const url = await uploadToR2(file, "cards");
         $("card-image-url-input").value = url;
         updateCardImagePreview();
-        showToast("Brand card image uploaded to R2");
+        showToast("Card image uploaded");
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -3658,6 +4974,271 @@
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
+    }
+  }
+
+  // ---------- Profile Avatars Manager ----------
+  async function compressAvatarImageFile(file) {
+    if (!file || !file.type || !file.type.startsWith("image/") || file.type === "image/svg+xml" || file.type === "image/gif") {
+      return file;
+    }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const size = 384;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      const minSide = Math.min(bitmap.width, bitmap.height);
+      const sx = Math.floor((bitmap.width - minSide) / 2);
+      const sy = Math.floor((bitmap.height - minSide) / 2);
+      ctx.drawImage(bitmap, sx, sy, minSide, minSide, 0, 0, size, size);
+      if (typeof bitmap.close === "function") bitmap.close();
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.86));
+      if (!blob || blob.size === 0) return file;
+      const baseName = String(file.name || "avatar").replace(/\.[^.]+$/, "");
+      return new File([blob], `${baseName}.webp`, { type: "image/webp" });
+    } catch {
+      return file;
+    }
+  }
+
+  function renderProfileAvatars() {
+    const avatars = Array.isArray(state.profileAvatars) ? state.profileAvatars : [];
+    if ($("nav-count-avatars")) $("nav-count-avatars").textContent = String(avatars.length);
+    if ($("stat-avatars-total")) $("stat-avatars-total").textContent = String(avatars.length);
+
+    const mainDef = avatars.find((a) => a.is_default_main);
+    const kidsDef = avatars.find((a) => a.is_default_kids);
+    if ($("stat-avatars-main-default")) {
+      $("stat-avatars-main-default").textContent = mainDef ? mainDef.label || mainDef.avatar_key : "Not set";
+    }
+    if ($("stat-avatars-kids-default")) {
+      $("stat-avatars-kids-default").textContent = kidsDef ? kidsDef.label || kidsDef.avatar_key : "Not set";
+    }
+
+    const grid = $("avatars-grid");
+    const emptyEl = $("avatars-empty");
+    if (!grid) return;
+    grid.innerHTML = "";
+
+    if (avatars.length === 0) {
+      emptyEl?.classList.remove("hidden");
+      return;
+    }
+    emptyEl?.classList.add("hidden");
+
+    for (const av of avatars) {
+      const card = document.createElement("div");
+      card.className = "avatar-tile-card";
+      if (av.is_default_main) card.classList.add("is-default-main");
+      if (av.is_default_kids) card.classList.add("is-default-kids");
+
+      const thumbWrap = document.createElement("div");
+      thumbWrap.className = "avatar-thumb-wrap";
+      const img = document.createElement("img");
+      img.className = "avatar-thumb-img";
+      img.src = av.image_url;
+      img.alt = av.label || av.avatar_key;
+      img.loading = "lazy";
+      thumbWrap.appendChild(img);
+
+      const badges = document.createElement("div");
+      badges.className = "avatar-badges-overlay";
+      if (av.is_default_main) {
+        const b = document.createElement("span");
+        b.className = "avatar-badge avatar-badge-main";
+        b.textContent = "Default Main";
+        badges.appendChild(b);
+      }
+      if (av.is_default_kids) {
+        const b = document.createElement("span");
+        b.className = "avatar-badge avatar-badge-kids-default";
+        b.textContent = "Default Kids";
+        badges.appendChild(b);
+      } else if (av.is_kids) {
+        const b = document.createElement("span");
+        b.className = "avatar-badge avatar-badge-kids";
+        b.textContent = "Kids";
+        badges.appendChild(b);
+      }
+      thumbWrap.appendChild(badges);
+      card.appendChild(thumbWrap);
+
+      const meta = document.createElement("div");
+      meta.className = "avatar-meta";
+      const title = document.createElement("div");
+      title.className = "avatar-title";
+      title.textContent = av.label || av.avatar_key;
+      const keyCode = document.createElement("div");
+      keyCode.className = "avatar-key-code";
+      keyCode.textContent = av.avatar_key;
+      meta.appendChild(title);
+      meta.appendChild(keyCode);
+      card.appendChild(meta);
+
+      const actions = document.createElement("div");
+      actions.className = "avatar-actions-stack";
+
+      const replaceBtn = document.createElement("button");
+      replaceBtn.type = "button";
+      replaceBtn.className = "btn btn-primary small-btn";
+      replaceBtn.textContent = "↻ Replace Image";
+      replaceBtn.addEventListener("click", () => {
+        state.replacingAvatarId = av.id;
+        $("avatar-replace-file-input")?.click();
+      });
+      actions.appendChild(replaceBtn);
+
+      const defaultsRow = document.createElement("div");
+      defaultsRow.className = "avatar-actions-row";
+
+      if (!av.is_default_main) {
+        const setMainBtn = document.createElement("button");
+        setMainBtn.type = "button";
+        setMainBtn.className = "btn btn-secondary small-btn";
+        setMainBtn.textContent = "Set Main Default";
+        setMainBtn.addEventListener("click", () =>
+          updateProfileAvatarFlags(av, { is_default_main: true, is_kids: false })
+        );
+        defaultsRow.appendChild(setMainBtn);
+      }
+
+      if (!av.is_default_kids) {
+        const setKidsBtn = document.createElement("button");
+        setKidsBtn.type = "button";
+        setKidsBtn.className = "btn btn-secondary small-btn";
+        setKidsBtn.textContent = "Set Kids Default";
+        setKidsBtn.addEventListener("click", () =>
+          updateProfileAvatarFlags(av, { is_default_kids: true, is_kids: true })
+        );
+        defaultsRow.appendChild(setKidsBtn);
+      }
+      if (defaultsRow.childElementCount > 0) {
+        actions.appendChild(defaultsRow);
+      }
+
+      const manageRow = document.createElement("div");
+      manageRow.className = "avatar-actions-row";
+
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "btn btn-ghost small-btn";
+      renameBtn.textContent = "Rename";
+      renameBtn.addEventListener("click", () => {
+        const nextLabel = window.prompt("Avatar name:", av.label || av.avatar_key);
+        if (nextLabel && nextLabel.trim() && nextLabel.trim() !== av.label) {
+          updateProfileAvatarFlags(av, { label: nextLabel.trim() });
+        }
+      });
+      manageRow.appendChild(renameBtn);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost small-btn text-danger";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => deleteProfileAvatar(av));
+      manageRow.appendChild(delBtn);
+
+      actions.appendChild(manageRow);
+      card.appendChild(actions);
+      grid.appendChild(card);
+    }
+  }
+
+  async function addProfileAvatar() {
+    const fileInput = $("avatar-new-file-input");
+    const labelInput = $("avatar-new-label-input");
+    const kidsToggle = $("avatar-new-kids-toggle");
+    const statusEl = $("avatar-add-status");
+    const btn = $("avatar-add-btn");
+    const file = fileInput?.files?.[0];
+    if (!file) {
+      showToast("Choose an avatar image file first", true);
+      return;
+    }
+
+    const label = (labelInput?.value || "").trim() || file.name.replace(/\.[^.]+$/, "");
+    const isKids = Boolean(kidsToggle?.checked);
+    btn.disabled = true;
+    if (statusEl) statusEl.textContent = "Compressing & uploading to Cloudflare R2…";
+    try {
+      const compressed = await compressAvatarImageFile(file);
+      const uploaded = await uploadAsset(compressed, "avatars");
+      await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/avatars`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            label,
+            image_url: uploaded.url,
+            is_kids: isKids,
+          }),
+        }
+      );
+      if (labelInput) labelInput.value = "";
+      if (fileInput) fileInput.value = "";
+      if (kidsToggle) kidsToggle.checked = false;
+      if (statusEl) {
+        statusEl.textContent = `Uploaded "${label}" (${Math.round((uploaded.size || 0) / 1024)} KB)`;
+      }
+      await loadBrandDetails(state.activeBrandId);
+      showToast(`Added profile avatar "${label}"`);
+    } catch (err) {
+      if (statusEl) statusEl.textContent = "";
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function replaceProfileAvatarImage(avatarId, file) {
+    try {
+      showToast("Compressing & uploading replacement avatar…");
+      const compressed = await compressAvatarImageFile(file);
+      const uploaded = await uploadAsset(compressed, "avatars");
+      await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/avatars/${encodeURIComponent(avatarId)}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ image_url: uploaded.url }),
+        }
+      );
+      await loadBrandDetails(state.activeBrandId);
+      showToast(`Avatar image replaced (${Math.round((uploaded.size || 0) / 1024)} KB)`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function updateProfileAvatarFlags(avatar, patch) {
+    try {
+      await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/avatars/${encodeURIComponent(avatar.id)}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(patch),
+        }
+      );
+      await loadBrandDetails(state.activeBrandId);
+      showToast(`Updated "${avatar.label || avatar.avatar_key}"`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function deleteProfileAvatar(avatar) {
+    if (!window.confirm(`Delete profile avatar "${avatar.label || avatar.avatar_key}"?`)) return;
+    try {
+      await apiFetch(
+        `/api/v1/admin/brands/${encodeURIComponent(state.activeBrandId)}/avatars/${encodeURIComponent(avatar.id)}`,
+        { method: "DELETE" }
+      );
+      await loadBrandDetails(state.activeBrandId);
+      showToast(`Deleted "${avatar.label || avatar.avatar_key}"`);
+    } catch (err) {
+      showToast(err.message, true);
     }
   }
 

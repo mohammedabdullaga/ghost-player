@@ -368,25 +368,38 @@ class CloudflareBrandConfigTest {
     }
 
     @Test
-    fun `resolveBrandStyle returns 3 distinct style geometries with MeeM Classic as main default`() {
-        val classic = com.eliteprime.app.ui.theme.resolveBrandStyle(BrandThemeConfig.PRESET_MEEM_CLASSIC)
-        val midnight = com.eliteprime.app.ui.theme.resolveBrandStyle(BrandThemeConfig.PRESET_MIDNIGHT_NAVY)
-        val velvet = com.eliteprime.app.ui.theme.resolveBrandStyle(BrandThemeConfig.PRESET_VELVET_ROSE)
-        val fallback = com.eliteprime.app.ui.theme.resolveBrandStyle("unknown_preset")
+    fun `resolveBrandStyle and resolveBrandShapes share unified geometry across all current and future themes`() {
+        val ui = BrandUiConfig(buttonShape = BrandButtonShape.PILL.wireValue, cardRadiusDp = 16)
+        val classic = com.eliteprime.app.ui.theme.resolveBrandStyle(BrandThemeConfig.PRESET_MEEM_CLASSIC, ui = ui)
+        val midnight = com.eliteprime.app.ui.theme.resolveBrandStyle(BrandThemeConfig.PRESET_MIDNIGHT_NAVY, ui = ui)
+        val velvet = com.eliteprime.app.ui.theme.resolveBrandStyle(BrandThemeConfig.PRESET_VELVET_ROSE, ui = ui)
+        val custom = com.eliteprime.app.ui.theme.resolveBrandStyle(BrandThemeConfig.PRESET_CUSTOM, ui = ui)
+        val futureTheme = com.eliteprime.app.ui.theme.resolveBrandStyle("future_emerald_theme", ui = ui)
 
-        assertEquals(classic, fallback)
-        assertEquals(com.eliteprime.app.ui.theme.SectionAccentStyle.NONE, classic.sectionAccentStyle)
-        assertEquals(com.eliteprime.app.ui.theme.SectionAccentStyle.VERTICAL_BAR, midnight.sectionAccentStyle)
-        assertEquals(com.eliteprime.app.ui.theme.SectionAccentStyle.CHAMPAGNE_DOT, velvet.sectionAccentStyle)
+        assertEquals(classic, futureTheme)
 
-        // Distinct corner geometry: Sharp Midnight < Balanced Classic < Plush Velvet
-        assertTrue(midnight.cardCornerDp < classic.cardCornerDp)
-        assertTrue(classic.cardCornerDp < velvet.cardCornerDp)
-        assertTrue(midnight.heroCornerDp < classic.heroCornerDp)
-        assertTrue(classic.heroCornerDp < velvet.heroCornerDp)
-        assertFalse(classic.isFullPillButtons)
-        assertFalse(midnight.isFullPillButtons)
-        assertTrue(velvet.isFullPillButtons)
+        // All themes share identical hero, card, poster, button, chip, and border geometry
+        listOf(classic, midnight, velvet, custom, futureTheme).forEach { style ->
+            assertEquals(classic.heroCornerDp, style.heroCornerDp)
+            assertEquals(classic.posterCornerDp, style.posterCornerDp)
+            assertEquals(classic.cardCornerDp, style.cardCornerDp)
+            assertEquals(classic.buttonCornerDp, style.buttonCornerDp)
+            assertEquals(classic.chipCornerDp, style.chipCornerDp)
+            assertEquals(classic.borderWidthDp, style.borderWidthDp)
+            assertEquals(classic.focusedBorderWidthDp, style.focusedBorderWidthDp)
+            assertEquals(classic.sectionAccentStyle, style.sectionAccentStyle)
+            assertTrue(style.isFullPillButtons)
+        }
+
+        // resolveBrandShapes respects BrandUiConfig identically across all presets (no preset overrides)
+        val classicShapes = com.eliteprime.app.ui.theme.resolveBrandShapes(ui, BrandThemeConfig.PRESET_MEEM_CLASSIC)
+        val midnightShapes = com.eliteprime.app.ui.theme.resolveBrandShapes(ui, BrandThemeConfig.PRESET_MIDNIGHT_NAVY)
+        val velvetShapes = com.eliteprime.app.ui.theme.resolveBrandShapes(ui, BrandThemeConfig.PRESET_VELVET_ROSE)
+        val customShapes = com.eliteprime.app.ui.theme.resolveBrandShapes(ui, BrandThemeConfig.PRESET_CUSTOM)
+        assertEquals(classicShapes, midnightShapes)
+        assertEquals(classicShapes, velvetShapes)
+        assertEquals(classicShapes, customShapes)
+        assertEquals(BrandButtonShape.PILL, midnightShapes.buttonStyle)
     }
 
     @Test
@@ -424,16 +437,16 @@ class CloudflareBrandConfigTest {
     }
 
     @Test
-    fun `BrandIntroConfig strictly caps duration at 5 seconds and requires safe HTTPS media`() {
+    fun `BrandIntroConfig strictly caps duration at 15 seconds and requires safe HTTPS media`() {
         val overLimitVideo = com.eliteprime.app.domain.model.BrandIntroConfig(
             enabled = true,
             mediaType = "VIDEO",
             mediaUrl = "https://meem-control-panel.hamodchk.workers.dev/assets/intros/opener.mp4",
-            durationSec = 14
+            durationSec = 25
         )
         assertTrue(overLimitVideo.isPlayable())
-        assertEquals(5, overLimitVideo.resolvedDurationSec())
-        assertEquals(5_000L, overLimitVideo.resolvedDurationMs())
+        assertEquals(15, overLimitVideo.resolvedDurationSec())
+        assertEquals(15_000L, overLimitVideo.resolvedDurationMs())
         assertEquals("video", overLimitVideo.resolvedMediaType())
 
         val underLimitImage = com.eliteprime.app.domain.model.BrandIntroConfig(
@@ -455,7 +468,7 @@ class CloudflareBrandConfigTest {
     }
 
     @Test
-    fun `parseBrandConfigJson parses custom buyer theme and 5-second intro payload`() {
+    fun `parseBrandConfigJson parses custom buyer theme and 15-second intro payload`() {
         val json = """
             {
               "brand_id": "royal_tv",
@@ -472,7 +485,7 @@ class CloudflareBrandConfigTest {
                 "enabled": true,
                 "media_type": "video",
                 "media_url": "https://meem-control-panel.hamodchk.workers.dev/assets/intros/royal.mp4",
-                "duration_sec": 9
+                "duration_sec": 12
               },
               "ui": {
                 "allow_user_theme_switch": false,
@@ -489,8 +502,8 @@ class CloudflareBrandConfigTest {
         assertEquals("Royal Emerald & Gold", parsed.theme.customThemeName)
         assertTrue(parsed.theme.isCustomThemeConfigured())
         assertTrue(parsed.intro.isPlayable())
-        assertEquals(5, parsed.intro.durationSec)
-        assertEquals(5_000L, parsed.intro.resolvedDurationMs())
+        assertEquals(12, parsed.intro.durationSec)
+        assertEquals(12_000L, parsed.intro.resolvedDurationMs())
 
         val palette = resolveBrandPaletteSpec(
             brandConfig = parsed,
@@ -940,6 +953,77 @@ class CloudflareBrandConfigTest {
             invalidParsed.resolvedLiveStreamFormat()
         )
     }
+
+    @Test
+    fun `cloudflare config parses profile_avatars and resolves main and kids defaults cleanly`() {
+        val raw = """
+            {
+              "brand_id": "meem_tv",
+              "app_name": "MeeM TV",
+              "profile_avatars": [
+                {
+                  "id": 1,
+                  "brand_id": "meem_tv",
+                  "avatar_key": "man_main",
+                  "label": "Classic Man",
+                  "image_url": "https://meem-control-panel.hamodchk.workers.dev/assets/shared/avatars/man_main.webp",
+                  "is_kids": false,
+                  "is_default_main": true,
+                  "is_default_kids": false,
+                  "sort_order": 0,
+                  "enabled": true
+                },
+                {
+                  "id": 2,
+                  "brand_id": "meem_tv",
+                  "avatar_key": "kid_main",
+                  "label": "Kids Boy",
+                  "image_url": "https://meem-control-panel.hamodchk.workers.dev/assets/shared/avatars/kid_main.webp",
+                  "is_kids": true,
+                  "is_default_main": false,
+                  "is_default_kids": true,
+                  "sort_order": 1,
+                  "enabled": true
+                },
+                {
+                  "id": 3,
+                  "brand_id": "meem_tv",
+                  "avatar_key": "girl_1",
+                  "label": "Hijab Girl",
+                  "image_url": "https://meem-control-panel.hamodchk.workers.dev/assets/shared/avatars/girl_1.webp",
+                  "is_kids": false,
+                  "is_default_main": false,
+                  "is_default_kids": false,
+                  "sort_order": 2,
+                  "enabled": true
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = CloudflareConfigRepository.parseBrandConfigJson(raw, "meem_tv")
+        assertNotNull(parsed)
+        assertEquals(3, parsed!!.enabledProfileAvatars().size)
+        assertEquals("man_main", parsed.defaultMainAvatar()?.normalizedKey())
+        assertEquals("kid_main", parsed.defaultKidsAvatar()?.normalizedKey())
+
+        // Exact match
+        assertEquals("girl_1", parsed.resolveProfileAvatar("girl_1", isKids = false)?.normalizedKey())
+        // Legacy keys seamlessly resolve to Cloudflare defaults
+        assertEquals("man_main", parsed.resolveProfileAvatar("cinema", isKids = false)?.normalizedKey())
+        assertEquals("man_main", parsed.resolveProfileAvatar("sports", isKids = false)?.normalizedKey())
+        assertEquals("kid_main", parsed.resolveProfileAvatar("kids", isKids = true)?.normalizedKey())
+
+        // UserProfile.sanitized preserves dynamic Cloudflare keys
+        val customProfile = com.eliteprime.app.domain.model.UserProfile(
+            id = "p1",
+            name = "Sara",
+            avatarKey = "girl_1",
+            isKids = false
+        ).sanitized()
+        assertEquals("girl_1", customProfile.avatarKey)
+    }
 }
+
 
 

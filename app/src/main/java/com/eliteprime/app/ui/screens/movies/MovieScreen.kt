@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.ui.components.MeemFastImage
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.Movie
 import com.eliteprime.app.ui.screens.home.MobileSeeMorePosterCard
@@ -209,6 +209,7 @@ private fun MobileMovieScreenContent(
     val movieCategories by viewModel.movieCategories.collectAsState()
     val continueWatching by viewModel.continueWatchingMovies.collectAsState()
     val vodBrandCounts by viewModel.vodBrandCounts.collectAsState()
+    val heroLogoUrls by viewModel.heroLogoUrls.collectAsState()
 
     // --- MOBILE HERO POOL (Prioritizes Arabic & English categories over Kurdish/other languages) ---
     val categoryNameById = remember(movieCategories, categoryRows) {
@@ -322,6 +323,13 @@ private fun MobileMovieScreenContent(
                         items = eligibleBannerItems,
                         key = { "movie_hero_${it.movie.id}" }
                     ) { hero ->
+                        LaunchedEffect(hero.movie.id) {
+                            viewModel.resolveHeroLogo(
+                                movieId = hero.movie.id,
+                                rawTitle = hero.rawTitle,
+                                knownTmdbId = hero.movie.tmdbId.takeIf { it > 0L }?.toInt()
+                            )
+                        }
                         MeemPortraitEditorialHeroStage(
                             title = hero.cleanTitle,
                             overview = hero.overview,
@@ -330,7 +338,8 @@ private fun MobileMovieScreenContent(
                             rating = hero.voteAverage,
                             qualityTag = hero.qualityTag,
                             year = hero.year,
-                            eyebrow = stringResource(R.string.nav_movies)
+                            eyebrow = stringResource(R.string.nav_movies),
+                            tmdbLogoUrl = heroLogoUrls[hero.movie.id]
                         ) {
                             MobilePrimaryButton(
                                 text = stringResource(R.string.action_play_now),
@@ -348,32 +357,37 @@ private fun MobileMovieScreenContent(
                     }
                 } else if (currentHero != null) {
                     val hero = currentHero
-                    MeemEditorialHeroStage(
-                            title = hero.cleanTitle,
-                            overview = hero.overview,
-                            posterUrl = hero.posterUrl,
-                            backdropUrl = hero.backdropUrl,
-                            rating = hero.voteAverage,
-                            qualityTag = hero.qualityTag,
-                            year = hero.year,
-                            genre = hero.genre,
-                            eyebrow = stringResource(R.string.nav_movies),
-                            currentIndex = safeHeroIndex,
-                            totalCount = eligibleBannerItems.size,
-                            isCompact = true,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        ) {
-                            MobilePrimaryButton(
-                                text = stringResource(R.string.action_play_now),
-                                icon = Icons.Default.PlayArrow,
-                                onClick = { onPlayMovie(hero.movie) }
-                            )
-                            MobileSecondaryButton(
-                                text = stringResource(R.string.action_details),
-                                icon = Icons.Default.Info,
-                                onClick = { onMovieClick(hero.movie) }
-                            )
-                        }
+                    LaunchedEffect(hero.movie.id) {
+                        viewModel.resolveHeroLogo(
+                            movieId = hero.movie.id,
+                            rawTitle = hero.rawTitle,
+                            knownTmdbId = hero.movie.tmdbId.takeIf { it > 0L }?.toInt()
+                        )
+                    }
+                    var localFav by remember(hero.movie.id) { mutableStateOf(hero.movie.isFavorite) }
+                    com.eliteprime.app.ui.components.MeemDynamicHeroSection(
+                        title = hero.cleanTitle,
+                        backdropUrl = hero.backdropUrl ?: hero.posterUrl,
+                        statusBadge = stringResource(R.string.nav_movies),
+                        subtitle = hero.overview,
+                        tmdbLogoUrl = heroLogoUrls[hero.movie.id],
+                        isInWatchlist = localFav,
+                        onWatchNow = { onPlayMovie(hero.movie) },
+                        onToggleWatchlist = {
+                            localFav = !localFav
+                            viewModel.toggleFavorite(hero.movie)
+                        },
+                        onDetails = { onMovieClick(hero.movie) },
+                        isTv = false,
+                        heroHeight = 290.dp,
+                        totalSlides = eligibleBannerItems.size,
+                        activeSlideIndex = safeHeroIndex,
+                        rating = hero.voteAverage,
+                        year = hero.year,
+                        qualityTag = hero.qualityTag,
+                        genre = hero.genre,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
                 }
             }
 
@@ -393,7 +407,11 @@ private fun MobileMovieScreenContent(
             // 2.5 BROWSE MOVIES BY BRAND SHELF (Cloudflare Movies surface cards with offline fallback)
             item(key = "mobile_browse_movies_by_brand_shelf") {
                 val brandConfig = LocalBrandConfig.current
-                val moviesBrandCards = remember(brandConfig) { brandConfig.moviesBrandCards() }
+                val isKidsProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+                val moviesBrandCards = remember(brandConfig, isKidsProfile) {
+                    val base = brandConfig.moviesBrandCards()
+                    if (isKidsProfile) com.eliteprime.app.domain.model.KidsCatalogFilter.filterBrandCards(base, brandConfig.kidsProfile) else base
+                }
                 if (moviesBrandCards.isNotEmpty()) {
                     DynamicBrandCardsRow(
                         cards = moviesBrandCards,
@@ -403,7 +421,7 @@ private fun MobileMovieScreenContent(
                         horizontalPadding = 16.dp,
                         cardWidth = 160.dp
                     )
-                } else {
+                } else if (!isKidsProfile) {
                     BrowseMoviesByBrandShelf(
                         brandCounts = vodBrandCounts,
                         onBrandClick = onVodBrandClick,
@@ -446,7 +464,10 @@ private fun MobileMovieScreenContent(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                            itemsIndexed(
+                                continueWatching,
+                                key = { idx, h -> "m_cw_${h.type}_${h.streamId}_$idx" }
+                            ) { _, history ->
                                 MobileMovieContinueCard(
                                     history = history,
                                     onClick = { onResumeHistoryItem(history) }
@@ -825,18 +846,15 @@ fun MobilePosterCardWithTag(
                     .aspectRatio(2f / 3f)
                     .background(AppColors.Surface)
             ) {
-                if (validPosterUrl != null) {
-                    SubcomposeAsyncImage(
-                        model = validPosterUrl,
-                        contentDescription = cleanTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
-                    )
-                } else {
-                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
-                }
+                MeemFastImage(
+                    url = validPosterUrl,
+                    contentDescription = cleanTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    targetWidthPx = 300,
+                    targetHeightPx = 450,
+                    logoScale = 0.56f
+                )
             }
 
             // Generous fixed-height bottom-docked metadata footer so rating/tags never clip
@@ -952,18 +970,15 @@ private fun MobileMovieContinueCard(
                 .aspectRatio(16f / 9f)
                 .background(AppColors.Surface)
         ) {
-            if (validArtworkUrl != null) {
-                SubcomposeAsyncImage(
-                    model = validArtworkUrl,
-                    contentDescription = cleanTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
-            }
+            MeemFastImage(
+                url = validArtworkUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 440,
+                targetHeightPx = 248,
+                logoScale = 0.48f
+            )
 
             LinearProgressIndicator(
                 progress = { progress },

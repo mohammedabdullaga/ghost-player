@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.ui.components.MeemFastImage
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.data.local.entity.Series
@@ -200,6 +200,7 @@ private fun MobileSeriesScreenContent(
     val seriesCategories by viewModel.seriesCategories.collectAsState()
     val continueWatching by viewModel.continueWatchingSeries.collectAsState()
     val seriesBrandCounts by viewModel.seriesBrandCounts.collectAsState()
+    val heroLogoUrls by viewModel.heroLogoUrls.collectAsState()
 
     // --- MOBILE HERO POOL (Prioritizes Arabic & English categories over Kurdish/other languages) ---
     val categoryNameById = remember(seriesCategories, categoryRows) {
@@ -313,6 +314,13 @@ private fun MobileSeriesScreenContent(
                         items = eligibleBannerItems,
                         key = { "series_hero_${it.series.id}" }
                     ) { hero ->
+                        LaunchedEffect(hero.series.id) {
+                            viewModel.resolveHeroLogo(
+                                seriesId = hero.series.id,
+                                rawTitle = hero.rawTitle,
+                                knownTmdbId = hero.series.tmdbId.takeIf { it > 0L }?.toInt()
+                            )
+                        }
                         MeemPortraitEditorialHeroStage(
                             title = hero.cleanTitle,
                             overview = hero.overview,
@@ -321,7 +329,8 @@ private fun MobileSeriesScreenContent(
                             rating = hero.voteAverage,
                             qualityTag = hero.qualityTag,
                             year = hero.year,
-                            eyebrow = stringResource(R.string.nav_series)
+                            eyebrow = stringResource(R.string.nav_series),
+                            tmdbLogoUrl = heroLogoUrls[hero.series.id]
                         ) {
                             MobilePrimaryButton(
                                 text = stringResource(R.string.action_watch_series),
@@ -339,32 +348,38 @@ private fun MobileSeriesScreenContent(
                     }
                 } else {
                     currentHero?.let { hero ->
-                        MeemEditorialHeroStage(
-                            title = hero.cleanTitle,
-                            overview = hero.overview,
-                            posterUrl = hero.posterUrl,
-                            backdropUrl = hero.backdropUrl,
-                            rating = hero.voteAverage,
-                            qualityTag = hero.qualityTag,
-                            year = hero.year,
-                            genre = hero.genre,
-                            eyebrow = stringResource(R.string.nav_series),
-                            currentIndex = safeHeroIndex,
-                            totalCount = eligibleBannerItems.size,
-                            isCompact = true,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        ) {
-                            MobilePrimaryButton(
-                                text = stringResource(R.string.action_watch_series),
-                                icon = Icons.Default.PlayArrow,
-                                onClick = { onSeriesClick(hero.series) }
-                            )
-                            MobileSecondaryButton(
-                                text = stringResource(R.string.action_details),
-                                icon = Icons.Default.Info,
-                                onClick = { onSeriesClick(hero.series) }
+                        LaunchedEffect(hero.series.id) {
+                            viewModel.resolveHeroLogo(
+                                seriesId = hero.series.id,
+                                rawTitle = hero.rawTitle,
+                                knownTmdbId = hero.series.tmdbId.takeIf { it > 0L }?.toInt()
                             )
                         }
+                        var localFav by remember(hero.series.id) { mutableStateOf(hero.series.isFavorite) }
+                        com.eliteprime.app.ui.components.MeemDynamicHeroSection(
+                            title = hero.cleanTitle,
+                            backdropUrl = hero.backdropUrl ?: hero.posterUrl,
+                            statusBadge = stringResource(R.string.nav_series),
+                            subtitle = hero.overview,
+                            tmdbLogoUrl = heroLogoUrls[hero.series.id],
+                            isInWatchlist = localFav,
+                            onWatchNow = { onSeriesClick(hero.series) },
+                            onToggleWatchlist = {
+                                localFav = !localFav
+                                viewModel.toggleFavorite(hero.series)
+                            },
+                            onDetails = { onSeriesClick(hero.series) },
+                            isTv = false,
+                            heroHeight = 290.dp,
+                            totalSlides = eligibleBannerItems.size,
+                            activeSlideIndex = safeHeroIndex,
+                            rating = hero.voteAverage,
+                            year = hero.year,
+                            qualityTag = hero.qualityTag,
+                            genre = hero.genre,
+                            primaryButtonLabel = stringResource(R.string.action_watch_series),
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
                     }
                 }
             }
@@ -385,7 +400,11 @@ private fun MobileSeriesScreenContent(
             // 2.5. BROWSE SERIES BY BRAND HORIZONTAL SHELF (Cloudflare Series surface cards with offline fallback)
             item(key = "mobile_browse_series_by_brand_shelf") {
                 val brandConfig = LocalBrandConfig.current
-                val seriesBrandCards = remember(brandConfig) { brandConfig.seriesBrandCards() }
+                val isKidsProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+                val seriesBrandCards = remember(brandConfig, isKidsProfile) {
+                    val base = brandConfig.seriesBrandCards()
+                    if (isKidsProfile) com.eliteprime.app.domain.model.KidsCatalogFilter.filterBrandCards(base, brandConfig.kidsProfile) else base
+                }
                 if (seriesBrandCards.isNotEmpty()) {
                     DynamicBrandCardsRow(
                         cards = seriesBrandCards,
@@ -395,7 +414,7 @@ private fun MobileSeriesScreenContent(
                         horizontalPadding = 16.dp,
                         cardWidth = 160.dp
                     )
-                } else {
+                } else if (!isKidsProfile) {
                     BrowseSeriesByBrandShelf(
                         brandCounts = seriesBrandCounts,
                         onBrandClick = onSeriesBrandClick,
@@ -438,7 +457,10 @@ private fun MobileSeriesScreenContent(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                            itemsIndexed(
+                                continueWatching,
+                                key = { idx, h -> "s_cw_${h.type}_${h.streamId}_${h.seriesId ?: 0L}_$idx" }
+                            ) { _, history ->
                                 MobileSeriesContinueCard(
                                     history = history,
                                     onClick = { onResumeHistoryItem(history) }
@@ -796,18 +818,15 @@ private fun MobileSeriesContinueCard(
                 .aspectRatio(16f / 9f)
                 .background(AppColors.Surface)
         ) {
-            if (validArtworkUrl != null) {
-                SubcomposeAsyncImage(
-                    model = validArtworkUrl,
-                    contentDescription = cleanTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
-            }
+            MeemFastImage(
+                url = validArtworkUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 440,
+                targetHeightPx = 248,
+                logoScale = 0.48f
+            )
 
             LinearProgressIndicator(
                 progress = { progress },

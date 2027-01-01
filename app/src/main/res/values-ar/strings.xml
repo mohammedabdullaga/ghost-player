@@ -73,7 +73,7 @@
     <string name="login_error_vpn_detected">تم اكتشاف اتصال VPN نشط أو أداة فحص. يرجى تعطيله للمتابعة.</string>
     <string name="login_qr_title">تسجيل الدخول عبر الهاتف</string>
     <string name="login_qr_msg">امسح الرمز لادخال البيانات بسرعة وسهولة من هاتفك المحمول</string>
-    <string name="login_qr_footer">يجب ان يكون الهاتف على نفس شبكة الواي فاي</string>
+    <string name="login_qr_footer">يعمل من أي هاتف وشبكة — لا يشترط نفس شبكة الواي فاي</string>
     <string name="login_qr_generating">جاري إنشاء رمز QR...</string>
     <string name="login_secure_vpn">اتصال آمن (VPN)</string>
     <string name="login_sync_finishing">إنهاء الإعداد...</string>
@@ -877,6 +877,12 @@
     <string name="brand_card_titles_count">%1$d عمل</string>
     <string name="brand_card_channels_count">%1$d قناة</string>
     <string name="brand_card_curated_count">%1$d عمل مختار</string>
+    <string name="brand_card_all_tab">الكل</string>
+    <string name="brand_card_search_placeholder">ابحث في %1$s…</string>
+    <string name="brand_card_search_results_count">%1$d من %2$d نتيجة</string>
+    <string name="brand_card_search_no_results">لا توجد نتائج لـ «%1$s»</string>
+    <string name="brand_card_search_all_cta">ابحث في كل %1$s (%2$d)</string>
+    <string name="brand_card_clear_search">مسح البحث</string>
 
     <!-- Theme & Visual Style Picker -->
     <string name="settings_theme_section_title">المظهر والألوان</string>
@@ -936,4 +942,54 @@
     <string name="action_in_my_list">في قائمتي</string>
     <string name="hero_badge_new_episode">حلقة جديدة</string>
     <string name="hero_badge_featured">مميز</string>
+
+    <!-- Multi-Profile & Kids Mode -->
+    <string name="profiles_whos_watching">من يشاهد الآن؟</string>
+    <string name="profiles_subtitle">لكل ملف شخصي قائمته الخاصة وسجل مشاهدته وثيمه</string>
+    <string name="profiles_add">إضافة ملف</string>
+    <string name="profiles_manage">إدارة الملفات</string>
+    <string name="profiles_done">تم</string>
+    <string name="profiles_kids_badge">أطفال</string>
+    <string name="profiles_ask_on_startup">السؤال عند التشغيل</string>
+    <string name="profiles_edit_title">تعديل الملف الشخصي</string>
+    <string name="profiles_new_title">ملف شخصي جديد</string>
+    <string name="profiles_name_label">اسم الملف</string>
+    <string name="profiles_avatar_label">الأيقونة</string>
+    <string name="profiles_color_label">لون التمييز</string>
+    <string name="profiles_theme_label">ثيم الملف</string>
+    <string name="profiles_theme_default">افتراضي المنصة</string>
+    <string name="profiles_kids_mode_title">ملف للأطفال</string>
+    <string name="profiles_kids_mode_desc">يعرض فقط القنوات والأفلام والمسلسلات والبطاقات المخصصة للأطفال</string>
+    <string name="profiles_pin_title">قفل برمز PIN من 4 أرقام (اختياري)</string>
+    <string name="profiles_pin_placeholder">اتركه فارغاً للإبقاء كما هو</string>
+    <string name="profiles_pin_clear">إزالة الرمز</string>
+    <string name="profiles_pin_prompt_title">أدخل الرمز للملف %1$s</string>
+    <string name="profiles_pin_wrong">الرمز غير صحيح، حاول مرة أخرى.</string>
+    <string name="profiles_delete">حذف الملف</string>
+    <string name="profiles_switch_title">تبديل الملف الشخصي</string>
+    <string name="settings_profiles_section">الملفات الشخصية</string>
+    <string name="settings_profiles_desc">النشط: %1$s · تبديل الملف وإدارة وضع الأطفال والرمز</string>
+    <string name="settings_profiles_startup_title">عرض شاشة اختيار الملف عند الفتح</string>
+    <string name="settings_profiles_startup_desc">السؤال عمّن يشاهد عند تشغيل التطبيق</string>
+    <string name="profiles_cancel">إلغاء</string>
+    <string name="profiles_save">حفظ</string>
+
+    <!-- Easy Kids Home Mode -->
+    <string name="kids_home_greeting">مرحباً، %1$s!</string>
+    <string name="kids_home_subtitle">اختر ما تريد مشاهدته بسهولة</string>
+    <string name="kids_tile_tv">قنوات الأطفال</string>
+    <string name="kids_tile_tv_sub">بث مباشر للكرتون</string>
+    <string name="kids_tile_movies">أفلام الأطفال</string>
+    <string name="kids_tile_movies_sub">أفلام ممتعة</string>
+    <string name="kids_tile_series">كرتون ومسلسلات</string>
+    <string name="kids_tile_series_sub">حلقات ومسلسلات</string>
+    <string name="kids_tile_favorites">مفضلتي</string>
+    <string name="kids_tile_favorites_sub">اختياراتي المحفوظة</string>
+    <string name="kids_row_live_channels">شاهد قنوات الكرتون مباشرة</string>
+    <string name="kids_row_continue">أكمل المشاهدة</string>
+    <string name="kids_row_movies">أفلام ممتعة</string>
+    <string name="kids_row_series">مسلسلات كرتون</string>
+    <string name="kids_row_collections">مجموعات الأطفال</string>
+    <string name="kids_empty_title">جاهز لمحتوى الأطفال</string>
+    <string name="kids_empty_subtitle">اطلب من أحد الوالدين تحديد أقسام الأطفال من لوحة التحكم أو تحديث المكتبة.</string>
 </resources>

@@ -23,12 +23,16 @@ import com.eliteprime.app.domain.model.BrandConfig
 import com.eliteprime.app.domain.model.BrandThemeConfig
 import com.eliteprime.app.domain.model.BrandUiConfig
 import com.eliteprime.app.domain.model.ControlPlaneConfig
+import com.eliteprime.app.domain.model.UserProfile
 
 val LocalControlPlaneConfig = compositionLocalOf { ControlPlaneConfig.DEFAULT }
 val LocalBrandConfig = compositionLocalOf { BrandConfig.defaultFor(BrandConfig.DEFAULT_BRAND_ID) }
 val LocalBrandPalette = compositionLocalOf { MeemClassicPalette }
 val LocalBrandStyle = compositionLocalOf { MeemClassicStyle }
 val LocalBrandShapes = compositionLocalOf { resolveBrandShapes(BrandUiConfig(), BrandThemeConfig.PRESET_MEEM_CLASSIC) }
+val LocalActiveProfile = compositionLocalOf { UserProfile.defaultMain() }
+val LocalOpenProfilePicker = compositionLocalOf<() -> Unit> { {} }
+val LocalProfilePickerActive = compositionLocalOf { false }
 
 enum class SectionAccentStyle {
     /** Original MeeM Classic clean typography with zero extra bars. */
@@ -75,8 +79,12 @@ data class BrandPalette(
 }
 
 /**
- * Complete visual style geometry & atmospheric profile paired with each of the 3 themes so switching
- * themes transforms BOTH colors AND structural style (corners, hero tilt, borders, glow, section accents).
+ * Shared visual geometry & atmospheric profile applied consistently across ALL themes
+ * (current presets and any future custom themes).
+ *
+ * Themes differ ONLY in color palette (plus Velvet Rose's top floating navbar on Home);
+ * hero framing, card/button/chip geometry, borders, and surface depth remain 100% unified
+ * across the entire app and follow Cloudflare `BrandUiConfig` uniformly.
  */
 @Immutable
 data class BrandThemeStyle(
@@ -99,7 +107,7 @@ data class BrandThemeStyle(
     val backgroundGradientBottom: Color,
     val heroWashAlpha: Float,
     val heroAccentTintAlpha: Float,
-    val isFullPillButtons: Boolean = false
+    val isFullPillButtons: Boolean = true
 ) {
     val heroShape: Shape get() = RoundedCornerShape(heroCornerDp)
     val posterShape: Shape get() = RoundedCornerShape(posterCornerDp)
@@ -119,8 +127,50 @@ data class BrandShapes(
     val cardRadiusDp: Dp
 )
 
+private fun buildUnifiedBrandStyle(
+    presetKey: String,
+    displayName: String,
+    styleTagline: String,
+    palette: BrandPalette,
+    ui: BrandUiConfig = BrandUiConfig()
+): BrandThemeStyle {
+    val cardRadius = ui.resolvedCardRadiusDp().coerceAtLeast(6)
+    val btnStyle = ui.resolvedButtonShape()
+    val isFullPill = btnStyle == BrandButtonShape.PILL
+    val btnCorner = when (btnStyle) {
+        BrandButtonShape.SHARP -> 6.dp
+        BrandButtonShape.ROUNDED -> 12.dp
+        BrandButtonShape.PILL -> 50.dp
+    }
+    val gradTop = androidx.compose.ui.graphics.lerp(palette.background, palette.primary, 0.14f)
+    val gradBottom = androidx.compose.ui.graphics.lerp(palette.background, Color.Black, 0.34f)
+
+    return BrandThemeStyle(
+        presetKey = presetKey,
+        displayName = displayName,
+        styleTagline = styleTagline,
+        heroCornerDp = (cardRadius + 6).coerceIn(12, 28).dp,
+        posterCornerDp = (cardRadius + 2).coerceIn(8, 24).dp,
+        cardCornerDp = cardRadius.dp,
+        railCornerDp = (cardRadius + 6).coerceIn(12, 28).dp,
+        navItemCornerDp = if (isFullPill) 22.dp else btnCorner,
+        buttonCornerDp = btnCorner,
+        chipCornerDp = btnCorner,
+        borderWidthDp = 1.25.dp,
+        focusedBorderWidthDp = 2.5.dp,
+        posterTiltDegrees = -5.0f,
+        sectionAccentStyle = SectionAccentStyle.NONE,
+        backgroundGradientTop = gradTop,
+        backgroundGradientMid = palette.background,
+        backgroundGradientBottom = gradBottom,
+        heroWashAlpha = 0.26f,
+        heroAccentTintAlpha = 0.14f,
+        isFullPillButtons = isFullPill
+    )
+}
+
 // ============================================================================
-// 1. MEEM CLASSIC (MAIN DEFAULT THEME — ORIGINAL OBSIDIAN & CINEMA TEAL)
+// 1. MEEM CLASSIC (MAIN DEFAULT THEME — OBSIDIAN & CINEMA TEAL)
 // ============================================================================
 val MeemClassicPaletteSpec = BrandPaletteSpec(
     presetKey = BrandThemeConfig.PRESET_MEEM_CLASSIC,
@@ -134,31 +184,8 @@ val MeemClassicPaletteSpec = BrandPaletteSpec(
     dividerArgb = 0x1FFFFFFFL
 )
 
-val MeemClassicStyle = BrandThemeStyle(
-    presetKey = BrandThemeConfig.PRESET_MEEM_CLASSIC,
-    displayName = "MeeM Classic",
-    styleTagline = "Original Obsidian & Teal · Balanced Cinema",
-    heroCornerDp = 24.dp,
-    posterCornerDp = 18.dp,
-    cardCornerDp = 16.dp,
-    railCornerDp = 22.dp,
-    navItemCornerDp = 14.dp,
-    buttonCornerDp = 19.dp,
-    chipCornerDp = 16.dp,
-    borderWidthDp = 1.dp,
-    focusedBorderWidthDp = 2.dp,
-    posterTiltDegrees = -4.5f,
-    sectionAccentStyle = SectionAccentStyle.NONE,
-    backgroundGradientTop = Color(0xFF120A24),
-    backgroundGradientMid = Color(0xFF0B0718),
-    backgroundGradientBottom = Color(0xFF07050F),
-    heroWashAlpha = 0.22f,
-    heroAccentTintAlpha = 0.0f,
-    isFullPillButtons = false
-)
-
 // ============================================================================
-// 2. MIDNIGHT CINEMA (ARCHITECTURAL SHARP-MODERN ROYAL NAVY & GOLD)
+// 2. MIDNIGHT CINEMA (ROYAL NAVY & GOLD)
 // ============================================================================
 val MidnightNavyPaletteSpec = BrandPaletteSpec(
     presetKey = BrandThemeConfig.PRESET_MIDNIGHT_NAVY,
@@ -172,31 +199,8 @@ val MidnightNavyPaletteSpec = BrandPaletteSpec(
     dividerArgb = 0xFF1E293BL
 )
 
-val MidnightCinemaStyle = BrandThemeStyle(
-    presetKey = BrandThemeConfig.PRESET_MIDNIGHT_NAVY,
-    displayName = "Midnight Cinema",
-    styleTagline = "Royal Navy & Gold · Sharp Architectural",
-    heroCornerDp = 10.dp,
-    posterCornerDp = 8.dp,
-    cardCornerDp = 8.dp,
-    railCornerDp = 10.dp,
-    navItemCornerDp = 8.dp,
-    buttonCornerDp = 8.dp,
-    chipCornerDp = 6.dp,
-    borderWidthDp = 1.3.dp,
-    focusedBorderWidthDp = 2.4.dp,
-    posterTiltDegrees = 0f,
-    sectionAccentStyle = SectionAccentStyle.VERTICAL_BAR,
-    backgroundGradientTop = Color(0xFF132752),
-    backgroundGradientMid = Color(0xFF090E1A),
-    backgroundGradientBottom = Color(0xFF04070F),
-    heroWashAlpha = 0.30f,
-    heroAccentTintAlpha = 0.16f,
-    isFullPillButtons = false
-)
-
 // ============================================================================
-// 3. VELVET ROSE & CHAMPAGNE (LUXURY EDITORIAL PLUM & PLUSH CURVES)
+// 3. VELVET ROSE & CHAMPAGNE (PLUM ROSE & CHAMPAGNE + TOP SMART NAVBAR)
 // ============================================================================
 val VelvetRosePaletteSpec = BrandPaletteSpec(
     presetKey = BrandThemeConfig.PRESET_VELVET_ROSE,
@@ -210,32 +214,30 @@ val VelvetRosePaletteSpec = BrandPaletteSpec(
     dividerArgb = 0xFF3A2338L
 )
 
-val VelvetRoseStyle = BrandThemeStyle(
-    presetKey = BrandThemeConfig.PRESET_VELVET_ROSE,
-    displayName = "Velvet Rose",
-    styleTagline = "Plum Rose & Champagne · Luxury Plush",
-    heroCornerDp = 30.dp,
-    posterCornerDp = 22.dp,
-    cardCornerDp = 22.dp,
-    railCornerDp = 28.dp,
-    navItemCornerDp = 22.dp,
-    buttonCornerDp = 50.dp,
-    chipCornerDp = 50.dp,
-    borderWidthDp = 1.25.dp,
-    focusedBorderWidthDp = 2.5.dp,
-    posterTiltDegrees = -6.5f,
-    sectionAccentStyle = SectionAccentStyle.CHAMPAGNE_DOT,
-    backgroundGradientTop = Color(0xFF351335),
-    backgroundGradientMid = Color(0xFF140B14),
-    backgroundGradientBottom = Color(0xFF0A050B),
-    heroWashAlpha = 0.28f,
-    heroAccentTintAlpha = 0.18f,
-    isFullPillButtons = true
-)
-
 val MeemClassicPalette = MeemClassicPaletteSpec.toComposePalette()
 val MidnightNavyPalette = MidnightNavyPaletteSpec.toComposePalette()
 val VelvetRosePalette = VelvetRosePaletteSpec.toComposePalette()
+
+val MeemClassicStyle = buildUnifiedBrandStyle(
+    presetKey = BrandThemeConfig.PRESET_MEEM_CLASSIC,
+    displayName = "MeeM Classic",
+    styleTagline = "Obsidian & Cinema Teal",
+    palette = MeemClassicPalette
+)
+
+val MidnightCinemaStyle = buildUnifiedBrandStyle(
+    presetKey = BrandThemeConfig.PRESET_MIDNIGHT_NAVY,
+    displayName = "Midnight Cinema",
+    styleTagline = "Royal Navy & Gold",
+    palette = MidnightNavyPalette
+)
+
+val VelvetRoseStyle = buildUnifiedBrandStyle(
+    presetKey = BrandThemeConfig.PRESET_VELVET_ROSE,
+    displayName = "Velvet Rose",
+    styleTagline = "Plum Rose & Champagne · Top Navbar",
+    palette = VelvetRosePalette
+)
 
 fun BrandPaletteSpec.toComposePalette(): BrandPalette = BrandPalette(
     presetKey = presetKey,
@@ -273,51 +275,32 @@ fun resolveBrandStyle(
     customDisplayName: String = "",
     appName: String = BrandConfig.DEFAULT_APP_NAME
 ): BrandThemeStyle = when (presetKey.trim().lowercase()) {
-    BrandThemeConfig.PRESET_MIDNIGHT_NAVY -> MidnightCinemaStyle
-    BrandThemeConfig.PRESET_VELVET_ROSE -> VelvetRoseStyle
+    BrandThemeConfig.PRESET_MIDNIGHT_NAVY -> buildUnifiedBrandStyle(
+        presetKey = BrandThemeConfig.PRESET_MIDNIGHT_NAVY,
+        displayName = "Midnight Cinema",
+        styleTagline = "Royal Navy & Gold",
+        palette = brandPalette ?: MidnightNavyPalette,
+        ui = ui
+    )
+    BrandThemeConfig.PRESET_VELVET_ROSE -> buildUnifiedBrandStyle(
+        presetKey = BrandThemeConfig.PRESET_VELVET_ROSE,
+        displayName = "Velvet Rose",
+        styleTagline = "Plum Rose & Champagne · Top Navbar",
+        palette = brandPalette ?: VelvetRosePalette,
+        ui = ui
+    )
     BrandThemeConfig.PRESET_CUSTOM -> {
-        val radiusDp = ui.resolvedCardRadiusDp().dp
-        val btnStyle = ui.resolvedButtonShape()
-        val isFullPill = btnStyle == BrandButtonShape.PILL
-        val btnCorner = when (btnStyle) {
-            BrandButtonShape.SHARP -> 6.dp
-            BrandButtonShape.ROUNDED -> 12.dp
-            BrandButtonShape.PILL -> 50.dp
-        }
-        val bg = brandPalette?.background ?: MeemClassicPalette.background
-        val primary = brandPalette?.primary ?: MeemClassicPalette.primary
-        val gradTop = androidx.compose.ui.graphics.lerp(bg, primary, 0.11f)
-        val gradBottom = androidx.compose.ui.graphics.lerp(bg, Color.Black, 0.32f)
         val fallbackCustomName = if (!appName.trim().equals(BrandConfig.DEFAULT_APP_NAME, ignoreCase = true) && appName.isNotBlank()) {
             "${appName.trim()} Theme"
         } else {
             "Custom Brand Theme"
         }
-        BrandThemeStyle(
+        buildUnifiedBrandStyle(
             presetKey = BrandThemeConfig.PRESET_CUSTOM,
             displayName = customDisplayName.ifBlank { fallbackCustomName },
             styleTagline = "Custom Brand Palette",
-            heroCornerDp = (ui.resolvedCardRadiusDp() + 8).coerceIn(8, 30).dp,
-            posterCornerDp = (ui.resolvedCardRadiusDp() + 2).coerceIn(6, 24).dp,
-            cardCornerDp = radiusDp.coerceAtLeast(6.dp),
-            railCornerDp = (ui.resolvedCardRadiusDp() + 6).coerceIn(8, 28).dp,
-            navItemCornerDp = if (isFullPill) 22.dp else btnCorner,
-            buttonCornerDp = btnCorner,
-            chipCornerDp = btnCorner,
-            borderWidthDp = 1.2.dp,
-            focusedBorderWidthDp = 2.3.dp,
-            posterTiltDegrees = if (btnStyle == BrandButtonShape.SHARP) 0f else -4.0f,
-            sectionAccentStyle = when (btnStyle) {
-                BrandButtonShape.SHARP -> SectionAccentStyle.VERTICAL_BAR
-                BrandButtonShape.PILL -> SectionAccentStyle.CHAMPAGNE_DOT
-                BrandButtonShape.ROUNDED -> SectionAccentStyle.NONE
-            },
-            backgroundGradientTop = gradTop,
-            backgroundGradientMid = bg,
-            backgroundGradientBottom = gradBottom,
-            heroWashAlpha = 0.22f,
-            heroAccentTintAlpha = 0.10f,
-            isFullPillButtons = isFullPill
+            palette = brandPalette ?: MeemClassicPalette,
+            ui = ui
         )
     }
     else -> {
@@ -329,17 +312,13 @@ fun resolveBrandStyle(
         } else {
             appName.trim()
         }
-        if (brandPalette != null && brandPalette != MeemClassicPalette) {
-            MeemClassicStyle.copy(
-                displayName = "$classicPrefix Classic",
-                backgroundGradientTop = androidx.compose.ui.graphics.lerp(brandPalette.background, brandPalette.primary, 0.22f),
-                backgroundGradientMid = brandPalette.background,
-                backgroundGradientBottom = androidx.compose.ui.graphics.lerp(brandPalette.background, Color.Black, 0.35f),
-                heroAccentTintAlpha = 0.14f
-            )
-        } else {
-            MeemClassicStyle.copy(displayName = "$classicPrefix Classic")
-        }
+        buildUnifiedBrandStyle(
+            presetKey = BrandThemeConfig.PRESET_MEEM_CLASSIC,
+            displayName = "$classicPrefix Classic",
+            styleTagline = "Obsidian & Cinema Teal",
+            palette = brandPalette ?: MeemClassicPalette,
+            ui = ui
+        )
     }
 }
 
@@ -431,13 +410,8 @@ fun resolveBrandShapes(
     activePresetKey: String = BrandThemeConfig.PRESET_MEEM_CLASSIC
 ): BrandShapes {
     val style = resolveBrandStyle(activePresetKey, ui = ui)
-    val buttonStyle = when (activePresetKey.trim().lowercase()) {
-        BrandThemeConfig.PRESET_MIDNIGHT_NAVY -> BrandButtonShape.SHARP
-        BrandThemeConfig.PRESET_VELVET_ROSE -> BrandButtonShape.PILL
-        else -> ui.resolvedButtonShape()
-    }
     return BrandShapes(
-        buttonStyle = buttonStyle,
+        buttonStyle = ui.resolvedButtonShape(),
         buttonShape = style.buttonShape,
         chipShape = style.chipShape,
         cardShape = style.cardShape,

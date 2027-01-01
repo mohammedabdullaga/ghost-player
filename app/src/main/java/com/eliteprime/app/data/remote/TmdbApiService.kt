@@ -112,6 +112,20 @@ interface TmdbApiService {
         @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1
     ): TmdbTrendingResponse
+
+    @GET("movie/{movie_id}")
+    suspend fun getMovieDetails(
+        @Path("movie_id") movieId: Int,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String = "en-US"
+    ): TmdbMediaDetailsResponse
+
+    @GET("tv/{series_id}")
+    suspend fun getTvDetails(
+        @Path("series_id") seriesId: Int,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String = "en-US"
+    ): TmdbMediaDetailsResponse
 }
 
 data class TmdbGenreResponse(
@@ -137,26 +151,45 @@ data class TmdbTrendingResult(
     val name: String? = null,
     val original_title: String? = null,
     val original_name: String? = null,
+    val original_language: String? = null,
     val overview: String? = null,
     val backdrop_path: String? = null,
     val poster_path: String? = null,
     val genre_ids: List<Int> = emptyList(),
     val release_date: String? = null,
     val first_air_date: String? = null,
-    val vote_average: Double = 0.0
+    val vote_average: Double = 0.0,
+    val vote_count: Int = 0,
+    val popularity: Double = 0.0
 )
 
 data class TmdbSearchResult(
     val id: Int = 0,
     val title: String? = null,
     val name: String? = null,
+    val original_language: String? = null,
     val overview: String? = null,
     val backdrop_path: String? = null,
     val poster_path: String? = null,
     val genre_ids: List<Int> = emptyList(),
     val release_date: String? = null,
     val first_air_date: String? = null,
-    val vote_average: Double = 0.0
+    val vote_average: Double = 0.0,
+    val vote_count: Int = 0,
+    val popularity: Double = 0.0
+)
+
+data class TmdbMediaDetailsResponse(
+    val id: Int = 0,
+    val title: String? = null,
+    val name: String? = null,
+    val original_title: String? = null,
+    val original_name: String? = null,
+    val original_language: String? = null,
+    val genres: List<TmdbGenre> = emptyList(),
+    val vote_average: Double = 0.0,
+    val vote_count: Int = 0,
+    val popularity: Double = 0.0
 )
 
 data class TmdbImagesResponse(

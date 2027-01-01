@@ -13,8 +13,11 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.allowRgb565
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.eliteprime.app.data.config.CloudflareConfigRepository
+import com.eliteprime.app.data.config.IntroMediaCache
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.remote.proxy.NetworkManager
 import com.eliteprime.app.data.repository.PreferenceRepository
@@ -54,7 +57,11 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val tier = DeviceRenderProfile.getTier()
-        val memPercent = if (tier == RenderTier.REDUCED) 0.06 else 0.12
+        val isReduced = tier == RenderTier.REDUCED
+        // RGB_565 cuts opaque JPEG poster RAM in half on REDUCED devices, safely allowing a
+        // larger memory cache that prevents scroll thrashing and repeated disk decodes.
+        val memPercent = if (isReduced) 0.14 else 0.22
+        val diskBytes = if (isReduced) 64L * 1024 * 1024 else 128L * 1024 * 1024
 
         return ImageLoader.Builder(context)
             .components {
@@ -68,25 +75,46 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(32 * 1024 * 1024L) // 32MB limit as requested
+                    .maxSizeBytes(diskBytes)
                     .build()
             }
             .diskCachePolicy(CachePolicy.ENABLED)
-            .crossfade(tier != RenderTier.REDUCED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .precision(Precision.INEXACT)
+            .allowRgb565(isReduced)
+            .crossfade(if (isReduced) 0 else 120)
             .build()
     }
 
-    private fun prefetchIntroImageIfNeeded(config: BrandConfig) {
+    private fun prefetchIntroMediaIfNeeded(config: BrandConfig, allowVideoDownloadNow: Boolean = true) {
         val intro = config.intro
-        if (!intro.isPlayable() || intro.resolvedMediaType() != BrandIntroConfig.MEDIA_TYPE_IMAGE) return
+        if (!intro.isPlayable()) {
+            appScope.launch { IntroMediaCache.clearAll(this@MeemApp) }
+            return
+        }
         val url = intro.resolvedMediaUrl() ?: return
-        runCatching {
-            val request = ImageRequest.Builder(this)
-                .data(url)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .build()
-            SingletonImageLoader.get(this).enqueue(request)
+        when (intro.resolvedMediaType()) {
+            BrandIntroConfig.MEDIA_TYPE_IMAGE -> {
+                runCatching {
+                    val request = ImageRequest.Builder(this)
+                        .data(url)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                    SingletonImageLoader.get(this).enqueue(request)
+                }
+            }
+            BrandIntroConfig.MEDIA_TYPE_VIDEO -> {
+                if (allowVideoDownloadNow && IntroMediaCache.getCachedVideoFile(this, url) == null) {
+                    appScope.launch {
+                        IntroMediaCache.prefetchVideo(
+                            context = this@MeemApp,
+                            mediaUrl = url,
+                            okHttpClient = okHttpClient.get()
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -104,7 +132,7 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
                     forceRefresh = false,
                     ttlMs = CloudflareConfigRepository.FOREGROUND_REFRESH_TTL_MS
                 ) { updated ->
-                    prefetchIntroImageIfNeeded(updated)
+                    prefetchIntroMediaIfNeeded(updated)
                     configRepository.get().syncBrandConfigUpdate(updated)
                 }
             }
@@ -120,9 +148,13 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
         // exclusively to the Opening Intro + ObjectBox + Dashboard composition (zero launch contention).
         appScope.launch {
             // Tier 1 (Immediate): Pre-warm Coil disk cache + pre-cache configured opening intro image
+            // (video download is deferred to Tier 2 so it never competes with first-run streaming)
             runCatching {
                 SingletonImageLoader.get(this@MeemApp).diskCache?.openSnapshot("__prewarm__")?.close()
-                prefetchIntroImageIfNeeded(cloudflareConfigRepository.currentConfig())
+                prefetchIntroMediaIfNeeded(
+                    config = cloudflareConfigRepository.currentConfig(),
+                    allowVideoDownloadNow = false
+                )
             }
 
             // Refresh multi-brand Cloudflare config quietly (uses 60s foreground TTL if already cached)
@@ -130,12 +162,16 @@ class MeemApp : Application(), SingletonImageLoader.Factory {
                 forceRefresh = !cloudflareConfigRepository.isLoadedFromRemote.value,
                 ttlMs = CloudflareConfigRepository.FOREGROUND_REFRESH_TTL_MS
             ) { updated ->
-                prefetchIntroImageIfNeeded(updated)
+                prefetchIntroMediaIfNeeded(updated, allowVideoDownloadNow = false)
                 runCatching { configRepository.get().syncBrandConfigUpdate(updated) }
             }
 
-            // Tier 2 (Deferred 1.2s): Firebase (Crashlytics & Trending only), native proxy lib & WorkManager
+            // Tier 2 (Deferred 1.2s): Pre-cache intro video to disk + Firebase, native proxy lib & WorkManager
             delay(1_200L)
+            prefetchIntroMediaIfNeeded(
+                config = cloudflareConfigRepository.currentConfig(),
+                allowVideoDownloadNow = true
+            )
 
             // Initialize Firebase Crashlytics & Trending auth off the main thread
             try {

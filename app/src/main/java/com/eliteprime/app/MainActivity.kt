@@ -44,10 +44,12 @@ import com.eliteprime.app.data.config.ControlPlaneRepository
 import com.eliteprime.app.data.local.entity.XtreamAccount
 import com.eliteprime.app.data.local.entity.XtreamAccount_
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.ProfileRepository
 import com.eliteprime.app.data.repository.UserCloudSyncRepository
 import com.eliteprime.app.data.repository.XtreamRepository
 import com.eliteprime.app.data.update.AppUpdateManager
 import com.eliteprime.app.domain.model.ControlPlaneConfig
+import com.eliteprime.app.domain.model.UserProfile
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.player.PlayerEngine
 import com.eliteprime.app.player.PlayerViewMode
@@ -59,9 +61,13 @@ import com.eliteprime.app.ui.components.LocalOpeningIntroActive
 import com.eliteprime.app.ui.components.OpeningIntroOverlay
 import com.eliteprime.app.ui.components.OpeningIntroSessionGuard
 import com.eliteprime.app.ui.navigation.LastDestinationStore
+import com.eliteprime.app.ui.screens.profiles.ProfileSelectionScreen
+import com.eliteprime.app.ui.theme.LocalActiveProfile
 import com.eliteprime.app.ui.theme.LocalBrandConfig
 import com.eliteprime.app.ui.theme.LocalBrandPalette
 import com.eliteprime.app.ui.theme.LocalControlPlaneConfig
+import com.eliteprime.app.ui.theme.LocalOpenProfilePicker
+import com.eliteprime.app.ui.theme.LocalProfilePickerActive
 import com.eliteprime.app.ui.theme.MeemTheme
 import com.eliteprime.app.ui.tv.TvMainShell
 import com.eliteprime.app.util.DeviceRenderProfile
@@ -86,7 +92,8 @@ import javax.inject.Inject
 /** Minimal core boot dependencies required to mount Login or Dashboard immediately. */
 private data class MainBootState(
     val hasActiveAccount: Boolean,
-    val playerEngine: PlayerEngine
+    val playerEngine: PlayerEngine,
+    val profileRepository: ProfileRepository
 )
 
 /** Secondary background services hydrated off the critical launch path after core boot. */
@@ -114,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var appUpdateManagerLazy: Lazy<AppUpdateManager>
     @Inject lateinit var xtreamRepositoryLazy: Lazy<XtreamRepository>
     @Inject lateinit var userCloudSyncRepositoryLazy: Lazy<UserCloudSyncRepository>
+    @Inject lateinit var profileRepositoryLazy: Lazy<ProfileRepository>
 
     private val _pictureInPictureModeFlow = MutableStateFlow(false)
     val pictureInPictureModeFlow: StateFlow<Boolean> = _pictureInPictureModeFlow.asStateFlow()
@@ -181,9 +189,11 @@ class MainActivity : AppCompatActivity() {
                         accountBox.query().equal(XtreamAccount_.isActive, true).build().use { it.findFirst() } != null
                     }.getOrDefault(false)
                     val engine = playerEngineLazy.get()
+                    val profileRepo = profileRepositoryLazy.get()
                     MainBootState(
                         hasActiveAccount = hasAccount,
-                        playerEngine = engine
+                        playerEngine = engine,
+                        profileRepository = profileRepo
                     )
                 }
                 coreBootReady = true
@@ -309,12 +319,35 @@ class MainActivity : AppCompatActivity() {
             }
 
             val isIntroVisible = !effectiveMaintenanceMode && showOpeningIntro && brandConfig.intro.isPlayable()
+            val activeProfile by remember(bootState) {
+                bootState?.profileRepository?.activeProfile ?: MutableStateFlow(UserProfile.defaultMain())
+            }.collectAsState()
+            val askProfileOnLaunch by remember(bootState) {
+                bootState?.profileRepository?.askProfileOnLaunch ?: MutableStateFlow(false)
+            }.collectAsState()
+            val hasSelectedProfileThisSession by remember(bootState) {
+                bootState?.profileRepository?.hasSelectedProfileThisSession ?: MutableStateFlow(true)
+            }.collectAsState()
+            var manualProfilePickerOpen by remember { mutableStateOf(false) }
+
+            val isStartupProfileGateVisible = bootState != null &&
+                bootState!!.hasActiveAccount &&
+                !effectiveMaintenanceMode &&
+                !isIntroVisible &&
+                askProfileOnLaunch &&
+                !hasSelectedProfileThisSession
+            val isProfilePickerVisible = !effectiveMaintenanceMode &&
+                !isIntroVisible &&
+                (manualProfilePickerOpen || isStartupProfileGateVisible)
 
             CompositionLocalProvider(
                 LocalRenderTier provides renderTier,
                 LocalControlPlaneConfig provides effectiveControlConfig,
                 LocalBrandConfig provides brandConfig,
-                LocalOpeningIntroActive provides isIntroVisible
+                LocalOpeningIntroActive provides isIntroVisible,
+                LocalActiveProfile provides activeProfile,
+                LocalOpenProfilePicker provides { manualProfilePickerOpen = true },
+                LocalProfilePickerActive provides isProfilePickerVisible
             ) {
                 MeemTheme(
                     controlPlaneConfig = effectiveControlConfig,
@@ -332,7 +365,7 @@ class MainActivity : AppCompatActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusProperties {
-                                    if (isIntroVisible || effectiveMaintenanceMode) {
+                                    if (isIntroVisible || effectiveMaintenanceMode || isProfilePickerVisible) {
                                         onEnter = { cancelFocusChange() }
                                     }
                                 }
@@ -362,7 +395,8 @@ class MainActivity : AppCompatActivity() {
                                                 playerEngine = readyBoot.playerEngine,
                                                 globalPlayerState = globalPlayerState,
                                                 lastDestinationStore = lastDestinationStore,
-                                                startDestination = startDest
+                                                startDestination = startDest,
+                                                skipLastDestinationRestore = askProfileOnLaunch
                                             )
                                         } else {
                                             MainShell(
@@ -370,7 +404,8 @@ class MainActivity : AppCompatActivity() {
                                                 globalPlayerState = globalPlayerState,
                                                 preferenceRepository = preferenceRepository,
                                                 lastDestinationStore = lastDestinationStore,
-                                                startDestination = startDest
+                                                startDestination = startDest,
+                                                skipLastDestinationRestore = askProfileOnLaunch
                                             )
                                         }
                                     }
@@ -386,6 +421,21 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 }
                             }
+                        }
+
+                        // Layer 1b: Netflix-style "Who's Watching?" Profile Picker & Kids Mode Gate
+                        if (isProfilePickerVisible && readyBoot != null) {
+                            ProfileSelectionScreen(
+                                onProfileSelected = {
+                                    readyBoot.profileRepository.markProfileSelectedForSession()
+                                    manualProfilePickerOpen = false
+                                },
+                                onDismiss = if (manualProfilePickerOpen && !isStartupProfileGateVisible) {
+                                    { manualProfilePickerOpen = false }
+                                } else {
+                                    null
+                                }
+                            )
                         }
 
                         // Layer 1: Single Opening Intro (<=5s, skippable) covering pre-loading Dashboard

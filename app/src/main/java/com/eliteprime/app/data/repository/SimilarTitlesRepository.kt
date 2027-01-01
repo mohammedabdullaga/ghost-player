@@ -114,24 +114,34 @@ class SimilarTitlesRepository @Inject constructor(
                 if (normalized.isBlank()) return
 
                 val rankDecay = (1.0 - (rankIndex * 0.025)).coerceAtLeast(0.45)
-                val ratingBoost = (item.vote_average / 10.0).coerceIn(0.0, 1.0) * 0.35
+                val weightedRating = TasteScoringEngine.bayesianRating(item.vote_average, item.vote_count)
+                val ratingBoost = (weightedRating / 10.0).coerceIn(0.0, 1.0) * 0.35
                 val contribution = (baseWeight * rankDecay) + ratingBoost
 
                 val existing = merged[item.id]
                 if (existing != null) {
                     existing.relevanceScore += (contribution * 0.55)
+                    if (existing.originalLanguage.isBlank() && !item.original_language.isNullOrBlank()) {
+                        existing.originalLanguage = item.original_language.trim().lowercase(Locale.ROOT)
+                    }
+                    if (item.vote_count > existing.voteCount) {
+                        existing.voteCount = item.vote_count
+                    }
                 } else {
                     merged[item.id] = TmdbPrewarmItemEntity(
+                        profileId = "shared",
                         tmdbId = item.id,
                         mediaType = mediaType,
                         sourceType = sourceKey,
                         normalizedTitle = normalized,
                         title = displayTitle,
                         originalTitle = originalTitle,
+                        originalLanguage = item.original_language?.trim()?.lowercase(Locale.ROOT).orEmpty(),
                         posterPath = item.poster_path.orEmpty(),
                         backdropPath = item.backdrop_path.orEmpty(),
                         genreIdsCsv = item.genre_ids.joinToString(","),
                         voteAverage = item.vote_average,
+                        voteCount = item.vote_count,
                         relevanceScore = contribution,
                         cachedAtMs = nowMs
                     )

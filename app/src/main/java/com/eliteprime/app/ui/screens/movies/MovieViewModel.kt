@@ -6,15 +6,20 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.R
+import com.eliteprime.app.data.config.CloudflareConfigRepository
 import com.eliteprime.app.data.config.ConfigRepository
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.model.LocalTrendingMedia
 import com.eliteprime.app.data.remote.TmdbApiService
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.ProfileRepository
 import com.eliteprime.app.data.repository.TheIntroDbRepository
+import com.eliteprime.app.data.repository.TmdbLogoRepository
 import com.eliteprime.app.data.repository.TrendingMediaRepository
 import com.eliteprime.app.data.repository.VodBrandRepository
 import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.domain.model.BrandKidsProfileConfig
+import com.eliteprime.app.domain.model.KidsCatalogFilter
 import com.eliteprime.app.domain.repository.PlaybackHistoryRepository
 import com.eliteprime.app.player.GlobalPlayerState
 import com.eliteprime.app.ui.tv.screens.cleanStreamName
@@ -61,8 +66,35 @@ class MovieViewModel @Inject constructor(
     private val trendingMediaRepository: TrendingMediaRepository,
     private val tmdbApiService: TmdbApiService,
     private val configRepository: ConfigRepository,
-    private val vodBrandRepository: VodBrandRepository
+    private val vodBrandRepository: VodBrandRepository,
+    private val tmdbLogoRepository: TmdbLogoRepository,
+    private val profileRepository: ProfileRepository,
+    private val cloudflareConfigRepository: CloudflareConfigRepository
 ) : AndroidViewModel(application) {
+
+    private val _heroLogoUrls = MutableStateFlow<Map<Long, String?>>(emptyMap())
+    val heroLogoUrls: StateFlow<Map<Long, String?>> = _heroLogoUrls.asStateFlow()
+    private val inFlightHeroLogoIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    fun resolveHeroLogo(movieId: Long, rawTitle: String, knownTmdbId: Int? = null) {
+        if (movieId <= 0L) return
+        if (_heroLogoUrls.value.containsKey(movieId)) return
+        if (!inFlightHeroLogoIds.add(movieId)) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val url = tmdbLogoRepository.resolveLogoForMedia(
+                    streamId = movieId,
+                    rawTitle = rawTitle,
+                    isSeries = false,
+                    knownTmdbId = knownTmdbId
+                )
+                _heroLogoUrls.update { it + (movieId to url) }
+            } finally {
+                inFlightHeroLogoIds.remove(movieId)
+            }
+        }
+    }
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
@@ -181,6 +213,26 @@ class MovieViewModel @Inject constructor(
                 loadTrendingMovies()
             }
             .launchIn(viewModelScope)
+
+        profileRepository.activeProfile
+            .map { "${it.id}:${it.isKids}:${it.favoriteMovieIds.size}" }
+            .distinctUntilChanged()
+            .drop(1)
+            .onEach {
+                loadedCountIds.clear()
+                _categoryCounts.value = emptyMap()
+                loadMovieShelves(forceRefresh = true)
+                loadTrendingMovies()
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private fun isMovieAllowedForKids(movie: Movie, kidsConfig: BrandKidsProfileConfig): Boolean {
+        if (KidsCatalogFilter.isBlockedForKids(movie.name)) return false
+        val catName = runCatching { movie.category.target?.categoryName }.getOrNull()
+        val catId = movie.remoteCategoryId ?: runCatching { movie.category.target?.categoryId }.getOrNull()
+        return KidsCatalogFilter.isAllowedVodCategory(catId, catName, kidsConfig) ||
+            (kidsConfig.normalizedVodCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(movie.name))
     }
 
     fun loadVodBrandCounts() {
@@ -194,15 +246,15 @@ class MovieViewModel @Inject constructor(
         trendingMoviesJob?.cancel()
         trendingMoviesJob = viewModelScope.launch(Dispatchers.IO) {
             val hideNonAr = preferenceRepository.hideNonArContent.value
+            val isKids = profileRepository.activeProfile.value.isKids
+            val kidsConfig = cloudflareConfigRepository.currentConfig().kidsProfile
             val movies = trendingMediaRepository.getTopTrendingLocalMovies(
                 limit = 20,
                 forceRefresh = forceRefresh
             )
-            val filtered = if (hideNonAr) {
-                movies.filter { shouldShowByContentFilter(it.media.name, true) }
-            } else {
-                movies
-            }
+            val filtered = movies
+                .let { list -> if (hideNonAr) list.filter { shouldShowByContentFilter(it.media.name, true) } else list }
+                .let { list -> if (isKids) list.filter { isMovieAllowedForKids(it.media, kidsConfig) } else list }
             _trendingOnAppMovies.value = filtered
             if (_heroMovies.value.size < 10 && (_recentlyAddedMovies.value.isNotEmpty() || filtered.isNotEmpty())) {
                 enrichMovieHeroPool(_recentlyAddedMovies.value, _topRatedMovies.value, hideNonAr)
@@ -252,10 +304,13 @@ class MovieViewModel @Inject constructor(
                     overviewOf = { it.plot }
                 )
 
+            val isKidsMode = profileRepository.activeProfile.value.isKids
+            val kidsConfig = cloudflareConfigRepository.brandConfig.value.kidsProfile
             val enrichedById = LinkedHashMap<Long, Movie>()
             val seenCleanTitles = HashSet<String>()
 
             fun addEnriched(movie: Movie) {
+                if (isKidsMode && !isMovieAllowedForKids(movie, kidsConfig)) return
                 val clean = cleanStreamName(movie.name).lowercase(Locale.ROOT)
                 if (clean.isNotBlank() && seenCleanTitles.add(clean)) {
                     enrichedById[movie.id] = movie
@@ -291,7 +346,10 @@ class MovieViewModel @Inject constructor(
                     }.getOrNull()
                 }
 
-                if (matched != null && (!hideNonAr || shouldShowByContentFilter(matched.name, true))) {
+                if (matched != null &&
+                    (!isKidsMode || isMovieAllowedForKids(matched, kidsConfig)) &&
+                    (!hideNonAr || isKidsMode || shouldShowByContentFilter(matched.name, true))
+                ) {
                     val genreNames: List<String> = runCatching {
                         gson.fromJson<List<String>>(cache.genreNamesJson, stringListType)
                     }.getOrDefault(emptyList())
@@ -333,7 +391,7 @@ class MovieViewModel @Inject constructor(
             // 2. Include any local recent/topRated/trending movies that already have full metadata persisted
             val trendingLocal = _trendingOnAppMovies.value.map { it.media }
             val candidatePool = (trendingLocal + recent + topRated)
-                .filter { !hideNonAr || shouldShowByContentFilter(it.name, true) }
+                .filter { (!isKidsMode || isMovieAllowedForKids(it, kidsConfig)) && (!hideNonAr || isKidsMode || shouldShowByContentFilter(it.name, true)) }
                 .distinctBy { it.id }
                 .sortedBy { HeroLanguagePrioritizer.classify(categoryNameOf(it), it.name, it.plot).rank }
 
@@ -345,6 +403,8 @@ class MovieViewModel @Inject constructor(
 
             if (enrichedById.isNotEmpty()) {
                 _heroMovies.value = prioritizeHeroList(enrichedById.values.toList())
+            } else if (isKidsMode) {
+                _heroMovies.value = candidatePool.take(10)
             }
 
             // 3. Targeted TMDB lookup for top hero candidates still missing plot/genre/rating
@@ -544,8 +604,12 @@ class MovieViewModel @Inject constructor(
             .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
             .build()
             .flow(),
-        preferenceRepository.hideNonArContent
-    ) { providerCats, hideNonAr ->
+        preferenceRepository.hideNonArContent,
+        profileRepository.activeProfile,
+        cloudflareConfigRepository.brandConfig
+    ) { providerCats, hideNonAr, activeProfile, brandConfig ->
+        val isKidsMode = activeProfile.isKids
+        val kidsConfig = brandConfig.kidsProfile
         val virtualCats = listOf(
             Category(id = CAT_ID_RECENTLY_ADDED, categoryName = getApplication<Application>().getString(R.string.nav_recently_added), isVirtual = true, order = -100),
             Category(id = CAT_ID_CONTINUE, categoryName = getApplication<Application>().getString(R.string.home_continue_watching), isVirtual = true, order = -99),
@@ -555,7 +619,8 @@ class MovieViewModel @Inject constructor(
             !it.isHidden && it.id > 0 &&
                 it.categoryName.lowercase() != "favorites" &&
                 it.categoryName.lowercase() != "recently added" &&
-                shouldShowByContentFilter(it.categoryName, hideNonAr)
+                (!isKidsMode || KidsCatalogFilter.isAllowedVodCategory(it.categoryId, it.categoryName, kidsConfig)) &&
+                (isKidsMode || shouldShowByContentFilter(it.categoryName, hideNonAr))
         }
         (virtualCats + filteredProvider).sortedBy { it.order }
     }
@@ -638,11 +703,18 @@ class MovieViewModel @Inject constructor(
             }.getOrDefault(emptyList())
         }
 
-        if (hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_CONTINUE) {
+        val isKidsMode = profileRepository.activeProfile.value.isKids
+        val kidsConfig = cloudflareConfigRepository.brandConfig.value.kidsProfile
+        val afterContentFilter = if (!isKidsMode && hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_CONTINUE) {
             val targetMax = if (query.isEmpty() && currentId == CAT_ID_RECENTLY_ADDED) RECENTLY_ADDED_LIMIT.toInt() else limit
             rawList.filter { shouldShowByContentFilter(it.name, true) }.take(targetMax)
         } else {
             rawList
+        }
+        if (isKidsMode) {
+            afterContentFilter.filter { isMovieAllowedForKids(it, kidsConfig) }
+        } else {
+            afterContentFilter
         }
     }.onStart { emit(emptyList()) }.flowOn(Dispatchers.IO)
 
@@ -755,25 +827,69 @@ class MovieViewModel @Inject constructor(
         shelvesJob = viewModelScope.launch(Dispatchers.IO) {
             val startTime = System.currentTimeMillis()
             val hideNonAr = preferenceRepository.hideNonArContent.value
+            val isKidsMode = profileRepository.activeProfile.value.isKids
+            val kidsConfig = cloudflareConfigRepository.brandConfig.value.kidsProfile
 
-            // 1. Instant query for recently added movies
+            // 1. Query all active movie categories (strictly Kids-filtered when Kids Profile is active)
+            val providerCats = runCatching {
+                categoryBox.query()
+                    .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
+                    .equal(Category_.isHidden, false)
+                    .order(Category_.order)
+                    .build().use { it.find() }
+            }.getOrDefault(emptyList())
+                .filter {
+                    (!isKidsMode || KidsCatalogFilter.isAllowedVodCategory(it.categoryId, it.categoryName, kidsConfig)) &&
+                        (isKidsMode || shouldShowByContentFilter(it.categoryName, hideNonAr))
+                }
+            val kidsAllowedRemoteIds = providerCats.mapNotNull { it.categoryId.takeIf { id -> id.isNotBlank() } }
+
+            // 2. Instant query for recently added movies
             val recent = runCatching {
-                movieBox.query().orderDesc(Movie_.id).build().use { q ->
-                    if (hideNonAr) {
-                        q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                if (isKidsMode) {
+                    if (kidsAllowedRemoteIds.isNotEmpty()) {
+                        movieBox.query()
+                            .`in`(Movie_.remoteCategoryId, kidsAllowedRemoteIds.toTypedArray(), StringOrder.CASE_INSENSITIVE)
+                            .orderDesc(Movie_.id)
+                            .build().use { it.find(0, 40) }
+                            .filter { isMovieAllowedForKids(it, kidsConfig) }.take(25)
                     } else {
-                        q.find(0, 25)
+                        movieBox.query().orderDesc(Movie_.id).build().use { q ->
+                            q.find(0, 250).filter { isMovieAllowedForKids(it, kidsConfig) }.take(25)
+                        }
+                    }
+                } else {
+                    movieBox.query().orderDesc(Movie_.id).build().use { q ->
+                        if (hideNonAr) {
+                            q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                        } else {
+                            q.find(0, 25)
+                        }
                     }
                 }
             }.getOrDefault(emptyList())
 
-            // 2. Instant query for top rated movies
+            // 3. Instant query for top rated movies
             val topRated = runCatching {
-                movieBox.query().orderDesc(Movie_.rating).build().use { q ->
-                    if (hideNonAr) {
-                        q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                if (isKidsMode) {
+                    if (kidsAllowedRemoteIds.isNotEmpty()) {
+                        movieBox.query()
+                            .`in`(Movie_.remoteCategoryId, kidsAllowedRemoteIds.toTypedArray(), StringOrder.CASE_INSENSITIVE)
+                            .orderDesc(Movie_.rating)
+                            .build().use { it.find(0, 40) }
+                            .filter { isMovieAllowedForKids(it, kidsConfig) }.take(25)
                     } else {
-                        q.find(0, 25)
+                        movieBox.query().orderDesc(Movie_.rating).build().use { q ->
+                            q.find(0, 250).filter { isMovieAllowedForKids(it, kidsConfig) }.take(25)
+                        }
+                    }
+                } else {
+                    movieBox.query().orderDesc(Movie_.rating).build().use { q ->
+                        if (hideNonAr) {
+                            q.find(0, 120).filter { shouldShowByContentFilter(it.name, true) }.take(25)
+                        } else {
+                            q.find(0, 25)
+                        }
                     }
                 }
             }.getOrDefault(emptyList())
@@ -782,16 +898,6 @@ class MovieViewModel @Inject constructor(
             _topRatedMovies.value = topRated
             enrichRecentMoviesArtwork(recent)
             enrichMovieHeroPool(recent, topRated, hideNonAr)
-
-            // 3. Query all active movie categories
-            val providerCats = runCatching {
-                categoryBox.query()
-                    .equal(Category_.type, "movie", StringOrder.CASE_INSENSITIVE)
-                    .equal(Category_.isHidden, false)
-                    .order(Category_.order)
-                    .build().use { it.find() }
-            }.getOrDefault(emptyList())
-                .filter { shouldShowByContentFilter(it.categoryName, hideNonAr) }
 
             // 4. INSTANT BULK CATEGORY COUNTS VIA ObjectBox findStrings() (< 10ms total!)
             val remoteCatIds = runCatching {
@@ -918,6 +1024,7 @@ class MovieViewModel @Inject constructor(
     fun toggleFavorite(movie: Movie) {
         movie.isFavorite = !movie.isFavorite
         movieBox.put(movie)
+        profileRepository.recordFavoriteChange(ProfileRepository.TYPE_MOVIE, movie.id, movie.isFavorite)
     }
 
     fun removeFromHistory(movie: Movie) {

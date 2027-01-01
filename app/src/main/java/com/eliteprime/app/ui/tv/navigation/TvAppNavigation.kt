@@ -4,8 +4,11 @@ import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
@@ -44,6 +47,7 @@ import com.eliteprime.app.data.local.entity.PlaybackHistory
 import com.eliteprime.app.ui.navigation.LastDestinationStore
 import com.eliteprime.app.ui.navigation.LaunchBootstrapScreen
 import com.eliteprime.app.ui.navigation.RememberLastDestinationEffect
+import com.eliteprime.app.ui.theme.LocalActiveProfile
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -62,24 +66,51 @@ fun TvAppNavigation(
     globalPlayerState: GlobalPlayerState,
     lastDestinationStore: LastDestinationStore,
     modifier: Modifier = Modifier,
-    startDestination: String = "login"
+    startDestination: String = "login",
+    skipLastDestinationRestore: Boolean = false
 ) {
     val defaultLanding = "home"
 
-    val initialRestoreRoute = rememberSaveable(startDestination) {
-        if (startDestination == defaultLanding) {
+    val initialRestoreRoute = rememberSaveable(startDestination, skipLastDestinationRestore) {
+        if (startDestination == defaultLanding && !skipLastDestinationRestore) {
             lastDestinationStore.resolveRestoreRoute(isTv = true).orEmpty()
         } else {
             ""
         }
     }.ifBlank { null }
-    val isBootstrappingState = rememberSaveable(startDestination) {
+    val isBootstrappingState = rememberSaveable(startDestination, skipLastDestinationRestore) {
         mutableStateOf(initialRestoreRoute != null)
     }
     val effectiveStartDestination = if (initialRestoreRoute != null) {
         LastDestinationStore.BOOTSTRAP_ROUTE
     } else {
         startDestination
+    }
+
+    val activeProfileId = LocalActiveProfile.current.id
+    var lastAppliedProfileId by rememberSaveable { mutableStateOf(activeProfileId) }
+    LaunchedEffect(activeProfileId) {
+        if (activeProfileId != lastAppliedProfileId) {
+            lastAppliedProfileId = activeProfileId
+            globalPlayerState.hide()
+            playerEngine.stop()
+            lastDestinationStore.clear()
+            val currentRoute = navController.currentDestination?.route
+            if (startDestination == defaultLanding &&
+                currentRoute != null &&
+                currentRoute != "login" &&
+                (currentRoute != defaultLanding || navController.previousBackStackEntry != null)
+            ) {
+                navController.navigate(defaultLanding) {
+                    popUpTo(navController.graph.id) {
+                        inclusive = true
+                        saveState = false
+                    }
+                    launchSingleTop = true
+                    restoreState = false
+                }
+            }
+        }
     }
 
     RememberLastDestinationEffect(

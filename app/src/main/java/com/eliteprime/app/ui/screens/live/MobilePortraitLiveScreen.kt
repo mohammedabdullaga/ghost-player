@@ -607,7 +607,11 @@ fun MobilePortraitLiveScreen(
 
                 // D. LIVE NETWORK BRAND CARDS + EXPANDABLE ACCORDION LIST
                 val brandConfig = LocalBrandConfig.current
-                val liveBrandCards = remember(brandConfig) { brandConfig.liveBrandCards() }
+                val isKidsProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+                val liveBrandCards = remember(brandConfig, isKidsProfile) {
+                    val base = brandConfig.liveBrandCards()
+                    if (isKidsProfile) com.eliteprime.app.domain.model.KidsCatalogFilter.filterBrandCards(base, brandConfig.kidsProfile) else base
+                }
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier

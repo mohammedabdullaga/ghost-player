@@ -2,8 +2,8 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/meem_bg" />
     <item
-        android:width="180dp"
-        android:height="140dp"
+        android:width="240dp"
+        android:height="79dp"
         android:drawable="@drawable/app_logo"
         android:gravity="center" />
 </layer-list>

@@ -54,7 +54,8 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Surface as TvSurface
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.ui.components.MeemFastImage
+import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.R
 import com.eliteprime.app.data.local.entity.Category
 import com.eliteprime.app.data.local.entity.PlaybackHistory
@@ -273,6 +274,15 @@ fun TvSeriesScreen(
     val currentFeaturedItem = remember(eligibleBannerItems, safeHeroIndex) {
         eligibleBannerItems.getOrNull(safeHeroIndex)
     }
+    val heroLogoUrls by viewModel.heroLogoUrls.collectAsState()
+    LaunchedEffect(currentFeaturedItem?.series?.id) {
+        val hero = currentFeaturedItem ?: return@LaunchedEffect
+        viewModel.resolveHeroLogo(
+            seriesId = hero.series.id,
+            rawTitle = hero.rawTitle,
+            knownTmdbId = hero.series.tmdbId.takeIf { it > 0L }?.toInt()
+        )
+    }
 
     // Restore TV D-pad focus directly onto the exact brand card when returning from BrandSeriesScreen
     LaunchedEffect(pendingReturnBrandId) {
@@ -331,9 +341,16 @@ fun TvSeriesScreen(
 
     val categoryCounts by viewModel.categoryCountsByRemoteId.collectAsState()
 
+    val isHeroScrolled by remember {
+        derivedStateOf {
+            scrollState.firstVisibleItemIndex > 0 || scrollState.firstVisibleItemScrollOffset > 36
+        }
+    }
+
     MeemTvRailScaffold(
         activeTab = TvNavTab.SERIES,
         topBarFocusRequester = topBarFocusRequester,
+        isContentScrolled = isHeroScrolled,
         onTabSelected = { tab ->
             when (tab) {
                 TvNavTab.HOME -> onNavigateToHome()
@@ -354,38 +371,37 @@ fun TvSeriesScreen(
             contentPadding = PaddingValues(top = 18.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // ITEM 1: ASYMMETRIC SPLIT EDITORIAL HERO STAGE
+            // ITEM 1: UNIFIED FULL-BLEED CINEMATIC HERO STAGE
             item {
                 currentFeaturedItem?.let { hero ->
-                    MeemEditorialHeroStage(
+                    var localFav by remember(hero.series.id) { mutableStateOf(hero.series.isFavorite) }
+                    com.eliteprime.app.ui.components.MeemDynamicHeroSection(
                         title = hero.cleanTitle,
-                        overview = hero.overview,
-                        posterUrl = hero.posterUrl,
-                        backdropUrl = hero.backdropUrl,
+                        backdropUrl = hero.backdropUrl ?: hero.posterUrl,
+                        statusBadge = stringResource(R.string.nav_series),
+                        subtitle = hero.overview,
+                        tmdbLogoUrl = heroLogoUrls[hero.series.id],
+                        isInWatchlist = localFav,
+                        onWatchNow = { onSeriesClick(hero.series) },
+                        onToggleWatchlist = {
+                            localFav = !localFav
+                            viewModel.toggleFavorite(hero.series)
+                        },
+                        onDetails = { onSeriesClick(hero.series) },
+                        isTv = true,
+                        heroHeight = 360.dp,
+                        totalSlides = eligibleBannerItems.size,
+                        activeSlideIndex = safeHeroIndex,
                         rating = hero.voteAverage,
-                        qualityTag = hero.qualityTag,
                         year = hero.year,
+                        qualityTag = hero.qualityTag,
                         genre = hero.genre,
-                        eyebrow = stringResource(R.string.nav_series),
-                        currentIndex = safeHeroIndex,
-                        totalCount = eligibleBannerItems.size,
+                        primaryButtonLabel = stringResource(R.string.action_watch_series),
+                        watchFocusRequester = heroPrimaryFocusRequester,
                         modifier = Modifier
                             .padding(horizontal = 24.dp)
                             .onFocusChanged { heroHasFocus = it.hasFocus }
-                    ) {
-                        NeonPrimaryTvButton(
-                            text = stringResource(R.string.action_watch_series),
-                            icon = Icons.Default.PlayArrow,
-                            focusRequester = heroPrimaryFocusRequester,
-                            onClick = { onSeriesClick(hero.series) }
-                        )
-
-                        NeonSecondaryTvButton(
-                            text = stringResource(R.string.action_more_details),
-                            icon = Icons.Default.Info,
-                            onClick = { onSeriesClick(hero.series) }
-                        )
-                    }
+                    )
                 } ?: Spacer(modifier = Modifier.height(160.dp))
             }
 
@@ -405,7 +421,11 @@ fun TvSeriesScreen(
             // ITEM 3: BROWSE SERIES BY BRAND HORIZONTAL SHELF (Cloudflare Series surface cards with offline fallback)
             item(key = "tv_browse_series_by_brand_shelf") {
                 val brandConfig = LocalBrandConfig.current
-                val seriesBrandCards = remember(brandConfig) { brandConfig.seriesBrandCards() }
+                val isKidsProfile = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+                val seriesBrandCards = remember(brandConfig, isKidsProfile) {
+                    val base = brandConfig.seriesBrandCards()
+                    if (isKidsProfile) com.eliteprime.app.domain.model.KidsCatalogFilter.filterBrandCards(base, brandConfig.kidsProfile) else base
+                }
                 if (seriesBrandCards.isNotEmpty()) {
                     DynamicBrandCardsRow(
                         cards = seriesBrandCards,
@@ -416,7 +436,7 @@ fun TvSeriesScreen(
                         cardWidth = 204.dp,
                         modifier = Modifier.onFocusChanged { brandShelfHasFocus = it.hasFocus }
                     )
-                } else {
+                } else if (!isKidsProfile) {
                     BrowseSeriesByBrandShelf(
                         brandCounts = seriesBrandCounts,
                         onBrandClick = { brandId ->
@@ -465,7 +485,10 @@ fun TvSeriesScreen(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
                         ) {
-                            itemsIndexed(continueWatching, key = { _, h -> h.id }) { _, history ->
+                            itemsIndexed(
+                                continueWatching,
+                                key = { idx, h -> "tvs_cw_${h.type}_${h.streamId}_${h.seriesId ?: 0L}_$idx" }
+                            ) { _, history ->
                                 ContinueWatchingCard(
                                     history = history,
                                     onClick = { onResumeHistoryItem(history) },
@@ -996,9 +1019,14 @@ private fun SeriesPosterCard(
             }
             .then(
                 if (isFocused) {
-                    Modifier
-                        .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
-                        .border(2.dp, AppColors.Brand, RoundedCornerShape(16.dp))
+                    val base = Modifier.border(2.dp, AppColors.Brand, RoundedCornerShape(16.dp))
+                    if (DeviceRenderProfile.isReducedTier()) {
+                        base
+                    } else {
+                        Modifier
+                            .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                            .then(base)
+                    }
                 } else {
                     Modifier.border(1.dp, AppColors.Outline, RoundedCornerShape(16.dp))
                 }
@@ -1006,25 +1034,22 @@ private fun SeriesPosterCard(
             .clip(RoundedCornerShape(16.dp))
             .background(AppColors.CanvasElevated)
     ) {
-        // Pure unobstructed 2:3 artwork — Ghost TV logo fallback when missing/failed
+        // Pure unobstructed 2:3 artwork — zero-subcomposition downsampled AsyncImage
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .background(AppColors.Surface)
         ) {
-            if (posterUrl != null) {
-                SubcomposeAsyncImage(
-                    model = posterUrl,
-                    contentDescription = cleanTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
-            }
+            MeemFastImage(
+                url = posterUrl,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 300,
+                targetHeightPx = 450,
+                logoScale = 0.56f
+            )
         }
 
         // Generous fixed-height footer so title + rating/year/tags NEVER clip below card edges
@@ -1310,18 +1335,15 @@ private fun ContinueWatchingCard(
                 .aspectRatio(16f / 9f)
                 .background(AppColors.Surface)
         ) {
-            if (validCwArtwork != null) {
-                SubcomposeAsyncImage(
-                    model = validCwArtwork,
-                    contentDescription = cleanTitle,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                    error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f) }
-                )
-            } else {
-                MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.48f)
-            }
+            MeemFastImage(
+                url = validCwArtwork,
+                contentDescription = cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 440,
+                targetHeightPx = 248,
+                logoScale = 0.48f
+            )
 
             LinearProgressIndicator(
                 progress = { progress },

@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import android.app.Application
 import android.util.Log
 import com.eliteprime.app.R
+import com.eliteprime.app.data.config.CloudflareConfigRepository
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.repository.CategoryOrderHelper
 import com.eliteprime.app.data.repository.PreferenceRepository
+import com.eliteprime.app.data.repository.ProfileRepository
 import com.eliteprime.app.data.repository.XtreamRepository
+import com.eliteprime.app.domain.model.KidsCatalogFilter
 import com.eliteprime.app.domain.model.StreamInfo
 import com.eliteprime.app.domain.model.StreamType
 import com.eliteprime.app.player.GlobalPlayerState
@@ -52,6 +55,8 @@ class LiveViewModel @Inject constructor(
     val preferenceRepository: PreferenceRepository,
     val liveAudioInjectorManager: LiveAudioInjectorManager,
     private val lastDestinationStore: LastDestinationStore,
+    private val profileRepository: ProfileRepository,
+    private val cloudflareConfigRepository: CloudflareConfigRepository,
     private val application: Application,
     private val savedHandle: SavedStateHandle
 ) : ViewModel() {
@@ -177,19 +182,29 @@ class LiveViewModel @Inject constructor(
             val q = customGroupBox.query().build()
             q.flow().onCompletion { runCatching { q.close() } }
         },
-        preferenceRepository.hideNonArContent
-    ) { providerCats, customGroups, hideNonAr ->
+        preferenceRepository.hideNonArContent,
+        profileRepository.activeProfile,
+        cloudflareConfigRepository.brandConfig
+    ) { providerCats, customGroups, hideNonAr, activeProfile, brandConfig ->
+        val isKidsMode = activeProfile.isKids
+        val kidsConfig = brandConfig.kidsProfile
         val virtualCats = listOf(
             Category(id = CAT_ID_FAVORITES, categoryName = application.getString(R.string.nav_favorites), isVirtual = true),
             Category(id = CAT_ID_RECENT, categoryName = application.getString(R.string.nav_recent), isVirtual = true)
         )
-        val customGroupCats = customGroups
-            .filter { it.groupType == "live" }
-            .map { cg ->
-                Category(id = cg.id + 1000000, categoryName = cg.name, isVirtual = true, order = cg.groupOrder)
-            }
+        val customGroupCats = if (isKidsMode) {
+            emptyList()
+        } else {
+            customGroups
+                .filter { it.groupType == "live" }
+                .map { cg ->
+                    Category(id = cg.id + 1000000, categoryName = cg.name, isVirtual = true, order = cg.groupOrder)
+                }
+        }
         val filteredProviderCats = providerCats.filter {
-            it.type == "live" && !it.isHidden && shouldShowByContentFilter(it.categoryName, hideNonAr)
+            it.type == "live" && !it.isHidden &&
+                (!isKidsMode || KidsCatalogFilter.isAllowedLiveCategory(it.categoryId, it.categoryName, kidsConfig)) &&
+                (isKidsMode || shouldShowByContentFilter(it.categoryName, hideNonAr))
         }
         (virtualCats + customGroupCats + filteredProviderCats).sortedBy { it.order }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -207,6 +222,13 @@ class LiveViewModel @Inject constructor(
 
     init {
         preferenceRepository.hideNonArContent
+            .drop(1)
+            .onEach { _channelRefreshTrigger.tryEmit(Unit) }
+            .launchIn(viewModelScope)
+
+        profileRepository.activeProfile
+            .map { "${it.id}:${it.isKids}:${it.favoriteLiveIds.size}" }
+            .distinctUntilChanged()
             .drop(1)
             .onEach { _channelRefreshTrigger.tryEmit(Unit) }
             .launchIn(viewModelScope)
@@ -392,10 +414,26 @@ class LiveViewModel @Inject constructor(
                 }.getOrDefault(emptyList())
             }
 
-            if (hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_RECENT) {
+            val isKidsMode = profileRepository.activeProfile.value.isKids
+            val kidsConfig = cloudflareConfigRepository.brandConfig.value.kidsProfile
+            val afterContentFilter = if (!isKidsMode && hideNonAr && currentId != CAT_ID_FAVORITES && currentId != CAT_ID_RECENT) {
                 rawChannels.filter { shouldShowByContentFilter(it.name, true) }
             } else {
                 rawChannels
+            }
+            if (isKidsMode) {
+                afterContentFilter.filter { ch ->
+                    if (KidsCatalogFilter.isBlockedForKids(ch.name)) {
+                        false
+                    } else {
+                        val catName = runCatching { ch.category.target?.categoryName }.getOrNull()
+                        val catId = ch.remoteCategoryId ?: runCatching { ch.category.target?.categoryId }.getOrNull()
+                        KidsCatalogFilter.isAllowedLiveCategory(catId, catName, kidsConfig) ||
+                            (kidsConfig.normalizedLiveCategoryIds().isEmpty() && KidsCatalogFilter.matchesKidsKeyword(ch.name))
+                    }
+                }
+            } else {
+                afterContentFilter
             }
         } finally {
             runCatching { boxStore.closeThreadResources() }
@@ -729,6 +767,7 @@ class LiveViewModel @Inject constructor(
 
     fun toggleFavorite(channel: LiveStream) {
         channel.isFavorite = !channel.isFavorite
+        profileRepository.recordFavoriteChange(ProfileRepository.TYPE_LIVE, channel.id, channel.isFavorite)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 liveBox.put(channel)

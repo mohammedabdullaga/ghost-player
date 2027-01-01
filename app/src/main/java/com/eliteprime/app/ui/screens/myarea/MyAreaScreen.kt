@@ -87,7 +87,8 @@ enum class HistorySubFilter(@param:StringRes val labelRes: Int, val icon: ImageV
 class MyAreaViewModel @Inject constructor(
     boxStore: BoxStore,
     private val xtreamRepository: XtreamRepository,
-    private val playbackHistoryRepository: PlaybackHistoryRepository
+    private val playbackHistoryRepository: PlaybackHistoryRepository,
+    private val profileRepository: com.eliteprime.app.data.repository.ProfileRepository
 ) : ViewModel() {
     private val liveBox = boxStore.boxFor(LiveStream::class.java)
     private val movieBox = boxStore.boxFor(Movie::class.java)
@@ -148,16 +149,19 @@ class MyAreaViewModel @Inject constructor(
     fun toggleFavorite(movie: Movie) {
         movie.isFavorite = !movie.isFavorite
         movieBox.put(movie)
+        profileRepository.recordFavoriteChange(com.eliteprime.app.data.repository.ProfileRepository.TYPE_MOVIE, movie.id, movie.isFavorite)
     }
 
     fun toggleFavorite(series: Series) {
         series.isFavorite = !series.isFavorite
         seriesBox.put(series)
+        profileRepository.recordFavoriteChange(com.eliteprime.app.data.repository.ProfileRepository.TYPE_SERIES, series.id, series.isFavorite)
     }
 
     fun toggleFavorite(channel: LiveStream) {
         channel.isFavorite = !channel.isFavorite
         liveBox.put(channel)
+        profileRepository.recordFavoriteChange(com.eliteprime.app.data.repository.ProfileRepository.TYPE_LIVE, channel.id, channel.isFavorite)
     }
 
     fun removeFromHistory(history: PlaybackHistory) {

@@ -360,6 +360,9 @@ fun TvSettingsScreen(
                     }
 
                     TvSettingCategory.HOME_DISPLAY -> {
+                        val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+                        val askProfileOnLaunch by viewModel.askProfileOnLaunch.collectAsStateWithLifecycle()
+                        val openProfilePicker = com.eliteprime.app.ui.theme.LocalOpenProfilePicker.current
                         TvHomeDisplaySettingsContent(
                             category = selectedCategory,
                             currentLanguage = uiState.language,
@@ -367,6 +370,10 @@ fun TvSettingsScreen(
                             allowThemeSwitch = brandConfig.ui.allowUserThemeSwitch,
                             activeThemePreset = userThemePreset ?: brandConfig.theme.defaultPreset,
                             onThemePresetChange = { viewModel.setUserThemePreset(it) },
+                            activeProfileName = activeProfile.name,
+                            askProfileOnLaunch = askProfileOnLaunch,
+                            onOpenProfilePicker = openProfilePicker,
+                            onAskProfileOnLaunchChange = { viewModel.setAskProfileOnLaunch(it) },
                             tasteSummary = stringResource(
                                 R.string.settings_taste_summary,
                                 tasteProfile.selectedGenres.size,
@@ -843,6 +850,10 @@ private fun TvHomeDisplaySettingsContent(
     allowThemeSwitch: Boolean,
     activeThemePreset: String,
     onThemePresetChange: (String) -> Unit,
+    activeProfileName: String,
+    askProfileOnLaunch: Boolean,
+    onOpenProfilePicker: () -> Unit,
+    onAskProfileOnLaunchChange: (Boolean) -> Unit,
     tasteSummary: String,
     onRerunOnboarding: () -> Unit,
     homeShelves: List<HomeShelfItemConfig>,
@@ -864,6 +875,36 @@ private fun TvHomeDisplaySettingsContent(
                 subtitle = stringResource(category.subtitleRes),
                 isTv = true
             )
+        }
+
+        item(key = "tv_settings_profiles") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsSectionHeader(
+                    title = stringResource(R.string.settings_profiles_section),
+                    subtitle = stringResource(R.string.settings_profiles_desc, activeProfileName)
+                )
+                SettingsGroupCard {
+                    SettingsGroupRow(
+                        title = stringResource(R.string.profiles_switch_title),
+                        subtitle = stringResource(R.string.settings_profiles_desc, activeProfileName),
+                        icon = Icons.Default.Person,
+                        isTv = true,
+                        showChevron = true,
+                        onClick = onOpenProfilePicker
+                    )
+                    SettingsRowDivider()
+                    SettingsGroupRow(
+                        title = stringResource(R.string.settings_profiles_startup_title),
+                        subtitle = stringResource(R.string.settings_profiles_startup_desc),
+                        icon = Icons.Default.People,
+                        isTv = true,
+                        onClick = { onAskProfileOnLaunchChange(!askProfileOnLaunch) },
+                        trailing = {
+                            SettingsCapsuleToggle(checked = askProfileOnLaunch)
+                        }
+                    )
+                }
+            }
         }
 
         if (allowThemeSwitch) {
@@ -1870,6 +1911,43 @@ private fun TvAboutSettingsContent(
                 SettingsSectionHeader(title = stringResource(R.string.settings_about_app_info))
                 val brandConfig = com.eliteprime.app.ui.theme.LocalBrandConfig.current
                 SettingsGroupCard {
+                    // Brand Identity Header Banner
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        SettingsPalette.Accent.copy(alpha = 0.10f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MeemLogo(
+                            height = 36.dp,
+                            maxWidth = 184.dp,
+                            variant = MeemLogoVariant.WORDMARK,
+                            brandConfigOverride = brandConfig
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = SettingsPalette.Accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, SettingsPalette.Accent.copy(alpha = 0.34f))
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                color = SettingsPalette.Accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    SettingsRowDivider(startIndent = 16.dp)
                     TvAboutKeyValueRow(
                         label = stringResource(R.string.settings_about_app_name),
                         value = brandConfig.resolvedAppName()

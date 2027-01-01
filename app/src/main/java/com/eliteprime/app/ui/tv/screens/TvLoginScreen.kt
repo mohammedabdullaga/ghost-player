@@ -159,7 +159,10 @@ fun TvLoginScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            MeemLogo(textSize = 24.sp)
+                            MeemLogo(
+                                height = 44.dp,
+                                maxWidth = 220.dp
+                            )
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME}",
                                 color = SettingsPalette.TextMuted,
@@ -415,7 +418,7 @@ fun TvLoginScreen(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Wifi,
+                                        imageVector = Icons.Default.Public,
                                         contentDescription = null,
                                         tint = SettingsPalette.Accent,
                                         modifier = Modifier.size(14.dp)
@@ -438,6 +441,7 @@ fun TvLoginScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(
+                                    modifier = Modifier.padding(16.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
@@ -447,9 +451,12 @@ fun TvLoginScreen(
                                         strokeWidth = 3.dp
                                     )
                                     Text(
-                                        text = stringResource(R.string.login_qr_generating),
+                                        text = pairingState.message.takeIf {
+                                            pairingState.status == ProviderQrPairingStatus.ERROR && !it.isNullOrBlank()
+                                        } ?: stringResource(R.string.login_qr_generating),
                                         color = SettingsPalette.TextMuted,
-                                        fontSize = 12.sp
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                             }

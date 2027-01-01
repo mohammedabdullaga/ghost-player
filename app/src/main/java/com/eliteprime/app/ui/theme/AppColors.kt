@@ -89,17 +89,13 @@ object AppColors {
         get() = if (isExactClassicDefault) Color(0xFF57C9FF) else activePalette.primary
 
     val Divider: Color
-        get() = when {
-            isExactClassicDefault -> Color(0x14FFFFFF)
-            activePalette.isVelvetRose -> activePalette.divider.copy(alpha = 0.85f)
-            else -> activePalette.divider.copy(alpha = 0.65f)
-        }
+        get() = if (isExactClassicDefault) Color(0x14FFFFFF) else activePalette.divider.copy(alpha = 0.85f)
 
     val Outline: Color
-        get() = when {
-            isExactClassicDefault -> Color(0x1FFFFFFF)
-            activePalette.isVelvetRose -> lerp(activePalette.divider, activePalette.secondary, 0.28f)
-            else -> lerp(activePalette.divider, activePalette.primary, 0.22f)
+        get() = if (isExactClassicDefault) {
+            Color(0x1FFFFFFF)
+        } else {
+            lerp(activePalette.divider, activePalette.secondary, 0.26f)
         }
 
     val HeroTop: Color

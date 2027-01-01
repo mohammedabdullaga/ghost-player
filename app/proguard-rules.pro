@@ -170,6 +170,7 @@
 -keep class com.eliteprime.app.data.remote.TmdbSearchResult { *; }
 -keep class com.eliteprime.app.data.remote.TmdbImagesResponse { *; }
 -keep class com.eliteprime.app.data.remote.TmdbImageLogo { *; }
+-keep class com.eliteprime.app.data.remote.TmdbMediaDetailsResponse { *; }
 
 -keep class com.eliteprime.app.data.remote.TheSportsDb* { *; }
 -keep class com.eliteprime.app.data.remote.Espn* { *; }
@@ -182,6 +183,10 @@
 -keep class com.eliteprime.app.data.model.MatchedRadarChannel { *; }
 -keep class com.eliteprime.app.data.model.CachedMatchedChannelGroup { *; }
 -keep class com.eliteprime.app.data.model.ChannelMatchTier { *; }
+
+# Taste Personalization Gson-persisted onboarding seed DTO
+# (TasteScoringEngine scoring logic itself remains obfuscated)
+-keep class com.eliteprime.app.data.personalization.TasteScoringEngine$OnboardingSeedTitle { *; }
 
 # -------------------------------------------------------------------------
 # 6. Kotlinx Serialization (@Serializable — BrandConfig, CloudSync, ControlPlane)

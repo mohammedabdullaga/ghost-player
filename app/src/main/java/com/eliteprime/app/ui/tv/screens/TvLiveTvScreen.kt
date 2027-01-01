@@ -94,6 +94,7 @@ import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlayerViewMode
 import com.eliteprime.app.ui.components.AppBackground
+import com.eliteprime.app.ui.components.LiveChannelZapBanner
 import com.eliteprime.app.ui.components.MeemThumbnailPlaceholder
 import com.eliteprime.app.ui.components.TvExitDialog
 import com.eliteprime.app.ui.screens.live.LiveViewModel
@@ -195,6 +196,21 @@ fun TvLiveTvScreen(
     var showFullscreenSubtitleDialog by remember { mutableStateOf(false) }
     var showTimeshiftWelcomeStudio by remember { mutableStateOf(false) }
     var fullscreenInteractionTick by remember { mutableIntStateOf(0) }
+    var zapBannerTick by remember { mutableIntStateOf(0) }
+    var showZapBanner by remember { mutableStateOf(false) }
+
+    LaunchedEffect(zapBannerTick) {
+        if (zapBannerTick > 0) {
+            showZapBanner = true
+            delay(2500L)
+            showZapBanner = false
+        }
+    }
+
+    val triggerChannelZap: (Int) -> Unit = { delta ->
+        viewModel.switchChannelRelative(delta)
+        zapBannerTick++
+    }
 
     var rootOffsetInWindow by remember { mutableStateOf(Offset.Zero) }
     var previewLeftPx by remember { mutableIntStateOf(0) }
@@ -463,6 +479,35 @@ fun TvLiveTvScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(AppColors.Canvas)
+            .onPreviewKeyEvent { event ->
+                if (isFullScreen && !isAnyFullscreenDialogOpen && event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.ChannelUp, Key.PageUp -> {
+                            triggerChannelZap(1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.ChannelDown, Key.PageDown -> {
+                            triggerChannelZap(-1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionUp -> if (!showFullscreenControls) {
+                            triggerChannelZap(1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionDown -> if (!showFullscreenControls) {
+                            triggerChannelZap(-1)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight -> if (!showFullscreenControls) {
+                            showZapBanner = false
+                            showFullscreenControls = true
+                            fullscreenInteractionTick++
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
+                false
+            }
             .onGloballyPositioned { coords ->
                 rootOffsetInWindow = coords.positionInWindow()
             }
@@ -1150,11 +1195,19 @@ fun TvLiveTvScreen(
                             fullscreenInteractionTick++
                             when (event.key) {
                                 Key.ChannelUp, Key.PageUp -> {
-                                    viewModel.switchChannelRelative(1)
+                                    triggerChannelZap(1)
                                     return@onPreviewKeyEvent true
                                 }
                                 Key.ChannelDown, Key.PageDown -> {
-                                    viewModel.switchChannelRelative(-1)
+                                    triggerChannelZap(-1)
+                                    return@onPreviewKeyEvent true
+                                }
+                                Key.DirectionUp -> if (!showFullscreenControls && !isAnyFullscreenDialogOpen) {
+                                    triggerChannelZap(1)
+                                    return@onPreviewKeyEvent true
+                                }
+                                Key.DirectionDown -> if (!showFullscreenControls && !isAnyFullscreenDialogOpen) {
+                                    triggerChannelZap(-1)
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -1173,16 +1226,17 @@ fun TvLiveTvScreen(
                                 if (event.type == KeyEventType.KeyDown) {
                                     when (event.key) {
                                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight -> {
+                                            showZapBanner = false
                                             showFullscreenControls = true
                                             fullscreenInteractionTick++
                                             true
                                         }
                                         Key.DirectionUp, Key.ChannelUp, Key.PageUp -> {
-                                            viewModel.switchChannelRelative(1)
+                                            triggerChannelZap(1)
                                             true
                                         }
                                         Key.DirectionDown, Key.ChannelDown, Key.PageDown -> {
-                                            viewModel.switchChannelRelative(-1)
+                                            triggerChannelZap(-1)
                                             true
                                         }
                                         else -> false
@@ -1227,13 +1281,29 @@ fun TvLiveTvScreen(
                     contentType = PlayerContentType.LIVE_TV,
                     hasNextEpisode = uiState.filteredChannels.size > 1,
                     hasPreviousEpisode = uiState.filteredChannels.size > 1,
-                    onNextEpisode = { viewModel.switchChannelRelative(1) },
-                    onPreviousEpisode = { viewModel.switchChannelRelative(-1) },
+                    onNextEpisode = { triggerChannelZap(1) },
+                    onPreviousEpisode = { triggerChannelZap(-1) },
                     channelLogoUrl = previewChannel?.streamIcon,
                     videoFormat = videoFormat,
                     showLiveCommentaryStudio = isStudioAvailable,
                     commentaryStudioLabel = studioButtonLabel,
                     modifier = Modifier.fillMaxSize()
+                )
+
+                val currentZapIndex = remember(previewChannel?.id, uiState.filteredChannels) {
+                    val idx = uiState.filteredChannels.indexOfFirst { it.id == previewChannel?.id }
+                    if (idx >= 0) idx + 1 else 0
+                }
+                LiveChannelZapBanner(
+                    visible = showZapBanner && !showFullscreenControls && !isAnyFullscreenDialogOpen,
+                    channelName = previewChannel?.name ?: "",
+                    channelLogoUrl = previewChannel?.streamIcon,
+                    channelNumber = currentZapIndex,
+                    totalChannels = uiState.filteredChannels.size,
+                    categoryName = uiState.selectedCategory?.categoryName,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 30.dp)
                 )
 
                 if (showFullscreenDiagnostics) {

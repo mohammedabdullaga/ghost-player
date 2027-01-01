@@ -23,4 +23,7 @@ keystore/
 cloudflare-panel/.wrangler/
 cloudflare-panel/node_modules/
 cloudflare-panel/.dev.vars
+cloudflare-qr-login/.wrangler/
+cloudflare-qr-login/node_modules/
+cloudflare-qr-login/.dev.vars
 Ghost_Player.apk

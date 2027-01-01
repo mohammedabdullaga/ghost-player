@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
+import com.eliteprime.app.util.DeviceRenderProfile
 import com.eliteprime.app.R
 import com.eliteprime.app.ui.theme.AppColors
 import com.eliteprime.app.ui.theme.LocalBrandStyle
@@ -80,9 +80,12 @@ fun MeemAppLogoPlaceholder(
     val appName = brandConfig.resolvedAppName()
     val remoteLogoUrl = brandConfig.resolvedInsideLogoUrl()
     var logoFailed by remember(remoteLogoUrl) { mutableStateOf(false) }
+    val clampedScale = logoScale.coerceIn(0.35f, 0.78f)
 
     Box(
-        modifier = modifier.background(AppColors.Surface),
+        modifier = modifier
+            .background(AppColors.Surface)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         if (!remoteLogoUrl.isNullOrBlank() && !logoFailed) {
@@ -90,7 +93,8 @@ fun MeemAppLogoPlaceholder(
                 model = remoteLogoUrl,
                 contentDescription = appName,
                 onError = { logoFailed = true },
-                modifier = Modifier.fillMaxSize(logoScale),
+                modifier = Modifier.fillMaxSize(clampedScale),
+                alpha = 0.72f,
                 contentScale = ContentScale.Fit
             )
         } else if (brandConfig.isCustomBrandName()) {
@@ -117,7 +121,8 @@ fun MeemAppLogoPlaceholder(
             Image(
                 painter = painterResource(id = R.drawable.app_logo),
                 contentDescription = appName,
-                modifier = Modifier.fillMaxSize(logoScale),
+                modifier = Modifier.fillMaxSize(clampedScale),
+                alpha = 0.72f,
                 contentScale = ContentScale.Fit
             )
         }
@@ -153,6 +158,7 @@ fun MeemEditorialHeroStage(
     currentIndex: Int,
     totalCount: Int,
     isCompact: Boolean = false,
+    tmdbLogoUrl: String? = null,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit
 ) {
@@ -177,13 +183,16 @@ fun MeemEditorialHeroStage(
                 animationSpec = tween(700),
                 label = "editorialWash"
             ) { imageUrl ->
-                SubcomposeAsyncImage(
-                    model = imageUrl,
+                MeemFastImage(
+                    url = imageUrl,
                     contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(brandStyle.heroWashAlpha),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    targetWidthPx = 640,
+                    targetHeightPx = 360,
+                    showLogoFallback = false
                 )
             }
 
@@ -263,13 +272,13 @@ fun MeemEditorialHeroStage(
                             animationSpec = tween(550),
                             label = "editorialPoster"
                         ) { img ->
-                            SubcomposeAsyncImage(
-                                model = img,
+                            MeemFastImage(
+                                url = img,
                                 contentDescription = title,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
-                                loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize()) }
+                                targetWidthPx = 360,
+                                targetHeightPx = 540
                             )
                         }
                     }
@@ -364,15 +373,15 @@ fun MeemEditorialHeroStage(
                             }
                         }
 
-                        // Editorial Title
-                        Text(
-                            text = title,
-                            color = AppColors.TextPrimary,
+                        // TMDB Title Logo with bold editorial title fallback across all themes
+                        DetailTitleOrLogo(
+                            title = title,
+                            logoUrl = tmdbLogoUrl,
+                            logoMaxHeight = if (isCompact) 44.dp else 56.dp,
+                            logoMaxWidth = if (isCompact) 250.dp else 340.dp,
                             fontSize = if (isCompact) 19.sp else 25.sp,
-                            fontWeight = FontWeight.ExtraBold,
                             lineHeight = if (isCompact) 23.sp else 30.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2
                         )
 
                         // Synopsis
@@ -443,6 +452,7 @@ fun MeemPortraitEditorialHeroStage(
     eyebrow: String,
     currentIndex: Int = 0,
     totalCount: Int = 0,
+    tmdbLogoUrl: String? = null,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit
 ) {
@@ -460,13 +470,16 @@ fun MeemPortraitEditorialHeroStage(
                 animationSpec = tween(650),
                 label = "portraitHeroWash"
             ) { washUrl ->
-                SubcomposeAsyncImage(
-                    model = washUrl,
+                MeemFastImage(
+                    url = washUrl,
                     contentDescription = null,
                     modifier = Modifier
                         .matchParentSize()
                         .alpha(brandStyle.heroWashAlpha),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    targetWidthPx = 640,
+                    targetHeightPx = 360,
+                    showLogoFallback = false
                 )
             }
 
@@ -543,18 +556,15 @@ fun MeemPortraitEditorialHeroStage(
                                 animationSpec = tween(500),
                                 label = "portraitHeroPoster"
                             ) { img ->
-                                if (img != null) {
-                                    SubcomposeAsyncImage(
-                                        model = img,
-                                        contentDescription = title,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f) }
-                                    )
-                                } else {
-                                    MeemAppLogoPlaceholder(Modifier.fillMaxSize(), logoScale = 0.56f)
-                                }
+                                MeemFastImage(
+                                    url = img,
+                                    contentDescription = title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                    targetWidthPx = 320,
+                                    targetHeightPx = 480,
+                                    logoScale = 0.56f
+                                )
                             }
                         }
                     }
@@ -612,14 +622,14 @@ fun MeemPortraitEditorialHeroStage(
                             }
                         }
 
-                        Text(
-                            text = title,
-                            color = AppColors.TextPrimary,
+                        DetailTitleOrLogo(
+                            title = title,
+                            logoUrl = tmdbLogoUrl,
+                            logoMaxHeight = 40.dp,
+                            logoMaxWidth = 190.dp,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
                             lineHeight = 22.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2
                         )
 
                         if (!overview.isNullOrBlank()) {
@@ -919,9 +929,14 @@ fun MeemTvEditorialLandscapeCard(
             }
             .then(
                 if (isFocused) {
-                    Modifier
-                        .shadow(14.dp, brandStyle.cardShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
-                        .border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.cardShape)
+                    val base = Modifier.border(brandStyle.focusedBorderWidthDp, AppColors.Brand, brandStyle.cardShape)
+                    if (DeviceRenderProfile.isReducedTier()) {
+                        base
+                    } else {
+                        Modifier
+                            .shadow(14.dp, brandStyle.cardShape, ambientColor = AppColors.Brand, spotColor = AppColors.Brand)
+                            .then(base)
+                    }
                 } else {
                     Modifier.border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.cardShape)
                 }
@@ -929,15 +944,18 @@ fun MeemTvEditorialLandscapeCard(
             .clip(brandStyle.cardShape)
             .background(if (isFocused) AppColors.Brand else AppColors.CanvasElevated)
     ) {
-        // Subtle atmospheric background wash when unfocused
-        if (!isFocused && !artworkUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-                model = artworkUrl,
+        // Subtle atmospheric background wash when unfocused (skipped on REDUCED tier to halve image decodes)
+        if (!isFocused && !artworkUrl.isNullOrBlank() && !DeviceRenderProfile.isReducedTier()) {
+            MeemFastImage(
+                url = artworkUrl,
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(0.14f),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Crop,
+                targetWidthPx = 220,
+                targetHeightPx = 140,
+                showLogoFallback = false
             )
         }
 
@@ -961,18 +979,14 @@ fun MeemTvEditorialLandscapeCard(
                         brandStyle.posterShape
                     )
             ) {
-                if (!artworkUrl.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = artworkUrl,
-                        contentDescription = cleanTitle,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                        loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                        error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize()) }
-                    )
-                } else {
-                    MeemAppLogoPlaceholder(Modifier.fillMaxSize())
-                }
+                MeemFastImage(
+                    url = artworkUrl,
+                    contentDescription = cleanTitle,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    targetWidthPx = 240,
+                    targetHeightPx = 360
+                )
             }
 
             // Structured Editorial Metadata Column
@@ -1075,14 +1089,17 @@ fun MeemMobileEditorialLandscapeCard(
                     )
                 }
         ) {
-            if (!artworkUrl.isNullOrBlank()) {
-                SubcomposeAsyncImage(
-                    model = artworkUrl,
+            if (!artworkUrl.isNullOrBlank() && !DeviceRenderProfile.isReducedTier()) {
+                MeemFastImage(
+                    url = artworkUrl,
                     contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(0.12f),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    targetWidthPx = 220,
+                    targetHeightPx = 140,
+                    showLogoFallback = false
                 )
             }
 
@@ -1102,18 +1119,14 @@ fun MeemMobileEditorialLandscapeCard(
                         .background(AppColors.Surface)
                         .border(brandStyle.borderWidthDp, AppColors.Outline, brandStyle.posterShape)
                 ) {
-                    if (!artworkUrl.isNullOrBlank()) {
-                        SubcomposeAsyncImage(
-                            model = artworkUrl,
-                            contentDescription = cleanTitle,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit,
-                            loading = { ShimmerBox(Modifier.fillMaxSize()) },
-                            error = { MeemAppLogoPlaceholder(Modifier.fillMaxSize()) }
-                        )
-                    } else {
-                        MeemAppLogoPlaceholder(Modifier.fillMaxSize())
-                    }
+                    MeemFastImage(
+                        url = artworkUrl,
+                        contentDescription = cleanTitle,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                        targetWidthPx = 240,
+                        targetHeightPx = 360
+                    )
                 }
 
                 Column(
@@ -1235,9 +1248,12 @@ fun InlineMetaPill(
 }
 
 /**
- * Renders the TMDB title PNG logo for a movie or series on Details pages with a small, easy-to-read
- * text caption beneath it once loaded, and seamlessly falls back to the bold text title while
- * loading or whenever no logo is available.
+ * Universal, theme-agnostic TMDB title logo renderer for movies and series across every theme and
+ * surface (Home Hero, Movies/Series Heroes, Brand Heroes, Details pages, and Player overlays).
+ *
+ * Displays the bold text title immediately while the TMDB PNG logo loads, swaps seamlessly to the
+ * logo upon load (with an optional small readable caption beneath it), and gracefully falls back
+ * to the text title whenever no logo is available or loading fails.
  */
 @Composable
 fun DetailTitleOrLogo(
@@ -1248,7 +1264,12 @@ fun DetailTitleOrLogo(
     fontSize: TextUnit,
     lineHeight: TextUnit,
     maxLines: Int = 2,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    titleColor: Color = AppColors.TextPrimary,
+    captionColor: Color = AppColors.TextSecondary,
+    fontWeight: FontWeight = FontWeight.ExtraBold,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    showCaptionBelowLogo: Boolean = true
 ) {
     val validLogoUrl = logoUrl?.takeIf { it.isNotBlank() }
     var logoState by remember(validLogoUrl) { mutableIntStateOf(0) } // 0 = loading, 1 = loaded, 2 = failed
@@ -1262,10 +1283,11 @@ fun DetailTitleOrLogo(
             if (validLogoUrl == null || logoState != 1) {
                 Text(
                     text = title,
-                    color = AppColors.TextPrimary,
+                    color = titleColor,
                     fontSize = fontSize,
                     lineHeight = lineHeight,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = fontWeight,
+                    letterSpacing = letterSpacing,
                     maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1286,10 +1308,10 @@ fun DetailTitleOrLogo(
             }
         }
 
-        if (validLogoUrl != null && logoState == 1) {
+        if (showCaptionBelowLogo && validLogoUrl != null && logoState == 1) {
             Text(
                 text = title,
-                color = AppColors.TextSecondary,
+                color = captionColor,
                 fontSize = captionFontSize,
                 lineHeight = (captionFontSize.value + 4f).sp,
                 fontWeight = FontWeight.SemiBold,

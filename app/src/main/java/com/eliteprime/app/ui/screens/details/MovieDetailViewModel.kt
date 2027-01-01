@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eliteprime.app.data.local.entity.*
 import com.eliteprime.app.data.personalization.TastePersonalizationRepository
+import com.eliteprime.app.data.repository.ProfileRepository
 import com.eliteprime.app.data.repository.SimilarTitlesRepository
 import com.eliteprime.app.data.repository.TmdbLogoRepository
 import com.eliteprime.app.data.repository.XtreamRepository
@@ -28,6 +29,7 @@ class MovieDetailViewModel @Inject constructor(
     private val tmdbLogoRepository: TmdbLogoRepository,
     private val downloadManager: DownloadManager,
     private val tastePersonalizationRepository: TastePersonalizationRepository,
+    private val profileRepository: ProfileRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -94,13 +96,15 @@ class MovieDetailViewModel @Inject constructor(
             val current = movie.value ?: return@launch
             current.isFavorite = !current.isFavorite
             movieBox.put(current)
+            profileRepository.recordFavoriteChange(ProfileRepository.TYPE_MOVIE, current.id, current.isFavorite)
             tastePersonalizationRepository.recordFavoriteSignalAsync(
                 streamId = current.id,
                 contentType = "movie",
                 title = current.name,
                 categoryName = current.category.target?.categoryName.orEmpty(),
                 rawGenre = current.genre.orEmpty(),
-                isFavorite = current.isFavorite
+                isFavorite = current.isFavorite,
+                tmdbId = current.tmdbId.toInt()
             )
             _userMessage.emit(if (current.isFavorite) addedMsg else removedMsg)
         }

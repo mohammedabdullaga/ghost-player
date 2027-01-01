@@ -796,57 +796,51 @@ private fun PlayerBottomTitleLogoOverlay(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalBrandPalette.current
-    var logoLoadFailed by remember(tmdbLogoUrl) { mutableStateOf(false) }
-    val showTmdbLogo = !tmdbLogoUrl.isNullOrBlank() && !logoLoadFailed
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(if (isTv) 6.dp else 3.dp)
     ) {
-        if (showTmdbLogo) {
-            coil3.compose.AsyncImage(
-                model = tmdbLogoUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.CenterStart,
-                onError = { logoLoadFailed = true },
-                modifier = Modifier
-                    .height(
-                        when {
-                            isTv -> 46.dp
-                            isCompactPortrait -> 30.dp
-                            else -> 38.dp
-                        }
-                    )
-                    .widthIn(
-                        max = when {
-                            isTv -> 280.dp
-                            isCompactPortrait -> 185.dp
-                            else -> 230.dp
-                        }
-                    )
-            )
-        } else {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = when {
-                    isTv -> 22.sp
-                    isCompactPortrait -> 16.sp
-                    else -> 19.sp
-                },
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.1.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        com.eliteprime.app.ui.components.DetailTitleOrLogo(
+            title = title,
+            logoUrl = tmdbLogoUrl,
+            logoMaxHeight = when {
+                isTv -> 46.dp
+                isCompactPortrait -> 30.dp
+                else -> 38.dp
+            },
+            logoMaxWidth = when {
+                isTv -> 280.dp
+                isCompactPortrait -> 185.dp
+                else -> 230.dp
+            },
+            fontSize = when {
+                isTv -> 22.sp
+                isCompactPortrait -> 16.sp
+                else -> 19.sp
+            },
+            lineHeight = when {
+                isTv -> 26.sp
+                isCompactPortrait -> 20.sp
+                else -> 23.sp
+            },
+            maxLines = 1,
+            titleColor = Color.White,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.1.sp,
+            showCaptionBelowLogo = false
+        )
 
         if (!subtitle.isNullOrBlank()) {
+            val secLuma = palette.secondary.red * 0.2126f + palette.secondary.green * 0.7152f + palette.secondary.blue * 0.0722f
             Text(
                 text = subtitle,
-                color = if (palette.isVelvetRose) palette.secondary.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.78f),
+                color = if (secLuma > 0.28f) {
+                    palette.secondary.copy(alpha = 0.92f)
+                } else {
+                    Color.White.copy(alpha = 0.82f)
+                },
                 fontSize = when {
                     isTv -> 13.5.sp
                     isCompactPortrait -> 11.5.sp

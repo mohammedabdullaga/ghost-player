@@ -83,14 +83,15 @@ fun MeemBottomNavigation(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val items = listOf(
-        BottomNavScreen.Home,
-        BottomNavScreen.Live,
-        BottomNavScreen.CatchUp,
-        BottomNavScreen.Movies,
-        BottomNavScreen.Series,
-        BottomNavScreen.Favorites
-    )
+    val isKidsMode = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+    val items = buildList {
+        add(BottomNavScreen.Home)
+        add(BottomNavScreen.Live)
+        if (!isKidsMode) add(BottomNavScreen.CatchUp)
+        add(BottomNavScreen.Movies)
+        add(BottomNavScreen.Series)
+        add(BottomNavScreen.Favorites)
+    }
 
     NavigationBar(
         modifier = modifier
@@ -261,35 +262,55 @@ fun MeemBottomNavigationBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val controlConfig = com.eliteprime.app.ui.theme.LocalControlPlaneConfig.current
-                val tabs = buildList {
-                    add(Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)))
-                    add(Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)))
-                    if (controlConfig.sportsRadarEnabled) {
-                        add(Triple("radar", Icons.Default.Radar, stringResource(R.string.nav_radar)))
+                val isKidsMode = com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids
+                if (isKidsMode) {
+                    val kidsTabs = listOf(
+                        Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)),
+                        Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)),
+                        Triple("favorites", Icons.Rounded.Favorite, stringResource(R.string.nav_favorites)),
+                        Triple("search", Icons.Default.Search, stringResource(R.string.nav_search))
+                    )
+                    kidsTabs.forEach { (route, icon, label) ->
+                        val isSelected = currentRoute == route
+                        MeemDockTabItem(
+                            icon = icon,
+                            label = label,
+                            selected = isSelected,
+                            onClick = { onNavigate(route) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    add(Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)))
-                    add(Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series)))
-                }
+                } else {
+                    val tabs = buildList {
+                        add(Triple("home", Icons.Rounded.Home, stringResource(R.string.nav_home)))
+                        add(Triple("live", Icons.Rounded.LiveTv, stringResource(R.string.nav_live_short)))
+                        if (controlConfig.sportsRadarEnabled) {
+                            add(Triple("radar", Icons.Default.Radar, stringResource(R.string.nav_radar)))
+                        }
+                        add(Triple("movies", Icons.Rounded.Movie, stringResource(R.string.nav_movies)))
+                        add(Triple("series", Icons.Rounded.Tv, stringResource(R.string.nav_series)))
+                    }
 
-                tabs.forEach { (route, icon, label) ->
-                    val isSelected = currentRoute == route
+                    tabs.forEach { (route, icon, label) ->
+                        val isSelected = currentRoute == route
+                        MeemDockTabItem(
+                            icon = icon,
+                            label = label,
+                            selected = isSelected,
+                            onClick = { onNavigate(route) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // 6th Tab: Ghost More drawer trigger
                     MeemDockTabItem(
-                        icon = icon,
-                        label = label,
-                        selected = isSelected,
-                        onClick = { onNavigate(route) },
+                        icon = Icons.Default.MoreVert,
+                        label = stringResource(R.string.nav_more),
+                        selected = showMoreDialog,
+                        onClick = { showMoreDialog = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
-
-                // 6th Tab: Ghost More drawer trigger
-                MeemDockTabItem(
-                    icon = Icons.Default.MoreVert,
-                    label = stringResource(R.string.nav_more),
-                    selected = showMoreDialog,
-                    onClick = { showMoreDialog = true },
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
     }
@@ -403,7 +424,10 @@ fun MeemSideMenuDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            MeemLogo(modifier = Modifier.height(22.dp))
+                            MeemLogo(
+                                height = 28.dp,
+                                maxWidth = 140.dp
+                            )
                             Text(
                                 text = stringResource(R.string.nav_more),
                                 color = AppColors.TextTertiary,
@@ -530,16 +554,18 @@ fun MeemSideMenuDialog(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // 2. Ghost Editorial Quick Access Items
-                    SideMenuItem(
-                        icon = Icons.Default.History,
-                        iconTint = AppColors.Brand,
-                        title = stringResource(R.string.nav_catch_up),
-                        subtitle = stringResource(R.string.nav_catch_up_subtitle),
-                        onClick = {
-                            onDismiss()
-                            onNavigate("catchup")
-                        }
-                    )
+                    if (!com.eliteprime.app.ui.theme.LocalActiveProfile.current.isKids) {
+                        SideMenuItem(
+                            icon = Icons.Default.History,
+                            iconTint = AppColors.Brand,
+                            title = stringResource(R.string.nav_catch_up),
+                            subtitle = stringResource(R.string.nav_catch_up_subtitle),
+                            onClick = {
+                                onDismiss()
+                                onNavigate("catchup")
+                            }
+                        )
+                    }
 
                     SideMenuItem(
                         icon = Icons.Default.Search,

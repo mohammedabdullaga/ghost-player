@@ -29,7 +29,8 @@ fun TvMainShell(
     playerEngine: PlayerEngine,
     globalPlayerState: GlobalPlayerState,
     lastDestinationStore: LastDestinationStore,
-    startDestination: String
+    startDestination: String,
+    skipLastDestinationRestore: Boolean = false
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -61,6 +62,7 @@ fun TvMainShell(
                     globalPlayerState = globalPlayerState,
                     lastDestinationStore = lastDestinationStore,
                     startDestination = startDestination,
+                    skipLastDestinationRestore = skipLastDestinationRestore,
                     modifier = Modifier.fillMaxSize()
                 )
             }

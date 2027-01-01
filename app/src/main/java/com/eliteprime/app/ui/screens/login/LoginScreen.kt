@@ -225,7 +225,10 @@ private fun TvFallbackLoginLayout(
                         modifier = Modifier.widthIn(max = 440.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        MeemLogo(textSize = 24.sp)
+                        MeemLogo(
+                            height = 40.dp,
+                            maxWidth = 192.dp
+                        )
 
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
@@ -395,9 +398,12 @@ private fun TvFallbackLoginLayout(
                         CircularProgressIndicator(color = SettingsPalette.Accent)
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            text = stringResource(R.string.login_qr_generating),
+                            text = pairingState.message.takeIf {
+                                pairingState.status == ProviderQrPairingStatus.ERROR && !it.isNullOrBlank()
+                            } ?: stringResource(R.string.login_qr_generating),
                             color = SettingsPalette.TextMuted,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -451,7 +457,10 @@ private fun MobileEditorialLoginLayout(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    MeemLogo(textSize = 24.sp)
+                    MeemLogo(
+                        height = 38.dp,
+                        maxWidth = 188.dp
+                    )
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
                         color = SettingsPalette.TextMuted,

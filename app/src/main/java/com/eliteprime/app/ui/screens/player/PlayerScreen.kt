@@ -51,6 +51,7 @@ import com.eliteprime.app.player.PlayerSurfaceResizeMode
 import com.eliteprime.app.player.PlayerTrack
 import com.eliteprime.app.player.PlaybackState
 import com.eliteprime.app.player.intro.ActiveSkipOverlay
+import com.eliteprime.app.ui.components.LiveChannelZapBanner
 import com.eliteprime.app.ui.components.PlayerRenderView
 import com.eliteprime.app.util.isTelevisionDevice
 import kotlinx.coroutines.delay
@@ -86,8 +87,24 @@ fun PlayerScreen(
     val seekAccumulator by viewModel.seekAccumulator.collectAsStateWithLifecycle()
     val preventStandby by viewModel.preventStandby.collectAsStateWithLifecycle()
     val channelLogoUrl by viewModel.channelLogoUrl.collectAsStateWithLifecycle()
+    val liveChannelNumber by viewModel.liveChannelNumber.collectAsStateWithLifecycle()
+    val liveChannelTotal by viewModel.liveChannelTotal.collectAsStateWithLifecycle()
     val retryStatus by viewModel.retryStatus.collectAsStateWithLifecycle()
     val playerError by playerEngine.error.collectAsStateWithLifecycle(initialValue = null)
+
+    var zapBannerTick by remember { mutableIntStateOf(0) }
+    var showZapBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(zapBannerTick) {
+        if (zapBannerTick > 0) {
+            showZapBanner = true
+            delay(2500L)
+            showZapBanner = false
+        }
+    }
+    val triggerLiveZap: (Boolean) -> Unit = { next ->
+        if (next) viewModel.playNextEpisode() else viewModel.playPreviousEpisode()
+        zapBannerTick++
+    }
 
     var showAudioSyncDialog by remember { mutableStateOf(false) }
     var showTimeshiftWelcomeStudio by remember { mutableStateOf(false) }
@@ -318,14 +335,22 @@ fun PlayerScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     viewModel.onUserAction()
-                    if (viewModel.type == "live") {
+                    if (viewModel.type == "live" && !isAnyDialogOpen && !resumePrompt.show && !isPlaybackError) {
                         when (event.key) {
                             Key.ChannelUp, Key.PageUp -> {
-                                viewModel.playNextEpisode()
+                                triggerLiveZap(true)
                                 return@onPreviewKeyEvent true
                             }
                             Key.ChannelDown, Key.PageDown -> {
-                                viewModel.playPreviousEpisode()
+                                triggerLiveZap(false)
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionUp -> if (!showControls) {
+                                triggerLiveZap(true)
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionDown -> if (!showControls) {
+                                triggerLiveZap(false)
                                 return@onPreviewKeyEvent true
                             }
                         }
@@ -385,7 +410,7 @@ fun PlayerScreen(
                                 }
                                 Key.DirectionUp, Key.ChannelUp, Key.PageUp -> {
                                     if (viewModel.type == "live") {
-                                        viewModel.playNextEpisode()
+                                        triggerLiveZap(true)
                                     } else {
                                         viewModel.toggleControls()
                                     }
@@ -393,7 +418,7 @@ fun PlayerScreen(
                                 }
                                 Key.DirectionDown, Key.ChannelDown, Key.PageDown -> {
                                     if (viewModel.type == "live") {
-                                        viewModel.playPreviousEpisode()
+                                        triggerLiveZap(false)
                                     } else {
                                         viewModel.toggleControls()
                                     }
@@ -445,8 +470,12 @@ fun PlayerScreen(
                 },
                 hasNextEpisode = hasNextEpisode,
                 hasPreviousEpisode = hasPreviousEpisode,
-                onNextEpisode = { viewModel.playNextEpisode() },
-                onPreviousEpisode = { viewModel.playPreviousEpisode() },
+                onNextEpisode = {
+                    if (viewModel.type == "live") triggerLiveZap(true) else viewModel.playNextEpisode()
+                },
+                onPreviousEpisode = {
+                    if (viewModel.type == "live") triggerLiveZap(false) else viewModel.playPreviousEpisode()
+                },
                 channelLogoUrl = channelLogoUrl,
                 tmdbLogoUrl = tmdbLogoUrl,
                 subtitle = episodeSubtitle,
@@ -455,6 +484,19 @@ fun PlayerScreen(
                 commentaryStudioLabel = studioButtonLabel,
                 modifier = Modifier.fillMaxSize()
             )
+
+            if (viewModel.type == "live") {
+                LiveChannelZapBanner(
+                    visible = showZapBanner && !showControls && !isAnyDialogOpen && !resumePrompt.show && !isPlaybackError,
+                    channelName = title,
+                    channelLogoUrl = channelLogoUrl,
+                    channelNumber = liveChannelNumber,
+                    totalChannels = liveChannelTotal,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 30.dp)
+                )
+            }
 
             // 3. Seek Indicator Overlay (Netflix-style frosted pill)
             AnimatedVisibility(

@@ -24,6 +24,11 @@ val meemConfigBaseUrl: String = (
         ?: System.getenv("MEEM_CONFIG_BASE_URL")
         ?: "https://meem-control-panel.workers.dev"
     ).trim().trimEnd('/')
+val qrPairingBaseUrl: String = (
+    localProps.getProperty("QR_PAIRING_BASE_URL")
+        ?: System.getenv("QR_PAIRING_BASE_URL")
+        ?: "https://tv-quick-login.pages.dev"
+    ).trim().trimEnd('/')
 
 val releaseStoreFileProp: String = (
     localProps.getProperty("MEEM_RELEASE_STORE_FILE")
@@ -96,6 +101,7 @@ android {
 
         buildConfigField("String", "THESPORTSDB_API_KEY", "\"$theSportsDbApiKey\"")
         buildConfigField("String", "CONFIG_BASE_URL", "\"$meemConfigBaseUrl\"")
+        buildConfigField("String", "QR_PAIRING_BASE_URL", "\"$qrPairingBaseUrl\"")
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")

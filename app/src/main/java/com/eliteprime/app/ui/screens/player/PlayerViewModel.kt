@@ -217,6 +217,10 @@ class PlayerViewModel @Inject constructor(
 
     private var currentEpisodes: List<Episode> = emptyList()
     private var currentChannels: List<LiveStream> = emptyList()
+    private val _liveChannelNumber = MutableStateFlow(0)
+    val liveChannelNumber: StateFlow<Int> = _liveChannelNumber.asStateFlow()
+    private val _liveChannelTotal = MutableStateFlow(0)
+    val liveChannelTotal: StateFlow<Int> = _liveChannelTotal.asStateFlow()
     private var activeStreamId: Long = streamId
     private var activeProviderId: Long = 0
     @Volatile private var cachedAccount: XtreamAccount? = null
@@ -820,6 +824,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun updateLiveNavigation(currentChannel: LiveStream) {
+        val idx = currentChannels.indexOfFirst { it.id == currentChannel.id }
+        _liveChannelNumber.value = if (idx >= 0) idx + 1 else 0
+        _liveChannelTotal.value = currentChannels.size
         _hasNextEpisode.value = currentChannels.size > 1
         _hasPreviousEpisode.value = currentChannels.size > 1
         _nextEpisode.value = null
@@ -903,6 +910,7 @@ class PlayerViewModel @Inject constructor(
             activeStreamId = nextChannel.id
             _displayTitle.value = nextChannel.name
             _channelLogoUrl.value = nextChannel.streamIcon
+            updateLiveNavigation(nextChannel)
             navigateToLive(nextChannel)
         }
     }
@@ -925,6 +933,7 @@ class PlayerViewModel @Inject constructor(
             activeStreamId = prevChannel.id
             _displayTitle.value = prevChannel.name
             _channelLogoUrl.value = prevChannel.streamIcon
+            updateLiveNavigation(prevChannel)
             navigateToLive(prevChannel)
         }
     }
